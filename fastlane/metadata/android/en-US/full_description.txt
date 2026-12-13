@@ -1,0 +1,24 @@
+PeerPhotos keeps your photo library on your devices and lets you build shared albums with other people.
+
+<b>Your local photo library</b>
+<ul>
+<li>Import photos with Android's system photo picker</li>
+<li>Browse a date-grouped timeline and full-screen photo viewer</li>
+<li>Organize albums, favorites, archive and recoverable local trash</li>
+<li>Search filenames, captions, dates and album names on your device</li>
+</ul>
+
+<b>Share with your people</b>
+<ul>
+<li>Invite members with an album link</li>
+<li>Discover nearby members and sync directly on the same Wi-Fi</li>
+<li>Connect across the internet using an optional relay you configure</li>
+<li>Transfer original photo files with end-to-end encryption and integrity checks</li>
+<li>Skip already saved photos when reconnecting</li>
+</ul>
+
+PeerPhotos does not use accounts, advertising or analytics. Photos are stored in app-private device storage, excluded from platform cloud backup. The optional relay's source and deployment instructions are included in the project; it forwards encrypted data without storing photos. Relay hosting and bandwidth are provided by its operator. No public relay is preconfigured.
+
+Both members must keep the app open while syncing. A joined album is not a backup until another member saves its photos. Copy indicators describe the last successful sync, not guaranteed ongoing availability. Removing an album entry does not erase other members' originals.
+
+This initial release supports still photos up to 50 MB and 2,000 membership entries per album. Videos, face recognition, editing and automatic background synchronization are not included. Image decoding depends on your device's supported formats.

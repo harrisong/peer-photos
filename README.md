@@ -167,3 +167,21 @@ invite/                 Optional self-contained invitation landing page
 relay/                  Optional authenticated WebSocket relay and deployment files
 docs/                   Architecture, protocol, and validation notes
 ```
+
+## F-Droid
+
+The upstream project welcomes inclusion in F-Droid. Store text and the icon are in `fastlane/metadata/android/en-US/`; the initial release has source tag `v0.2.0`. F-Droid should build the regular, non-debuggable `release` variant from source. The companion Sync Test variant is a development aid, not a separate catalog submission.
+
+```sh
+./gradlew :android:app:assembleRelease :android:app:lintRelease
+```
+
+This produces `android/app/build/outputs/apk/release/app-release-unsigned.apk` for F-Droid's own signing process. CI retains it as an `android-release-unsigned` artifact; the installable GitHub development APKs remain separately available on Releases. F-Droid inclusion requires its maintainers' review and approval; preparing a recipe does not mean the app is already listed.
+
+See [the F-Droid submission guide](docs/FDROID.md) for the build recipe, review-request text and current submission status.
+
+## License
+
+Copyright 2026 PeerPhotos contributors.
+
+PeerPhotos's original source code, documentation and artwork are licensed under the [Apache License, Version 2.0](LICENSE), unless otherwise noted. Third-party components retain their respective licenses and copyright notices.

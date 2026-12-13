@@ -10,6 +10,7 @@
 - Node relay tests: **5 passed**, covering authenticated upgrades, malformed frames, two-peer pairing, opaque forwarding in both directions, album/device isolation, room expiry/reuse and byte/connection limits. Relay dependency audit reports zero vulnerabilities.
 - All iOS application and XCTest Swift files passed Swift parser validation. This is **not** an Apple SDK typecheck or an Xcode application build.
 - iOS Info.plist, XcodeGen/CI/Compose YAML and icon paths validated; the invitation page's JavaScript passed syntax validation.
+- F-Droid preparation: the regular unsigned release build and `lintRelease` passed. `fdroidserver` 2.4.6 metadata lint passed with official category definitions; its APK scanner reported no known non-free classes or extra signing blocks. Store text limits and the 512-pixel icon were validated. Official F-Droid build-server verification and review have not taken place.
 
 Android artifact:
 

@@ -15,3 +15,7 @@ for box, color in [
 destination = Path(__file__).resolve().parents[1] / "ios/PeerPhotos/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
 image.save(destination, optimize=True)
 print(destination)
+store_icon = Path(__file__).resolve().parents[1] / "fastlane/metadata/android/en-US/images/icon.png"
+store_icon.parent.mkdir(parents=True, exist_ok=True)
+image.resize((512, 512), Image.Resampling.LANCZOS).save(store_icon, optimize=True)
+print(store_icon)

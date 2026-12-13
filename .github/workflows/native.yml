@@ -43,7 +43,13 @@ jobs:
             printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
           fi
       - name: Build and check both Android APKs
-        run: ./gradlew :core:test :android:app:assembleDebug :android:app:lintDebug :android:app:assembleSyncTest :android:app:lintSyncTest
+        run: ./gradlew :core:test :android:app:assembleDebug :android:app:lintDebug :android:app:assembleSyncTest :android:app:lintSyncTest :android:app:assembleRelease :android:app:lintRelease
+      - name: Retain unsigned source-build output for F-Droid verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
       - name: Prepare downloadable APKs
         run: |
           mkdir -p release-assets

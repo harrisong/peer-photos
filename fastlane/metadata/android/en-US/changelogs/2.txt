@@ -1,0 +1,1 @@
+PeerPhotos 0.2.0 adds optional encrypted internet synchronization through a configurable relay, invitation-carried connection settings, and a Sync tab. Nearby Wi-Fi transfers continue to work directly. Includes local albums, favorites, archive, trash, captions, integrity checks and duplicate avoidance. Source code and original artwork are licensed under Apache-2.0.
