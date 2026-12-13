@@ -12,7 +12,8 @@ successfully build it, and accept the application before it appears in clients.
 - `fdroid/metadata/app.gather.photos.yml`: build/update recipe to copy into
   the `metadata/` directory of an `fdroiddata` fork.
 - `fdroid/SUBMISSION.md`: review-request text for the browser submission.
-- Source tag: `v0.2.0`; version 0.2.0, code 2.
+- Source tag: `v0.2.0`; version 0.2.0, code 2, pinned to
+  `d4108c1f91316ec6ab6520629222c0ad67ff8a79` in the proposed recipe.
 
 Only the regular Android application is proposed. The companion Sync Test APK
 is a development helper and is not part of the official-catalog request.
@@ -91,7 +92,7 @@ fdroid rewritemeta app.gather.photos
 fdroid build app.gather.photos
 ```
 
-The recipe's initial build should be pinned to the full commit hash behind
+The recipe's initial build is pinned to the full commit hash behind
 `v0.2.0`. Auto-updates track only semantic version tags (`vX.Y.Z`), excluding
 the continuously published `android-build-N` development tags. Future releases
 must increase the version code, add the corresponding Fastlane changelog and

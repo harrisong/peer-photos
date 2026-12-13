@@ -15,7 +15,7 @@ Repo: https://github.com/harrisong/peer-photos.git
 Builds:
   - versionName: 0.2.0
     versionCode: 2
-    commit: v0.2.0
+    commit: d4108c1f91316ec6ab6520629222c0ad67ff8a79
     subdir: android/app
     gradle:
       - yes

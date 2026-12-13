@@ -7,6 +7,7 @@
 - Source: https://github.com/harrisong/peer-photos
 - License: Apache-2.0 — https://github.com/harrisong/peer-photos/blob/main/LICENSE
 - Source release: https://github.com/harrisong/peer-photos/tree/v0.2.0
+- Release commit: `d4108c1f91316ec6ab6520629222c0ad67ff8a79`
 - Version: 0.2.0 (version code 2)
 - Categories: Gallery, File Transfer
 - Issues: https://github.com/harrisong/peer-photos/issues
