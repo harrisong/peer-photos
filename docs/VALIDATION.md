@@ -44,4 +44,6 @@ The repository is a tested protocol/core and an initial native application imple
 
 No public relay has been deployed, and the Docker/Caddy stack has not been run here. Node relay tests and the Kotlin local TLS fixture verify components; they are not a claim of a completed real-internet, physical-phone acceptance test. Follow `relay/README.md` to configure a reachable relay before using Internet sync.
 
-`.github/workflows/native.yml` defines Node relay tests, Android build/lint/tests and a macOS Xcode simulator build/XCTest job for when this repository is pushed to GitHub. The workflow has not been run in this environment.
+`.github/workflows/native.yml` defines Node relay tests, both Android APK builds/lint/tests and a macOS Xcode simulator build/XCTest job. Successful default-branch Android builds publish both APKs and checksums as a GitHub prerelease; other branches and pull requests retain Actions artifacts.
+
+The release workflow passed `actionlint`. Its publishing shell was exercised locally with a mocked GitHub CLI for first publication, rerun asset replacement and rejection of missing APKs. These checks made no GitHub release changes. The updated publishing job has not yet run on GitHub; it takes effect after the workflow changes are pushed.

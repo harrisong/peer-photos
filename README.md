@@ -48,6 +48,28 @@ Debug APKs are locally signed by Gradle. Production signing and store credential
 
 **Only have one phone?** Build `:android:app:assembleSyncTest` to install an isolated **PeerPhotos Sync Test** companion app. Run it beside PeerPhotos in split screen to exercise synchronization. See [the single-phone test guide](docs/SINGLE_PHONE_TESTING.md).
 
+### Download CI builds from GitHub Releases
+
+After the Android build, tests and lint succeed on the repository's **default branch**, CI publishes a prerelease named **PeerPhotos Android build N** in the [Releases tab](https://github.com/harrisong/peer-photos/releases). Open its **Assets** section to download:
+
+- **PeerPhotos.apk** — regular Android app.
+- **PeerPhotos-Sync-Test.apk** — isolated companion for one-phone synchronization testing.
+- **SHA256SUMS** — checksums for both files.
+
+Default-branch pushes and manual **Actions → Native builds → Run workflow** runs publish releases automatically. Each run has its own `android-build-N` tag pointing to the built commit; rerunning a run replaces its assets. Pull requests and other branches upload the `android-apks` Actions artifact for testing. Android publishing depends on the Android job, so an unrelated iOS job does not block APK downloads.
+
+These are debug-signed development APKs. GitHub provides the release publishing token automatically; the publishing job requests `contents: write`.
+
+#### Keep installed-app updates working across CI runs
+
+Android requires updates to use the same signing key. Set the repository Actions secret **`ANDROID_DEBUG_KEYSTORE_BASE64`** to the Base64-encoded debug keystore used for your installed APK. On the development machine that built it:
+
+```sh
+base64 < "$HOME/.android/debug.keystore" | gh secret set ANDROID_DEBUG_KEYSTORE_BASE64 --repo harrisong/peer-photos
+```
+
+CI restores this key for push/manual builds. Without the secret, each fresh runner generates its own debug key, and its APK may not install as an update over an earlier build. Production signing remains separate from these development downloads.
+
 ## Run iOS
 
 Requires a Mac, **Xcode 16+**, **XcodeGen**, and iOS 17+.

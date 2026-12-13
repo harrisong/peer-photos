@@ -6,6 +6,8 @@ This lets a Pixel 8 Pro run two peers in Android split-screen mode. It is a usef
 
 ## Install the companion APK
 
+On GitHub, open **Releases → PeerPhotos Android build N → Assets → PeerPhotos-Sync-Test.apk**. Successful default-branch Android CI runs publish both the normal and companion APK there.
+
 Build it on the development machine:
 
 ```sh
