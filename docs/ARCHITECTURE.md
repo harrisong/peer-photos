@@ -1,0 +1,57 @@
+# Native architecture
+
+## Two native clients
+
+SwiftUI and Jetpack Compose render their platform's UI directly. Photo import uses each platform's privacy-preserving system picker, without requesting broad camera-roll permissions. Sharing uses the system share sheet. iOS image zoom uses `UIScrollView`; Android uses Compose gestures and a native pager.
+
+The Kotlin JVM core holds Android's serializable models, validators, invitations, crypto and stream-based session. Android uses TCP sockets locally and OkHttp secure WebSockets remotely. iOS has matching Swift Codable models and a transport-independent session over Network.framework TCP or URLSession secure WebSockets. The protocol is documented and its cryptographic fixtures tested in both languages. No JavaScript runtime or UI bridge is involved in the mobile apps.
+
+## Local storage
+
+Android stores the vault in `Context.noBackupFilesDir/gather`; manifest cloud/device backup is disabled. iOS uses Application Support/Gather with the directory's `isExcludedFromBackup` flag set and `completeUntilFirstUserAuthentication` data protection. Original filenames are content hashes, preventing path traversal from peer-provided filenames.
+
+The historical `app.gather.photos` application/bundle ID and vault folder names are intentional compatibility identifiers. PeerPhotos updates reuse the earlier installation and local library. The v1 DNS-SD service and cryptographic domain strings are also retained so the branding change does not change the existing protocol. New invitations use `peerphotos://`; both clients continue accepting `gatherphotos://` links.
+
+Each vault contains:
+
+```text
+catalog.json             Album state, identity, photo metadata, local preferences
+<sha256>.original        Exact imported/received bytes
+<sha256>.jpg             Local generated thumbnail (not required for syncing)
+```
+
+Catalog mutations are serialized under a lock and persisted via atomic replacement, then published to Compose StateFlow/SwiftUI. Original saves precede the corresponding catalog save; interruption can leave an unreferenced original, never an acknowledged missing file. Reimport/retransfer can reuse it. Android cleans interrupted `.partial` files on startup. The OS can still erase the app sandbox on uninstall; no recovery account exists.
+
+App-owned export copies are temporary/cache files. Other gallery apps' backups are independent: PeerPhotos cannot prevent a source photo or explicitly exported photo from being uploaded by those apps. A separate password-protected encrypted vault is not implemented.
+
+## Membership versus local ownership
+
+An album reference can exist before this device receives the original. Album screens report both album membership count and the local photo count. All received originals become part of the local library. A membership removal changes album organization only. Local trash does not issue a cross-device erase command. Permanently deleted originals can be fetched again if still in an album.
+
+An invitation can be imported with no active network. It grants the ability to authenticate future sessions for one album. All members may contribute and share onward. No global user profile, contact list, owner server, or creator dependency exists.
+
+## Foreground lifecycle
+
+Foreground apps advertise and browse DNS-SD. A chosen peer starts a bounded session for one selected album; the recipient verifies proof of the same invitation key before sharing anything. Receiving a valid session does not require a second manual accept dialog. Only one session runs at a time per app to limit memory and avoid duplicate work.
+
+Android Activity lifecycle and iOS scene lifecycle stop discovery/listeners and cancel live connections in the background. Both clients keep the display awake during active syncing. Returning to the foreground restarts discovery. Users explicitly start a new sync to exchange later edits. No unsupported always-on iOS background execution is claimed.
+
+## Optional internet relay
+
+An album can store a `RelayConfig` containing a `wss://…/ws` address and access token. Invitation links include it for easy joining. Relay settings are local connection configuration, not part of the replicated album CRDT; sharing a fresh invitation distributes a change. The join screen shows the relay hostname before accepting the invitation.
+
+Both phones make an outbound, normally certificate-validated TLS WebSocket connection. An opaque room identifier is HMAC-derived from the album capability; the album key is never sent to the relay. The relay pairs two connections and assigns initiator/responder roles. The existing authenticated AES-GCM peer protocol then runs unchanged. TLS protects credentials and network metadata in transit to the relay; the independent peer encryption protects originals from the relay itself.
+
+The Node relay maintains only temporary rooms and forwarding buffers. It bounds payload sizes, connections, waiting time, inactivity, total session duration and bytes; it pauses senders when downstream sockets drain. Caddy provides public HTTPS certificates in the included deployment. It has no photo storage or offline delivery. A device holding a copy must remain online. Automatic internet direct-path negotiation is a future optimization, not part of this relay transport.
+
+## Extending toward Google Photos parity
+
+1. **On-device intelligence:** Apple Vision and Android on-device models for local embeddings, text recognition, face grouping and semantic search; avoid cloud inference APIs.
+2. **Editing:** non-destructive edit recipes with independent versioned metadata, rendered by Core Image and Android image tooling.
+3. **Larger libraries:** migrate the catalog to indexed SQLite/Room tables, stream hashing/disk writes, thumbnail scheduling and storage management.
+4. **Richer media:** videos, Live Photo component manifests, transcoded local previews and native playback.
+5. **Replication:** remembered member trust, per-album target copy counts, chunk-level checkpoints, explicitly opted-in Android foreground services and opportunistic iOS background scheduling.
+6. **Internet direct paths:** add authenticated endpoint negotiation, NAT traversal and direct-path preference to reduce relay bandwidth; optionally add user-owned always-online peers for availability. The current internet transport explicitly uses an optional relay.
+7. **Membership controls:** identity keys, authenticated authorship, invitation rotation, membership epochs and member removal. Rotation prevents future access; it cannot erase originals already saved by a former member.
+
+These are future milestones, not switches for features already implemented.

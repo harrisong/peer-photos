@@ -1,0 +1,17 @@
+"""Generate the local, original PeerPhotos app icon. Requires Pillow."""
+from pathlib import Path
+from PIL import Image, ImageDraw
+
+image = Image.new("RGB", (1024, 1024), "#f7f7fc")
+draw = ImageDraw.Draw(image)
+for box, color in [
+    ((240, 240, 492, 492), "#5364de"),
+    ((532, 240, 784, 492), "#f3b664"),
+    ((240, 532, 492, 784), "#66b69c"),
+    ((532, 532, 784, 784), "#d78096"),
+]:
+    draw.rounded_rectangle(box, radius=64, fill=color)
+
+destination = Path(__file__).resolve().parents[1] / "ios/PeerPhotos/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+image.save(destination, optimize=True)
+print(destination)

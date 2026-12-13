@@ -1,0 +1,24 @@
+services:
+  relay:
+    build: .
+    restart: unless-stopped
+    environment:
+      RELAY_ACCESS_TOKEN: ${RELAY_ACCESS_TOKEN:?Set a long random relay access token}
+      MAX_PER_IP: 64
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ['80:80', '443:443']
+    environment:
+      RELAY_DOMAIN: ${RELAY_DOMAIN:?Set a DNS hostname pointing to this host}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  caddy_data:
+  caddy_config:

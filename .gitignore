@@ -1,0 +1,15 @@
+.gradle/
+.kotlin/
+.build/
+.swiftpm/
+**/build/
+local.properties
+**/xcuserdata/
+DerivedData/
+*.xcuserstate
+ios/Gather.xcodeproj/
+ios/PeerPhotos.xcodeproj/
+node_modules/
+.DS_Store
+coverage/
+.env*

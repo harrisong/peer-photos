@@ -1,0 +1,129 @@
+import Foundation
+import Combine
+import ImageIO
+import UniformTypeIdentifiers
+import UIKit
+
+final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
+    @Published private(set) var catalog: Catalog
+    private var current: Catalog
+    private let lock = NSRecursiveLock()
+    let directory: URL
+    private let catalogURL: URL
+    init() throws {
+        var folder = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("Gather", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        var values = URLResourceValues(); values.isExcludedFromBackup = true; try folder.setResourceValues(values)
+        directory = folder; catalogURL = folder.appendingPathComponent("catalog.json")
+        let initial = FileManager.default.fileExists(atPath: catalogURL.path) ? try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: catalogURL)) : Catalog()
+        try check(initial.version == 1, "Update PeerPhotos to open your library")
+        current = initial; catalog = initial
+        if !FileManager.default.fileExists(atPath: catalogURL.path) { try JSONEncoder().encode(initial).write(to: catalogURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+    }
+    var snapshot: Catalog { lock.lock(); defer { lock.unlock() }; return current }
+    func edit(_ change: (inout Catalog) throws -> Void) throws {
+        lock.lock(); defer { lock.unlock() }
+        var draft = current; try change(&draft)
+        try JSONEncoder().encode(draft).write(to: catalogURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        current = draft
+        DispatchQueue.main.async { self.catalog = draft }
+    }
+    func original(_ id: String) -> URL { precondition(validHash(id)); return directory.appendingPathComponent("\(id).original") }
+    func thumbnail(_ id: String) -> URL { let url = directory.appendingPathComponent("\(id).jpg"); return FileManager.default.fileExists(atPath: url.path) ? url : original(id) }
+    func album(_ id: String) -> Album? { snapshot.albums[id] }
+    func hasPhoto(_ id: String) -> Bool { snapshot.photos[id] != nil && FileManager.default.fileExists(atPath: original(id).path) }
+    func readPhoto(_ id: String) throws -> Data { try Data(contentsOf: original(id)) }
+    func inventory(_ albumID: String) throws -> Inventory {
+        let state = snapshot
+        guard let album = state.albums[albumID] else { throw GatherError("Join this album first") }
+        return Inventory(device: state.device, album: album.state, photos: album.state.activeIDs.compactMap { state.photos[$0] }.filter { $0.trashedAt == nil && FileManager.default.fileExists(atPath: original($0.id).path) }.map(\.info))
+    }
+    func mergeInventory(_ inventory: Inventory) throws -> AlbumState {
+        try inventory.validate()
+        var merged = inventory.album
+        try edit { state in
+            guard var local = state.albums[inventory.album.id] else { throw GatherError("Join this album first") }
+            merged = try local.state.merging(inventory.album); local.state = merged
+            local.peers[inventory.device.id] = PeerCopy(name: inventory.device.name, lastSeen: nowMillis())
+            state.albums[local.id] = local
+        }
+        return merged
+    }
+    func recordCopy(_ id: String, peer: Device) throws { try edit { state in state.photos[id]?.copies[peer.id] = PeerCopy(name: peer.name, lastSeen: nowMillis()) } }
+    func savePhoto(_ info: PhotoInfo, bytes: Data, peer: Device) throws {
+        lock.lock(); defer { lock.unlock() }
+        try info.validate(); try check(bytes.count == info.size && GatherCrypto.hash(bytes) == info.id, "Photo integrity check failed")
+        if !FileManager.default.fileExists(atPath: original(info.id).path) { try bytes.write(to: original(info.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+        makeThumbnail(info.id, bytes: bytes)
+        try edit { state in
+            var photo = state.photos[info.id] ?? Photo(info: info, importedAt: nowMillis())
+            if peer.id != state.device.id { photo.copies[peer.id] = PeerCopy(name: peer.name, lastSeen: nowMillis()) }
+            state.photos[info.id] = photo
+        }
+    }
+    func createAlbum(_ title: String) throws -> String {
+        let id = newID(); let secret = try GatherCrypto.randomHex()
+        try check(!title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "Give your album a name")
+        try edit { state in state.albums[id] = Album(state: AlbumState(id: id, title: title.limited(120), description: "", createdAt: nowMillis(), revision: Revision(counter: 1, actor: state.device.id), entries: [:]), secret: secret) }
+        return id
+    }
+    func join(_ invite: Invitation) throws -> String {
+        try edit { state in
+            if var existing = state.albums[invite.album.id] {
+                try check(existing.secret == invite.secret, "Invitation does not match this album")
+                existing.relay = invite.relay ?? existing.relay; state.albums[invite.album.id] = existing
+            } else { state.albums[invite.album.id] = Album(state: invite.album, secret: invite.secret, relay: invite.relay) }
+        }
+        return invite.album.id
+    }
+    func setRelay(_ albumID: String, relay: RelayConfig?) throws {
+        try relay?.validate()
+        try edit { state in state.albums[albumID]?.relay = relay }
+    }
+    func changeMembership(_ albumID: String, ids: Set<String>, present: Bool) throws {
+        try edit { state in
+            guard var album = state.albums[albumID] else { throw GatherError("Album not found") }
+            let revision = album.state.next(state.device.id)
+            for id in ids { album.state.entries[id] = AlbumEntry(present: present, revision: revision) }
+            try check(album.state.entries.count <= maxAlbumItems, "An album can hold 2,000 photo entries in this release")
+            state.albums[albumID] = album
+        }
+    }
+    func renameAlbum(_ id: String, title: String) throws {
+        try check(!title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        try edit { state in guard var album = state.albums[id] else { return }; album.state.title = title.limited(120); album.state.revision = album.state.next(state.device.id); state.albums[id] = album }
+    }
+    func changePhoto(_ id: String, change: (inout Photo) -> Void) throws { try edit { state in guard var photo = state.photos[id] else { return }; change(&photo); state.photos[id] = photo } }
+    func deletePhoto(_ id: String) throws {
+        lock.lock(); defer { lock.unlock() }
+        try edit { $0.photos.removeValue(forKey: id) }
+        if FileManager.default.fileExists(atPath: original(id).path) { try FileManager.default.removeItem(at: original(id)) }
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent("\(id).jpg"))
+    }
+    func importPhoto(bytes: Data, fileName: String, albumID: String?) throws {
+        try check(bytes.count <= maxPhotoBytes, "This photo exceeds 50 MB")
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil), let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any], let type = CGImageSourceGetType(source) as String? else { throw GatherError("This image format is not supported") }
+        let width = properties[kCGImagePropertyPixelWidth] as? Int ?? 0; let height = properties[kCGImagePropertyPixelHeight] as? Int ?? 0
+        let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        let formatter = DateFormatter(); formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"; formatter.locale = Locale(identifier: "en_US_POSIX")
+        let date = (exif?[kCGImagePropertyExifDateTimeOriginal] as? String).flatMap { formatter.date(from: $0) } ?? Date()
+        let mime = UTType(type)?.preferredMIMEType ?? "image/jpeg"
+        let info = PhotoInfo(id: GatherCrypto.hash(bytes), fileName: fileName.limited(240), mimeType: mime, width: width, height: height, size: bytes.count, takenAt: Int64(date.timeIntervalSince1970 * 1000), caption: "")
+        try savePhoto(info, bytes: bytes, peer: snapshot.device)
+        try changePhoto(info.id) { $0.trashedAt = nil }
+        if let albumID { try changeMembership(albumID, ids: [info.id], present: true) }
+    }
+    private func makeThumbnail(_ id: String, bytes: Data) {
+        let url = directory.appendingPathComponent("\(id).jpg")
+        guard !FileManager.default.fileExists(atPath: url.path), let source = CGImageSourceCreateWithData(bytes as CFData, nil), let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 500, kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary), let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.8) else { return }
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+    func export(_ photo: Photo) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("GatherExports", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let ext = UTType(mimeType: photo.info.mimeType)?.preferredFilenameExtension ?? "jpg"
+        let url = folder.appendingPathComponent("\(photo.id.prefix(12)).\(ext)")
+        if !FileManager.default.fileExists(atPath: url.path) { try FileManager.default.copyItem(at: original(photo.id), to: url) }
+        return url
+    }
+}

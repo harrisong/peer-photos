@@ -1,0 +1,107 @@
+import Foundation
+
+let maxPhotoBytes = 50 * 1024 * 1024
+let maxAlbumItems = 2000
+func newID() -> String { UUID().uuidString.lowercased() }
+func nowMillis() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+struct GatherError: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+func check(_ condition: Bool, _ message: String = "Invalid peer data") throws { if !condition { throw GatherError(message) } }
+func validID(_ value: String) -> Bool { value.range(of: "^[a-zA-Z0-9_-]{8,80}$", options: .regularExpression) != nil }
+func validHash(_ value: String) -> Bool { value.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil }
+extension String {
+    // Match Kotlin's UTF-16 wire limits without splitting a Unicode character.
+    func limited(_ units: Int) -> String {
+        var result = ""; var count = 0
+        for character in self {
+            let size = String(character).utf16.count
+            if count + size > units { break }
+            result.append(character); count += size
+        }
+        return result
+    }
+}
+
+struct Device: Codable, Equatable { var id = newID(); var name = "My iPhone" }
+struct Revision: Codable, Equatable, Comparable {
+    var counter: Int64
+    var actor: String
+    static func < (lhs: Revision, rhs: Revision) -> Bool { lhs.counter == rhs.counter ? lhs.actor < rhs.actor : lhs.counter < rhs.counter }
+    func validate() throws { try check(counter >= 0 && counter <= 9_007_199_254_740_990 && validID(actor)) }
+}
+struct AlbumEntry: Codable, Equatable { var present: Bool; var revision: Revision }
+struct PeerCopy: Codable { var name: String; var lastSeen: Int64 }
+struct AlbumState: Codable, Equatable {
+    var id: String
+    var title: String
+    var description: String
+    var createdAt: Int64
+    var revision: Revision
+    var entries: [String: AlbumEntry]
+    var activeIDs: Set<String> { Set(entries.filter { $0.value.present }.keys) }
+    func next(_ actor: String) -> Revision { Revision(counter: max(revision.counter, entries.values.map(\.revision.counter).max() ?? 0) + 1, actor: actor) }
+    func validate() throws {
+        try check(validID(id) && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && title.utf16.count <= 120 && description.utf16.count <= 1000 && createdAt > 0)
+        try revision.validate(); try check(entries.count <= maxAlbumItems)
+        for (id, entry) in entries { try check(validHash(id)); try entry.revision.validate() }
+    }
+    func merging(_ remote: AlbumState) throws -> AlbumState {
+        try validate(); try remote.validate(); try check(id == remote.id)
+        var result = revision >= remote.revision ? self : remote
+        result.entries = entries
+        for (id, entry) in remote.entries { if result.entries[id] == nil || entry.revision > result.entries[id]!.revision { result.entries[id] = entry } }
+        try check(result.entries.count <= maxAlbumItems, "Album limit reached (2,000 photo entries)")
+        return result
+    }
+}
+struct Album: Codable, Identifiable { var state: AlbumState; var secret: String; var peers: [String: PeerCopy] = [:]; var relay: RelayConfig? = nil; var id: String { state.id } }
+struct PhotoInfo: Codable, Equatable {
+    var id: String; var fileName: String; var mimeType: String
+    var width: Int; var height: Int; var size: Int; var takenAt: Int64; var caption: String
+    func validate() throws {
+        try check(validHash(id) && !fileName.isEmpty && fileName.utf16.count <= 240 && caption.utf16.count <= 1000)
+        try check(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/gif", "image/avif"].contains(mimeType))
+        try check(width > 0 && width <= 100000 && height > 0 && height <= 100000 && size > 0 && size <= maxPhotoBytes && takenAt >= 0 && takenAt <= 8_640_000_000_000_000)
+    }
+}
+struct Photo: Codable, Identifiable {
+    var info: PhotoInfo; var importedAt: Int64; var favorite = false; var archived = false; var trashedAt: Int64? = nil; var copies: [String: PeerCopy] = [:]
+    var id: String { info.id }
+}
+struct Catalog: Codable { var version = 1; var device = Device(); var albums: [String: Album] = [:]; var photos: [String: Photo] = [:] }
+struct Invitation: Codable { var version = 1; var album: AlbumState; var secret: String; var relay: RelayConfig? = nil }
+struct Inventory: Codable {
+    var device: Device; var album: AlbumState; var photos: [PhotoInfo]
+    func validate() throws {
+        try check(validID(device.id) && !device.name.isEmpty && device.name.utf16.count <= 80)
+        try album.validate(); try check(photos.count <= maxAlbumItems && Set(photos.map(\.id)).count == photos.count)
+        for photo in photos { try photo.validate(); try check(album.activeIDs.contains(photo.id), "Photo outside shared album") }
+    }
+}
+struct Message: Codable { var type: String; var inventory: Inventory? = nil; var id: String? = nil }
+
+enum Invites {
+    static func create(_ album: Album) throws -> URL {
+        var header = album.state; header.entries = [:]
+        let encoded = try JSONEncoder().encode(Invitation(album: header, secret: album.secret, relay: album.relay)).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        return URL(string: "peerphotos://join?invite=\(encoded)")!
+    }
+    static func parse(_ text: String) throws -> Invitation {
+        try check(text.count <= 10000, "Invitation is too long")
+        guard let url = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)) else { throw GatherError("Invalid album link") }
+        try check((["peerphotos", "gatherphotos"].contains(url.scheme ?? "") && url.host == "join") || url.scheme == "https", "Not a PeerPhotos album link")
+        let items = url.scheme == "https" ? URLComponents(string: "https://local/?\(url.fragment ?? "")")?.queryItems : url.queryItems
+        guard let code = items?.first(where: { $0.name == "invite" })?.value, code.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil else { throw GatherError("Missing album invitation") }
+        var base64 = code.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
+        guard let data = Data(base64Encoded: base64) else { throw GatherError("Invalid album link") }
+        let invitation = try JSONDecoder().decode(Invitation.self, from: data)
+        try check(invitation.version == 1, "Update PeerPhotos to open this invitation")
+        try invitation.album.validate(); try check(invitation.album.entries.isEmpty && validHash(invitation.secret))
+        try invitation.relay?.validate()
+        return invitation
+    }
+}
