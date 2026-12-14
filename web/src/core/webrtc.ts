@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { encode } from './crypto';
-import { MAX_FRAME, MAX_PHOTO_BYTES, idSchema, managedSchema, parseIceServers, type Album, type Device, type ManagedConfig } from './models';
+import { MAX_FRAME, MAX_PHOTO_BYTES, idSchema, isLocalIce, managedSchema, parseIceServers, type Album, type Device, type ManagedConfig } from './models';
 import type { Transport } from './transport';
 import { managedChannel, signSignal, verifySignal, type Signal } from './signaling';
 
@@ -35,8 +35,8 @@ export class WebRtcTransport implements Transport {
   async connect(): Promise<boolean> {
     this.channel = await managedChannel(this.album, this.config.channelPrefix);
     if (this.closed) throw new Error('Sync cancelled');
-    const url = new URL(this.config.signalingUrl); url.searchParams.set('key', this.config.publishableKey);
-    this.ws = new WebSocket(url);
+    const url = new URL(this.config.signalingUrl); if (!this.config.localOnly) url.searchParams.set('key', this.config.publishableKey);
+    try { this.ws = new WebSocket(url); } catch (error) { if (this.config.localOnly) throw new Error('Offline browser connections need current Chrome/Edge with local-network access allowed.'); throw error; }
     this.after(20_000, () => { if (!this.peerId) this.fail(new Error('Signaling timed out. Check the Metered publishable key and network.')); });
     this.after(330_000, () => { if (!this.dataOpen) this.fail(new Error('No album member is available yet. Keep the other app open.')); });
     this.ws.addEventListener('message', event => {
@@ -46,7 +46,7 @@ export class WebRtcTransport implements Transport {
         await this.handle(JSON.parse(event.data) as Record<string, unknown>);
       }).catch(error => this.fail(error instanceof Error ? error : new Error('Invalid signaling message')));
     });
-    this.ws.addEventListener('error', () => { if (!this.dataOpen) this.fail(new Error('Managed signaling failed. Check the publishable key and network.')); });
+    this.ws.addEventListener('error', () => { if (!this.dataOpen) this.fail(new Error(this.config.localOnly ? 'Local signaling unavailable. Keep the host app open on the same Wi-Fi and allow local-network access.' : 'Managed signaling failed. Check the publishable key and network.')); });
     this.ws.addEventListener('close', () => { if (!this.dataOpen) this.fail(new Error('Signaling closed before WebRTC connected. Check key permissions and quota.')); });
     return this.ready.promise;
   }
@@ -72,11 +72,11 @@ export class WebRtcTransport implements Transport {
       if (this.peerId) throw new Error('Unexpected signaling welcome');
       this.peerId = z.string().regex(/^[!-~]{1,128}$/).parse(message.peerId);
       const fromWelcome = (message.metadata as { iceServers?: unknown } | undefined)?.iceServers;
-      const servers = this.config.iceServers.length ? this.config.iceServers : parseIceServers(fromWelcome);
-      if (!servers.some(server => server.urls.some(url => /^turns?:/.test(url)))) throw new Error('No TURN credentials were supplied. Paste the provider ICE JSON or enable automatic TURN for your Metered account.');
+      const servers = this.config.localOnly ? [] : this.config.iceServers.length ? this.config.iceServers : parseIceServers(fromWelcome);
+      if (this.config.forceRelay && !servers.some(server => server.urls.some(url => /^turns?:/.test(url)))) throw new Error('Force TURN needs TURN credentials');
       this.servers = servers.map(server => ({ urls: server.urls, username: server.username ?? undefined, credential: server.credential ?? undefined }));
       this.send({ type: 'subscribe', channel: this.channel, requestId: 'subscribe' });
-      this.progress('Waiting for an album member on Metered. Keep the other app open.');
+      this.progress(this.config.localOnly ? 'Waiting for an album member on local Wi-Fi' : 'Waiting for an album member on Metered. Keep the other app open.');
     } else if (message.type === 'ack' && message.requestId === 'subscribe') { this.subscribed = true; await this.hello(); }
     else if (message.type === 'error') {
       if (this.dataOpen) return;
@@ -116,11 +116,12 @@ export class WebRtcTransport implements Transport {
     } else if (signal.kind === 'ice') {
       if (signal.from !== this.remoteId || signal.session !== this.session) return;
       const candidate = candidateSchema.parse(payload);
+      if (this.config.localOnly && !isLocalIce(candidate.candidate)) return;
       if (this.remoteSdpSet) await this.pc!.addIceCandidate(candidate);
       else { if (this.remoteIce.length >= 256) throw new Error('Too many ICE candidates'); this.remoteIce.push(candidate); }
     } else if (signal.kind === 'busy' && signal.from === this.remoteId && signal.session === this.session && !this.dataOpen) throw new Error('That member is already syncing. Try again when their sync finishes.');
   }
-  private sdp(value: unknown): string { return z.object({ sdp: z.string().min(10).max(48000) }).parse(value).sdp; }
+  private sdp(value: unknown): string { const sdp = z.object({ sdp: z.string().min(10).max(48000) }).parse(value).sdp; if (this.config.localOnly && sdp.split(/\r?\n/).some(line => line.startsWith('a=candidate:') && !isLocalIce(line.slice(2)))) throw new Error('Offline Wi-Fi requires local ICE candidates'); return sdp; }
   private async sendSdp(kind: 'offer' | 'answer', sdp: string): Promise<void> {
     await this.signal(kind, this.remoteId!, this.session!, { sdp }); this.localSdpSent = true;
     for (const candidate of this.localIce) await this.signal('ice', this.remoteId!, this.session!, candidate);
@@ -130,10 +131,11 @@ export class WebRtcTransport implements Transport {
   private setup(remote: string, session: string, initiator: boolean): void {
     if (!this.reserve()) throw new Error('Another album is syncing; queued for retry');
     this.remoteId = remote; this.session = session; this.initiator = initiator;
-    this.progress(this.config.forceRelay ? 'Connecting through TURN…' : 'Finding a direct WebRTC path, with TURN fallback…');
+    this.progress(this.config.localOnly ? 'Connecting directly over local Wi-Fi…' : this.config.forceRelay ? 'Connecting through TURN…' : 'Finding a direct WebRTC path, with TURN fallback…');
     this.pc = new RTCPeerConnection({ iceServers: this.servers, iceTransportPolicy: this.config.forceRelay ? 'relay' : 'all' });
     this.pc.onicecandidate = event => {
       if (!event.candidate || this.closed) return;
+      if (this.config.localOnly && !isLocalIce(event.candidate.candidate)) return;
       const candidate = { candidate: event.candidate.candidate, sdpMid: event.candidate.sdpMid, sdpMLineIndex: event.candidate.sdpMLineIndex ?? 0 };
       if (this.localSdpSent) void this.signal('ice', this.remoteId!, this.session!, candidate).catch(() => {});
       else if (this.localIce.length < 256) this.localIce.push(candidate); else this.fail(new Error('Too many ICE candidates'));

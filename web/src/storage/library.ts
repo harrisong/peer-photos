@@ -3,6 +3,7 @@ import * as exifr from 'exifr';
 import { activeIds, deviceSchema, limited, managedSchema, MAX_ALBUM_ITEMS, MAX_PHOTO_BYTES, mergeAlbum, nextRevision, photoInfoSchema, relaySchema, type Album, type AlbumState, type Catalog, type Device, type Inventory, type Invitation, type Photo, type PhotoInfo, type RelayConfig, type ManagedConfig } from '../core/models';
 import { hash, randomHex } from '../core/crypto';
 import type { Repository } from '../core/session';
+import type { ManagedConfigInput } from '../core/models';
 
 interface VaultDB extends DBSchema {
   state: { key: string; value: Catalog | number };
@@ -36,7 +37,13 @@ export class BrowserLibrary implements Repository {
     }
     if (catalog.version !== 1) { tx.abort(); throw new Error('This library needs a newer PeerPhotos version.'); }
     deviceSchema.parse(catalog.device);
-    const revision = (await tx.store.get('revision') as number | undefined) ?? 0;
+    let revision = (await tx.store.get('revision') as number | undefined) ?? 0;
+    // Retire the old opt-out. Configured albums always sync while foregrounded.
+    let migrated = false;
+    for (const album of Object.values(catalog.albums)) {
+      if ('autoSync' in album) { delete (album as typeof album & { autoSync?: unknown }).autoSync; migrated = true; }
+    }
+    if (migrated) { revision++; await tx.store.put(catalog, 'catalog'); await tx.store.put(revision, 'revision'); }
     await tx.done;
     return new BrowserLibrary(db, catalog, revision);
   }
@@ -129,12 +136,11 @@ export class BrowserLibrary implements Repository {
     });
     return id;
   }
-  async join(invitation: Invitation, autoSync = true): Promise<string> {
+  async join(invitation: Invitation): Promise<string> {
     await this.mutate(draft => {
       const old = draft.albums[invitation.album.id];
       if (old && old.secret !== invitation.secret) throw new Error('This invitation conflicts with your existing album');
       draft.albums[invitation.album.id] = old ? { ...old, relay: invitation.webrtc ? null : invitation.relay ?? old.relay, webrtc: invitation.relay ? null : invitation.webrtc ?? old.webrtc } : { state: invitation.album, secret: invitation.secret, peers: {}, relay: invitation.relay, webrtc: invitation.webrtc };
-      draft.albums[invitation.album.id]!.autoSync = autoSync;
     });
     return invitation.album.id;
   }
@@ -148,12 +154,12 @@ export class BrowserLibrary implements Repository {
     if (config) relaySchema.parse(config);
     await this.mutate(draft => { if (albumId) { const album = draft.albums[albumId]; if (!album) throw new Error('Album not found'); album.relay = config; album.webrtc = null; } if (!albumId || useForNewAlbums) draft.internet = config ? { relay: config } : null; });
     }
-  async setManaged(albumId: string | undefined, value: ManagedConfig, useForNewAlbums = false): Promise<void> {
+  async setManaged(albumId: string | undefined, value: ManagedConfigInput, useForNewAlbums = false): Promise<void> {
     const config = managedSchema.parse(value);
     await this.mutate(draft => { if (albumId) { const album = draft.albums[albumId]; if (!album) throw new Error('Album not found'); album.webrtc = config; album.relay = null; } if (!albumId || useForNewAlbums) draft.internet = { webrtc: config }; });
   }
-  async setAutoSync(albumId: string, enabled: boolean): Promise<void> { await this.mutate(draft => { const album = draft.albums[albumId]; if (album) album.autoSync = enabled; }); }
   async changeMembership(albumId: string, ids: string[], present: boolean): Promise<void> { await this.mutate(draft => setMembership(draft, albumId, ids, present)); }
+  async deleteAlbum(id: string): Promise<void> { await this.mutate(draft => { delete draft.albums[id]; }); }
   async changePhotos(ids: string[], change: Partial<Pick<Photo, 'favorite' | 'archived' | 'trashedAt'>>): Promise<void> { await this.mutate(draft => { for (const id of ids) if (draft.photos[id]) Object.assign(draft.photos[id], change); }); }
   async caption(id: string, caption: string): Promise<void> { await this.mutate(draft => { if (draft.photos[id]) draft.photos[id].info.caption = limited(caption, 1000); }); }
   async renameDevice(name: string): Promise<void> { await this.mutate(draft => { draft.device.name = limited(name.trim(), 80) || 'My laptop'; }); }
@@ -166,27 +172,28 @@ export class BrowserLibrary implements Repository {
   async uri(id: string, full = false): Promise<string | undefined> {
     const key = `${full ? 'original' : 'thumb'}:${id}`;
     if (!this.urls.has(key)) {
-      const blob = (!full ? await this.db.get('thumbnails', id) : undefined) ?? await this.db.get('originals', id);
+      const blob = (!full ? await this.db.get('thumbnails', id) : undefined) ?? ((!full && this.catalog.photos[id]?.info.mimeType.startsWith('video/')) ? undefined : await this.db.get('originals', id));
       if (blob) { if (!this.urls.has(key)) this.urls.set(key, URL.createObjectURL(blob)); }
     }
     return this.urls.get(key);
   }
   async importFiles(files: File[], albumId: string | undefined, progress: (message: string) => void): Promise<{ count: number; failed: string[] }> {
-    if (files.length > 50) throw new Error('Choose up to 50 photos at a time');
+    if (files.length > 50) throw new Error('Choose up to 50 photos or videos at a time');
     let count = 0; const failed: string[] = [];
     for (const [index, file] of files.entries()) {
-      progress(`Saving photo ${index + 1} of ${files.length}…`);
+      progress(`Saving file ${index + 1} of ${files.length}…`);
       try {
-        if (!file.size || file.size > MAX_PHOTO_BYTES) throw new Error('Photo must be under 50 MB');
+        if (!file.size || file.size > MAX_PHOTO_BYTES) throw new Error('File must be under 50 MB');
         const bytes = new Uint8Array(await file.arrayBuffer()); const id = await hash(bytes);
-        const metadata = await exifr.parse(file, { pick: ['DateTimeOriginal', 'ExifImageWidth', 'ExifImageHeight', 'ImageWidth', 'ImageHeight'] }).catch(() => null) as Record<string, unknown> | null;
-        let width = Number(metadata?.ExifImageWidth ?? metadata?.ImageWidth ?? 0); let height = Number(metadata?.ExifImageHeight ?? metadata?.ImageHeight ?? 0);
-        try { const image = await createImageBitmap(file); width = image.width; height = image.height; image.close(); } catch { /* HEIC can be stored even when this browser cannot decode it. */ }
-        if (!width || !height) throw new Error('This browser could not read the image dimensions');
         const mimeType = mimeFor(file);
+        const video = mimeType.startsWith('video/') ? await readVideo(new Blob([file], { type: mimeType })) : undefined;
+        const metadata = video ? null : await exifr.parse(file, { pick: ['DateTimeOriginal', 'ExifImageWidth', 'ExifImageHeight', 'ImageWidth', 'ImageHeight'] }).catch(() => null) as Record<string, unknown> | null;
+        let width = video?.width ?? Number(metadata?.ExifImageWidth ?? metadata?.ImageWidth ?? 0); let height = video?.height ?? Number(metadata?.ExifImageHeight ?? metadata?.ImageHeight ?? 0);
+        if (!video) try { const image = await createImageBitmap(file); width = image.width; height = image.height; image.close(); } catch { /* Some formats expose dimensions through EXIF only. */ }
+        if (!width || !height) throw new Error('This browser could not read the media dimensions');
         const captured = metadata?.DateTimeOriginal instanceof Date ? metadata.DateTimeOriginal.getTime() : file.lastModified;
         const info = photoInfoSchema.parse({ id, fileName: limited(file.name, 240), mimeType, width, height, size: bytes.length, takenAt: Number.isFinite(captured) && captured >= 0 ? captured : Date.now(), caption: '' });
-        const blob = new Blob([Uint8Array.from(bytes)], { type: mimeType }); const thumb = await makeThumbnail(blob, width, height);
+        const blob = new Blob([Uint8Array.from(bytes)], { type: mimeType }); const thumb = video?.thumbnail ?? await makeThumbnail(blob, width, height);
         await this.mutate(draft => {
           draft.photos[id] = { ...(draft.photos[id] ?? freshPhoto(info)), trashedAt: null };
           if (albumId) setMembership(draft, albumId, [id], true);
@@ -224,11 +231,11 @@ function setMembership(catalog: Catalog, albumId: string, ids: string[], present
 }
 function mimeFor(file: File): string {
   if (file.type && file.type !== 'application/octet-stream') return file.type;
-  return ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif', gif: 'image/gif', avif: 'image/avif' } as Record<string, string>)[file.name.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
+  return ({ mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', m4v: 'video/x-m4v', mkv: 'video/x-matroska', '3gp': 'video/3gpp', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif', gif: 'image/gif', avif: 'image/avif' } as Record<string, string>)[file.name.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
 }
 function exportName(info: PhotoInfo): string {
   const base = info.fileName.replace(/\.[^.]*$/, '').replace(/[^a-zA-Z0-9 _-]/g, '_').slice(0, 100) || 'Photo';
-  const extension = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'image/gif': 'gif', 'image/avif': 'avif' } as Record<string, string>)[info.mimeType] ?? 'jpg';
+  const extension = ({ 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/x-m4v': 'm4v', 'video/x-matroska': 'mkv', 'video/3gpp': '3gp', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'image/gif': 'gif', 'image/avif': 'avif' } as Record<string, string>)[info.mimeType] ?? 'jpg';
   return `${base}-${info.id.slice(0, 16)}.${extension}`;
 }
 export async function exportWithoutOverwriting(folder: FileSystemDirectoryHandle, info: PhotoInfo, blob: Blob, checkpoint?: { pendingName?: string; claim(name: string): Promise<void> }): Promise<void> {
@@ -253,6 +260,7 @@ export async function exportWithoutOverwriting(folder: FileSystemDirectoryHandle
   throw new Error('Too many files with this name. Choose a different export folder.');
 }
 async function makeThumbnail(blob: Blob, width: number, height: number): Promise<Blob | undefined> {
+  if (blob.type.startsWith('video/')) return readVideo(blob).then(video => video.thumbnail).catch(() => undefined);
   let image: ImageBitmap | undefined;
   try {
     const scale = Math.min(1, 480 / Math.max(width, height));
@@ -262,4 +270,23 @@ async function makeThumbnail(blob: Blob, width: number, height: number): Promise
     context.drawImage(image, 0, 0);
     return await new Promise(resolve => canvas.toBlob(blob => resolve(blob ?? undefined), 'image/jpeg', 0.78));
   } catch { return; } finally { image?.close(); }
+}
+async function readVideo(blob: Blob): Promise<{ width: number; height: number; thumbnail?: Blob }> {
+  const video = document.createElement('video'); const url = URL.createObjectURL(blob);
+  video.muted = true; video.preload = 'auto'; video.playsInline = true;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => { video.onloadeddata = null; video.onerror = null; reject(new Error('Video preview timed out')); }, 15000);
+      video.onloadeddata = () => { clearTimeout(timer); resolve(); };
+      video.onerror = () => { clearTimeout(timer); reject(new Error('This browser cannot decode this video format')); };
+      video.src = url;
+    });
+    const width = video.videoWidth; const height = video.videoHeight;
+    if (!width || !height) throw new Error('Video dimensions are unavailable');
+    const scale = Math.min(1, 480 / Math.max(width, height)); const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width * scale)); canvas.height = Math.max(1, Math.round(height * scale));
+    canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const thumbnail = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.78));
+    return { width, height, thumbnail: thumbnail ?? undefined };
+  } finally { video.onloadeddata = null; video.onerror = null; video.pause(); video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url); }
 }

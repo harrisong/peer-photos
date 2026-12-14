@@ -4,12 +4,24 @@ import kotlin.test.*
 import kotlinx.serialization.encodeToString
 
 class ManagedConfigTest {
-    @Test fun `old catalogs enable auto sync and invitations never change local defaults`() {
-        val old = """{"version":1,"device":{"id":"device-aaaaaaaa","name":"Old phone"},"albums":{"album-aaaaaaaa":{"state":{"id":"album-aaaaaaaa","title":"Old album","description":"","createdAt":1700000000000,"revision":{"counter":1,"actor":"device-aaaaaaaa"},"entries":{}},"secret":"${"00".repeat(31)}01","peers":{}}},"photos":{}}"""
+    @Test fun `offline invitations require private signaling and local host ICE`() {
+        val config = ManagedConfig("", signalingUrl = "ws://192.168.1.20:48488/v1", localOnly = true)
+        config.validate(); assertTrue(config.resolvedIce(kotlinx.serialization.json.buildJsonObject {}).isEmpty())
+        assertEquals(3, Invites.parse(Invites.webLink(album.copy(webrtc = config))).version)
+        assertFails { config.copy(signalingUrl = "ws://8.8.8.8:80/v1").validate() }
+        assertFails { config.copy(publishableKey = "pk_live_not_for_offline").validate() }
+        assertFails { config.copy(forceRelay = true).validate() }
+        assertTrue(isLocalIce("candidate:1 1 udp 1 192.168.1.5 12345 typ host"))
+        assertTrue(isLocalIce("candidate:1 1 udp 1 peer-test.local 12345 typ host"))
+        assertFalse(isLocalIce("candidate:1 1 udp 1 8.8.8.8 12345 typ host"))
+        assertFalse(isLocalIce("candidate:1 1 udp 1 192.168.1.5 12345 typ relay"))
+    }
+    @Test fun `old pause preferences are retired without changing album data`() {
+        val old = """{"version":1,"device":{"id":"device-aaaaaaaa","name":"Old phone"},"albums":{"album-aaaaaaaa":{"state":{"id":"album-aaaaaaaa","title":"Old album","description":"","createdAt":1700000000000,"revision":{"counter":1,"actor":"device-aaaaaaaa"},"entries":{}},"secret":"${"00".repeat(31)}01","peers":{},"autoSync":false}},"photos":{}}"""
         val catalog = json.decodeFromString<Catalog>(old)
-        assertTrue(catalog.albums.getValue("album-aaaaaaaa").autoSync)
+        assertFalse(json.encodeToString(catalog).contains("autoSync"))
         assertNull(catalog.internet)
-        val album = catalog.albums.getValue("album-aaaaaaaa").copy(autoSync = false)
+        val album = catalog.albums.getValue("album-aaaaaaaa")
         val link = Invites.webLink(album)
         assertTrue(link.startsWith("https://")); assertEquals(album.secret, Invites.parse(link).secret)
         assertFalse(String(java.util.Base64.getUrlDecoder().decode(link.substringAfter("invite="))).contains("autoSync"))

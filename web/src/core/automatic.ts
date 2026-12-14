@@ -31,6 +31,7 @@ export class AutomaticSync {
     this.states = {}; this.listeners.forEach(callback => callback());
   };
   retry(id: string): void { const worker = this.workers.get(id); if (worker) worker.next = 0; this.tick(); }
+  cancel(id: string): void { this.workers.get(id)?.controller.cancel(); }
   private tick = (): void => {
     if (!this.timer || document.visibilityState === 'hidden') return;
     if (!this.leader) {
@@ -46,7 +47,7 @@ export class AutomaticSync {
       }
       this.leader = true;
     }
-    const albums = Object.values(this.library.catalog.albums).filter(album => album.autoSync !== false && (album.webrtc || album.relay));
+    const albums = Object.values(this.library.catalog.albums).filter(album => album.webrtc || album.relay);
     const configs = new Map(albums.map(album => [album.state.id, JSON.stringify([album.secret, album.webrtc, album.relay])]));
     for (const [id, worker] of this.workers) if (configs.get(id) !== worker.config) { worker.stopped = true; worker.unsubscribe(); worker.controller.cancel(); this.workers.delete(id); }
     for (const album of albums) {

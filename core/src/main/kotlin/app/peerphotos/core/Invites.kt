@@ -8,7 +8,7 @@ import java.util.Base64
 object Invites {
     fun webLink(album: Album) = "https://harrisong.github.io/peer-photos/#invite=" + create(album).substringAfter("invite=")
     fun create(album: Album): String {
-        val invitation = Invitation(version = if (album.webrtc != null) 2 else 1, album = album.state.copy(entries = emptyMap()), secret = album.secret, relay = album.relay, webrtc = album.webrtc)
+        val invitation = Invitation(version = if (album.webrtc?.localOnly == true) 3 else if (album.webrtc != null) 2 else 1, album = album.state.copy(entries = emptyMap()), secret = album.secret, relay = album.relay, webrtc = album.webrtc)
         return "peerphotos://join?invite=" + Base64.getUrlEncoder().withoutPadding().encodeToString(json.encodeToString(invitation).toByteArray(Charsets.UTF_8))
     }
     fun parse(text: String): Invitation {
@@ -21,7 +21,7 @@ object Invites {
         val code = URLDecoder.decode(value, "UTF-8")
         require(code.matches(Regex("[A-Za-z0-9_-]+"))) { "Invalid invitation encoding" }
         val invite = json.decodeFromString<Invitation>(Base64.getUrlDecoder().decode(code).toString(Charsets.UTF_8))
-        require(invite.version in 1..2 && (invite.version == 2) == (invite.webrtc != null)) { "Update PeerPhotos to open this invitation" }
+        require(invite.version in 1..3 && (invite.version >= 2) == (invite.webrtc != null) && (invite.version == 3) == (invite.webrtc?.localOnly == true)) { "Update PeerPhotos to open this invitation" }
         invite.album.validate(); require(invite.album.entries.isEmpty()); requireHash(invite.secret)
         invite.relay?.validate()
         invite.webrtc?.validate()

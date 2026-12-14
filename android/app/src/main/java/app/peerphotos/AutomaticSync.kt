@@ -43,7 +43,7 @@ class AutomaticSync(private val library: Library, private val factory: RtcFactor
     }
     @Synchronized private fun reconcile() {
         val catalog = library.state.value
-        val albums = catalog.albums.values.filter { it.autoSync && (it.webrtc != null || it.relay != null) }.associateBy { it.state.id }
+        val albums = catalog.albums.values.filter { it.webrtc != null || it.relay != null }.associateBy { it.state.id }
         for ((id, worker) in workers) if (albums[id]?.let { configuration(it) } != worker.config) {
             worker.stopped = true; worker.transport?.close(); worker.job?.cancel(); workers.remove(id, worker)
         }
@@ -55,7 +55,7 @@ class AutomaticSync(private val library: Library, private val factory: RtcFactor
         }
     }
     fun retry(id: String) { workers[id]?.next = 0; start() }
-    fun pauseActive() { activeAlbum?.let { id -> scope.launch { library.setAutoSync(id, false) } } }
+    fun cancelActive() { activeAlbum?.let { workers[it]?.transport?.close() } }
     private fun configuration(album: Album) = "${album.secret}|${album.webrtc}|${album.relay}"
     private fun acquire(id: String, worker: Worker) = synchronized(worker) {
         if (worker.stopped || !worker.accepting || !reserve()) throw IOException("Another album is syncing; queued for retry")

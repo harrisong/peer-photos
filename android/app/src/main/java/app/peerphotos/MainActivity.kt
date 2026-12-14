@@ -101,6 +101,7 @@ class MainActivity : ComponentActivity() {
     var viewer by remember { mutableStateOf<String?>(null) }
     var choosePhotos by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
+    var deletingAlbum by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var phoneSource by rememberSaveable { mutableStateOf(catalog.photos.isEmpty()) }
     var phonePicker by remember { mutableStateOf(false) }
@@ -119,7 +120,7 @@ class MainActivity : ComponentActivity() {
             finally { importing = false }
         }
     }
-    fun importInto(id: String?) { pickerAlbum = id; picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    fun importInto(id: String?) { pickerAlbum = id; picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
     fun importUris(uris: List<Uri>, id: String?) { scope.launch {
         importing = true; var saved = 0; var failed: String? = null
         withContext(Dispatchers.IO) { uris.take(50).forEach { uri -> try { library.importPhoto(uri, id); saved++ } catch (error: Exception) { failed = error.message } } }
@@ -147,6 +148,7 @@ class MainActivity : ComponentActivity() {
                     if (album != null) {
                         IconButton(onClick = { rename = true }) { Icon(Icons.Outlined.Edit, "Rename album") }
                         IconButton(onClick = { people = true }) { Icon(Icons.Outlined.PersonAdd, "Add people") }
+                        IconButton(onClick = { deletingAlbum = true }) { Icon(Icons.Outlined.DeleteOutline, "Delete album") }
                     } else IconButton(onClick = { joinDialog = true; linkText = "" }) { Icon(Icons.Outlined.Link, "Join an album") }
                 })
         },
@@ -179,8 +181,7 @@ class MainActivity : ComponentActivity() {
                                 FilledTonalButton(onClick = { people = true }) { Icon(Icons.Outlined.PersonAdd, null, Modifier.size(18.dp)); Text("Add people") }
                                 OutlinedButton(onClick = { syncAlbumId = album.state.id; tab = 2; albumId = null }) { Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp)); Text("Sync") }
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) { Switch(album.autoSync, { value -> work { library.setAutoSync(album.state.id, value) } }); Text("Sync automatically while open", Modifier.padding(start = 8.dp)) }
-                            Text(if (album.webrtc == null && album.relay == null) "Set up internet sharing to connect automatically" else if (!album.autoSync) "Automatic sync paused" else autoStates[album.state.id] ?: "Waiting for another device", style = MaterialTheme.typography.bodySmall)
+                            Text(if (album.webrtc == null && album.relay == null) "Set up internet sharing to connect automatically" else autoStates[album.state.id] ?: "Waiting for another device", style = MaterialTheme.typography.bodySmall)
                         }
                     } else if (collection == "All photos") {
                         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -220,9 +221,9 @@ class MainActivity : ComponentActivity() {
         if (title.isNotBlank()) work { val id = library.createAlbum(title); scope.launch { newAlbum = false; albumId = id; tab = 1 } }
     }
     if (rename && album != null) TextDialog("Rename album", "Album name", album.state.title, "Save", { rename = false }) { title -> work { library.renameAlbum(album.state.id, title) }; rename = false }
+    if (deletingAlbum && album != null) AlertDialog(onDismissRequest = { deletingAlbum = false }, title = { Text("Delete ${album.state.title}?") }, text = { Text("Remove this album from this device and stop its sync. Originals stay in your library; other members keep their album.") }, confirmButton = { TextButton(onClick = { val id = album.state.id; work { library.deleteAlbum(id) }; deletingAlbum = false; albumId = null; tab = 1 }) { Text("Delete album") } }, dismissButton = { TextButton(onClick = { deletingAlbum = false }) { Text("Cancel") } })
     if (joinDialog) {
         var error by remember { mutableStateOf<String?>(null) }
-        var automatic by remember { mutableStateOf(true) }
         val invitation = remember(linkText) { runCatching { Invites.parse(linkText) }.getOrNull() }
         AlertDialog(onDismissRequest = { joinDialog = false }, title = { Text(invitation?.let { "Join ${it.album.title}?" } ?: "Join a shared album") }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -231,15 +232,14 @@ class MainActivity : ComponentActivity() {
                 Text("Anyone with the link can join and contribute. Share it with people you trust.", style = MaterialTheme.typography.bodySmall)
                 invitation?.relay?.let { Text("Internet relay: ${java.net.URI(it.url).host}", style = MaterialTheme.typography.bodySmall) }
                 invitation?.webrtc?.let { Text("Managed WebRTC: ${java.net.URI(it.signalingUrl).host}", style = MaterialTheme.typography.bodySmall) }
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(automatic, { automatic = it }); Text("Sync automatically while open") }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         }, confirmButton = { TextButton(onClick = {
-            scope.launch { try { val id = withContext(Dispatchers.IO) { library.join(Invites.parse(linkText), automatic) }; albumId = id; tab = 1; joinDialog = false } catch (e: Exception) { error = e.message ?: "Invalid album link" } }
+            scope.launch { try { val id = withContext(Dispatchers.IO) { library.join(Invites.parse(linkText)) }; albumId = id; tab = 1; joinDialog = false } catch (e: Exception) { error = e.message ?: "Invalid album link" } }
         }) { Text("Join album") } }, dismissButton = { TextButton(onClick = { joinDialog = false }) { Text("Cancel") } })
     }
     if (people && album != null) AddPeopleDialog(album, { people = false }, share, { connectionAlbum = album.state.id; people = false; connectionSettings = true })
-    if (connectionSettings) InternetSettingsDialog(connectionAlbum?.let { catalog.albums[it] }, library) { connectionSettings = false }
+    if (connectionSettings) InternetSettingsDialog(connectionAlbum?.let { catalog.albums[it] }, library, nearby) { connectionSettings = false }
     if (addSources) AlertDialog(onDismissRequest = { addSources = false }, title = { Text("Add photos") }, text = {
         Column {
             Button(onClick = { pickerAlbum = albumId; addSources = false; phonePicker = true }) { Text("On this phone") }
@@ -272,6 +272,7 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.aspectRatio(1f).clickable { onOpen(photo.info.id) }) {
                     AsyncImage(library.thumbnail(photo.info.id), photo.info.caption.ifBlank { photo.info.fileName }, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     if (photo.favorite) Icon(Icons.Outlined.Star, "Favorite", Modifier.align(Alignment.BottomEnd).padding(6.dp).size(20.dp), tint = Color.White)
+                    if (photo.info.isVideo) Text("▶ Video", Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = 0.6f)).padding(4.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -314,15 +315,13 @@ class MainActivity : ComponentActivity() {
             Card {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Internet sharing", style = MaterialTheme.typography.titleMedium)
-                    Text(album.webrtc?.let { "Managed WebRTC · ${java.net.URI(it.signalingUrl).host}" } ?: album.relay?.let { "Relay: ${java.net.URI(it.url).host}" } ?: "Set up Metered signaling and TURN, or choose your own PeerPhotos relay.")
+                    Text(album.webrtc?.let { "${if (it.localOnly) "Offline Wi-Fi" else "Managed WebRTC"} · ${java.net.URI(it.signalingUrl).host}" } ?: album.relay?.let { "Relay: ${java.net.URI(it.url).host}" } ?: "Choose Offline Wi-Fi, managed WebRTC or your own relay.")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(enabled = (album.relay != null || album.webrtc != null) && !busy, onClick = { nearby.connectInternet(album.state.id) }) { Text("Internet sync") }
                         TextButton(enabled = !busy, onClick = { configuring = true }) { Text(if (album.relay == null && album.webrtc == null) "Set up" else "Edit settings") }
                     }
                     val autoStates by nearby.automatic.states.collectAsStateWithLifecycle()
-                    val scope = rememberCoroutineScope()
-                    Row(verticalAlignment = Alignment.CenterVertically) { Switch(album.autoSync, { value -> scope.launch(Dispatchers.IO) { library.setAutoSync(album.state.id, value) } }); Text("Sync automatically while open", Modifier.padding(start = 8.dp)) }
-                    Text(if (album.autoSync) autoStates[album.state.id] ?: "Keep the apps open. Sync starts automatically." else "Automatic sync paused", style = MaterialTheme.typography.bodySmall)
+                    Text(autoStates[album.state.id] ?: "Keep the apps open. Sync starts automatically.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -335,13 +334,15 @@ class MainActivity : ComponentActivity() {
         }
         item { Text("Keep both apps open until syncing finishes. If a transfer stops, reconnect: completed photos are skipped automatically.", style = MaterialTheme.typography.bodySmall) }
     }
-    if (configuring && album != null) InternetSettingsDialog(album, library) { configuring = false }
+    if (configuring && album != null) InternetSettingsDialog(album, library, nearby) { configuring = false }
 }
 
-@Composable private fun InternetSettingsDialog(album: Album?, library: Library, dismiss: () -> Unit) {
+@Composable private fun InternetSettingsDialog(album: Album?, library: Library, nearby: NearbySync, dismiss: () -> Unit) {
     val catalog by library.state.collectAsStateWithLifecycle()
     val profile = album?.takeIf { it.webrtc != null || it.relay != null }?.let { ConnectionProfile(it.relay, it.webrtc) } ?: catalog.internet
     val configured = profile?.webrtc
+    var localOnly by remember { mutableStateOf(configured?.localOnly == true) }
+    var hostHere by remember { mutableStateOf(configured?.localOnly != true || configured.localHostId == catalog.device.id) }
     var useDefault by remember { mutableStateOf(true) }
     var managed by remember { mutableStateOf(configured != null || profile?.relay == null) }
     var key by remember { mutableStateOf(configured?.publishableKey ?: "") }
@@ -360,6 +361,10 @@ class MainActivity : ComponentActivity() {
     val scope = rememberCoroutineScope()
     fun save(disable: Boolean = false) { scope.launch { try { withContext(Dispatchers.IO) {
         if (disable) library.setRelay(album?.state?.id, null)
+        else if (localOnly) {
+            if (hostHere || configured?.localOnly != true) nearby.useLocalWifi(album?.state?.id, useDefault)
+            else library.setManaged(album?.state?.id, configured, useDefault)
+        }
         else if (managed) {
             val servers = when (iceMode) { 0 -> emptyList(); 2 -> parseIceServers(iceJson); else -> listOf(IceServer(urls.trim().split(Regex("[\\s,]+")).filter { it.isNotEmpty() }, username.ifEmpty { null }, credential.ifEmpty { null })) }
             library.setManaged(album?.state?.id, ManagedConfig(key.trim(), servers, signaling.trim(), prefix.trim(), force), useDefault)
@@ -371,11 +376,16 @@ class MainActivity : ComponentActivity() {
             if (album == null && catalog.internet == null) catalog.albums.values.filter { it.webrtc != null || it.relay != null }.forEach { existing ->
                 TextButton(onClick = { scope.launch { withContext(Dispatchers.IO) { if (existing.webrtc != null) library.setManaged(null, requireNotNull(existing.webrtc)) else library.setRelay(null, existing.relay) }; dismiss() } }) { Text("Use connection from ${existing.state.title}") }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(managed, { managed = true }, label = { Text("Managed WebRTC") })
-                FilterChip(!managed, { managed = false }, label = { Text("Self-hosted") })
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(localOnly, { localOnly = true }, label = { Text("Offline Wi-Fi") })
+                FilterChip(!localOnly && managed, { localOnly = false; managed = true }, label = { Text("Managed WebRTC") })
+                FilterChip(!localOnly && !managed, { localOnly = false; managed = false }, label = { Text("Self-hosted") })
             }
-            if (managed) {
+            if (localOnly) {
+                Text("Direct WebRTC on the same Wi-Fi or hotspot. No internet, Metered key, STUN or TURN is used.")
+                Text(if (hostHere) "This device will host local signaling. Keep PeerPhotos open, save, then share a fresh invitation." else "Local host: ${configured?.signalingUrl}")
+                if (!hostHere) TextButton(onClick = { hostHere = true }) { Text("Host this group on this device") }
+            } else if (managed) {
                 Text("Metered handles signaling and TURN fallback. No server of your own is needed.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(key, { key = it }, label = { Text("Signaling key: pk_live_…") }, singleLine = true)
                 Text("Create a Realtime Messaging publishable key. Allow peerphotos-* channels and enable Publish, Subscribe, Presence and Send.", style = MaterialTheme.typography.bodySmall)
@@ -467,7 +477,8 @@ class MainActivity : ComponentActivity() {
                 HorizontalPager(pager, Modifier.weight(1f)) { page ->
                     var scale by remember { mutableFloatStateOf(1f) }
                     var x by remember { mutableFloatStateOf(0f) }; var y by remember { mutableFloatStateOf(0f) }
-                    AsyncImage(library.original(photos[page].info.id), photos[page].info.caption.ifBlank { photos[page].info.fileName }, Modifier.fillMaxSize().pointerInput(Unit) { detectTransformGestures { _, pan, zoom, _ -> scale = (scale * zoom).coerceIn(1f, 5f); x = if (scale == 1f) 0f else (x + pan.x).coerceIn(-size.width * (scale - 1) / 2, size.width * (scale - 1) / 2); y = if (scale == 1f) 0f else (y + pan.y).coerceIn(-size.height * (scale - 1) / 2, size.height * (scale - 1) / 2) } }.graphicsLayer { scaleX = scale; scaleY = scale; translationX = x; translationY = y }, contentScale = ContentScale.Fit)
+                    if (photos[page].info.isVideo) VideoOriginalView(library.original(photos[page].info.id), page == pager.currentPage, Modifier.fillMaxSize())
+                    else AsyncImage(library.original(photos[page].info.id), photos[page].info.caption.ifBlank { photos[page].info.fileName }, Modifier.fillMaxSize().pointerInput(Unit) { detectTransformGestures { _, pan, zoom, _ -> scale = (scale * zoom).coerceIn(1f, 5f); x = if (scale == 1f) 0f else (x + pan.x).coerceIn(-size.width * (scale - 1) / 2, size.width * (scale - 1) / 2); y = if (scale == 1f) 0f else (y + pan.y).coerceIn(-size.height * (scale - 1) / 2, size.height * (scale - 1) / 2) } }.graphicsLayer { scaleX = scale; scaleY = scale; translationX = x; translationY = y }, contentScale = ContentScale.Fit)
                 }
                 Text(if (photo.copies.isEmpty()) "Only on this device" else "${photo.copies.size + 1} copies seen at last sync", Modifier.align(Alignment.CenterHorizontally).padding(8.dp), style = MaterialTheme.typography.labelMedium)
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {

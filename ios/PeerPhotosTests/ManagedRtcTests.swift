@@ -24,14 +24,11 @@ final class ManagedRtcTests: XCTestCase {
         first.start(); second.start()
         await fulfillment(of: [doneA, doneB], timeout: 45)
         XCTAssertEqual(try b.readPhoto(hash), bytes)
-        try b.setAutoSync(id, enabled: false)
-        XCTAssertEqual(try Library(storageDirectory: directory.appendingPathComponent("b")).album(id)?.autoSync, false)
+        XCTAssertEqual(try Library(storageDirectory: directory.appendingPathComponent("b")).album(id)?.webrtc, config)
     }
     @MainActor func testNativeManagedDataChannel() async throws {
-        guard let url = ProcessInfo.processInfo.environment["PEERPHOTOS_SIGNAL_URL"] else {
-            throw XCTSkip("Run node ios/run-tests.mjs with SIMULATOR_ID to test the managed WSS/RTC adapter")
-        }
-        let config = ManagedConfig(publishableKey: "pk_live_peerphotos_test_fixture", iceServers: [IceServer(urls: ["turn:127.0.0.1:9"], username: "test", credential: "test")], signalingUrl: url)
+        let local = LocalSignalingServer(); let url = try await local.start(host: "127.0.0.1", port: 0); defer { local.stop() }
+        let config = ManagedConfig(publishableKey: "", signalingUrl: url, localOnly: true)
         let album = Album(state: AlbumState(id: "album-native-rtc", title: "Native RTC", description: "", createdAt: 1700000000000, revision: Revision(counter: 1, actor: "device-aaaaaaaa"), entries: [:]), secret: String(repeating: "00", count: 31) + "01", webrtc: config)
         let a = try ManagedWebRtc(album: album, device: Device(id: "device-aaaaaaaa", name: "Native A")) { _ in }
         let b = try ManagedWebRtc(album: album, device: Device(id: "device-bbbbbbbb", name: "Native B")) { _ in }
@@ -50,5 +47,17 @@ final class ManagedRtcTests: XCTestCase {
         async let finishA: Void = a.finish(); async let finishB: Void = b.finish()
         _ = await (finishA, finishB)
         XCTAssertEqual(a.path, "Direct WebRTC")
+    }
+    func testVideoImportAndLocalAlbumDeletion() throws {
+        let fixture = try XCTUnwrap(Bundle(for: ManagedRtcTests.self).url(forResource: "clip.mp4", withExtension: "base64"))
+        let bytes = try XCTUnwrap(Data(base64Encoded: String(contentsOf: fixture).trimmingCharacters(in: .whitespacesAndNewlines)))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(newID()); defer { try? FileManager.default.removeItem(at: directory) }
+        let library = try Library(storageDirectory: directory); let id = try library.createAlbum("Video album")
+        try library.importPhoto(bytes: bytes, fileName: "Clip.mp4", albumID: id)
+        let hash = PeerPhotosCrypto.hash(bytes)
+        XCTAssertEqual(library.snapshot.photos[hash]?.info.mimeType, "video/mp4")
+        XCTAssertEqual(library.snapshot.photos[hash]?.info.width, 32)
+        try library.deleteAlbum(id)
+        XCTAssertNil(library.album(id)); XCTAssertEqual(try library.readPhoto(hash), bytes)
     }
 }

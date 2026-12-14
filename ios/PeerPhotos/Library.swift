@@ -3,6 +3,7 @@ import Combine
 import ImageIO
 import UniformTypeIdentifiers
 import UIKit
+import AVFoundation
 
 final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
     @Published private(set) var catalog: Catalog
@@ -54,7 +55,7 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         try info.validate(); try check(bytes.count == info.size && PeerPhotosCrypto.hash(bytes) == info.id, "Photo integrity check failed")
         if !FileManager.default.fileExists(atPath: original(info.id).path) { try bytes.write(to: original(info.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
-        makeThumbnail(info.id, bytes: bytes)
+        makeThumbnail(info.id, bytes: bytes, video: info.isVideo)
         try edit { state in
             var photo = state.photos[info.id] ?? Photo(info: info, importedAt: nowMillis())
             if peer.id != state.device.id { photo.copies[peer.id] = PeerCopy(name: peer.name, lastSeen: nowMillis()) }
@@ -67,15 +68,14 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         try edit { state in state.albums[id] = Album(state: AlbumState(id: id, title: title.limited(120), description: "", createdAt: nowMillis(), revision: Revision(counter: 1, actor: state.device.id), entries: [:]), secret: secret, relay: state.internet?.relay, webrtc: state.internet?.webrtc) }
         return id
     }
-    func join(_ invite: Invitation, autoSync: Bool = true) throws -> String {
+    func join(_ invite: Invitation) throws -> String {
         try edit { state in
             if var existing = state.albums[invite.album.id] {
                 try check(existing.secret == invite.secret, "Invitation does not match this album")
                 existing.relay = invite.webrtc != nil ? nil : invite.relay ?? existing.relay
                 existing.webrtc = invite.relay != nil ? nil : invite.webrtc ?? existing.webrtc
-                existing.autoSync = autoSync
                 state.albums[invite.album.id] = existing
-            } else { state.albums[invite.album.id] = Album(state: invite.album, secret: invite.secret, relay: invite.relay, webrtc: invite.webrtc, autoSync: autoSync) }
+            } else { state.albums[invite.album.id] = Album(state: invite.album, secret: invite.secret, relay: invite.relay, webrtc: invite.webrtc) }
         }
         return invite.album.id
     }
@@ -93,7 +93,6 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
             if albumID == nil || useForNewAlbums { state.internet = ConnectionProfile(webrtc: config) }
         }
     }
-    func setAutoSync(_ albumID: String, enabled: Bool) throws { try edit { $0.albums[albumID]?.autoSync = enabled } }
     func changeMembership(_ albumID: String, ids: Set<String>, present: Bool) throws {
         try edit { state in
             guard var album = state.albums[albumID] else { throw PeerPhotosError("Album not found") }
@@ -107,6 +106,16 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         try check(!title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         try edit { state in guard var album = state.albums[id] else { return }; album.state.title = title.limited(120); album.state.revision = album.state.next(state.device.id); state.albums[id] = album }
     }
+    func deleteAlbum(_ id: String) throws { try edit { $0.albums.removeValue(forKey: id) } }
+    func refreshLocalHost(_ config: ManagedConfig) throws {
+        try config.validate(); try check(config.localOnly && config.localHostId == snapshot.device.id)
+        let old = snapshot
+        guard old.albums.values.contains(where: { $0.webrtc?.localHostId == config.localHostId && $0.webrtc != config }) || (old.internet?.webrtc?.localHostId == config.localHostId && old.internet?.webrtc != config) else { return }
+        try edit { catalog in
+            for id in catalog.albums.keys where catalog.albums[id]?.webrtc?.localHostId == config.localHostId { catalog.albums[id]?.webrtc = config }
+            if catalog.internet?.webrtc?.localHostId == config.localHostId { catalog.internet = ConnectionProfile(webrtc: config) }
+        }
+    }
     func changePhoto(_ id: String, change: (inout Photo) -> Void) throws { try edit { state in guard var photo = state.photos[id] else { return }; change(&photo); state.photos[id] = photo } }
     func deletePhoto(_ id: String) throws {
         lock.lock(); defer { lock.unlock() }
@@ -114,8 +123,22 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         if FileManager.default.fileExists(atPath: original(id).path) { try FileManager.default.removeItem(at: original(id)) }
         try? FileManager.default.removeItem(at: directory.appendingPathComponent("\(id).jpg"))
     }
-    func importPhoto(bytes: Data, fileName: String, albumID: String?) throws {
-        try check(bytes.count <= maxPhotoBytes, "This photo exceeds 50 MB")
+    func importPhoto(bytes: Data, fileName: String, albumID: String?, mimeTypeHint: String? = nil) throws {
+        try check(bytes.count <= maxPhotoBytes, "This file exceeds 50 MB")
+        let videoTypes = ["mp4": "video/mp4", "mov": "video/quicktime", "webm": "video/webm", "3gp": "video/3gpp", "mkv": "video/x-matroska", "m4v": "video/x-m4v"]
+        if let mime = mimeTypeHint.flatMap({ $0.hasPrefix("video/") ? $0 : nil }) ?? videoTypes[(fileName as NSString).pathExtension.lowercased()] {
+            let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(newID()).appendingPathExtension((fileName as NSString).pathExtension)
+            try bytes.write(to: temporary); defer { try? FileManager.default.removeItem(at: temporary) }
+            let asset = AVURLAsset(url: temporary)
+            guard let track = asset.tracks(withMediaType: .video).first else { throw PeerPhotosError("This device could not read the video") }
+            let size = track.naturalSize.applying(track.preferredTransform)
+            try check(size.width.isFinite && size.height.isFinite && (1...100000).contains(abs(size.width)) && (1...100000).contains(abs(size.height)), "Invalid video dimensions")
+            let captured = asset.creationDate?.dateValue ?? Date()
+            let info = PhotoInfo(id: PeerPhotosCrypto.hash(bytes), fileName: fileName.limited(240), mimeType: mime, width: Int(abs(size.width)), height: Int(abs(size.height)), size: bytes.count, takenAt: Int64(captured.timeIntervalSince1970 * 1000), caption: "")
+            try savePhoto(info, bytes: bytes, peer: snapshot.device); try changePhoto(info.id) { $0.trashedAt = nil }
+            if let albumID { try changeMembership(albumID, ids: [info.id], present: true) }
+            return
+        }
         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil), let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any], let type = CGImageSourceGetType(source) as String? else { throw PeerPhotosError("This image format is not supported") }
         let width = properties[kCGImagePropertyPixelWidth] as? Int ?? 0; let height = properties[kCGImagePropertyPixelHeight] as? Int ?? 0
         let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
@@ -127,8 +150,14 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         try changePhoto(info.id) { $0.trashedAt = nil }
         if let albumID { try changeMembership(albumID, ids: [info.id], present: true) }
     }
-    private func makeThumbnail(_ id: String, bytes: Data) {
+    private func makeThumbnail(_ id: String, bytes: Data, video: Bool) {
         let url = directory.appendingPathComponent("\(id).jpg")
+        if video {
+            guard !FileManager.default.fileExists(atPath: url.path) else { return }
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: original(id))); generator.appliesPreferredTrackTransform = true; generator.maximumSize = CGSize(width: 500, height: 500)
+            if let image = try? generator.copyCGImage(at: .zero, actualTime: nil), let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.8) { try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+            return
+        }
         guard !FileManager.default.fileExists(atPath: url.path), let source = CGImageSourceCreateWithData(bytes as CFData, nil), let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 500, kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary), let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.8) else { return }
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }

@@ -26,19 +26,39 @@ import java.net.URI
     val signalingUrl: String = "wss://rms.metered.ca/v1",
     val channelPrefix: String = "peerphotos-",
     val forceRelay: Boolean = false,
+    val localOnly: Boolean = false,
+    val localHostId: String? = null,
 ) {
     fun validate() {
-        require(publishableKey.matches(Regex("pk_live_[A-Za-z0-9_-]{8,256}"))) { "Use a Metered Realtime publishable key (pk_live_), not a TURN API key or secret key" }
         val endpoint = URI(signalingUrl)
-        require(signalingUrl.length <= 2048 && endpoint.scheme == "wss" && !endpoint.host.isNullOrBlank() && endpoint.rawUserInfo == null && endpoint.rawQuery == null && endpoint.rawFragment == null && endpoint.path == "/v1" && (endpoint.port == -1 || endpoint.port in 1..65535)) { "Use a secure signaling URL ending in /v1" }
+        if (localOnly) {
+            require(publishableKey.isEmpty() && iceServers.isEmpty() && !forceRelay) { "Offline Wi-Fi uses no provider keys, STUN or TURN" }
+            require(endpoint.scheme == "ws" && isLocalIPv4(endpoint.host.orEmpty())) { "Use ws:// with a private local IPv4 address" }
+            localHostId?.let(::requireId)
+        } else {
+            require(publishableKey.matches(Regex("pk_live_[A-Za-z0-9_-]{8,256}"))) { "Use a Metered Realtime publishable key (pk_live_), not a TURN API key or secret key" }
+            require(endpoint.scheme == "wss" && localHostId == null) { "Use a secure signaling URL" }
+        }
+        require(signalingUrl.length <= 2048 && !endpoint.host.isNullOrBlank() && endpoint.rawUserInfo == null && endpoint.rawQuery == null && endpoint.rawFragment == null && endpoint.path == "/v1" && (endpoint.port == -1 || endpoint.port in 1..65535)) { "Use a signaling URL ending in /v1" }
         require(channelPrefix.matches(Regex("[A-Za-z0-9_./-]{1,80}"))) { "Channel prefix must contain letters, digits, dots, slashes, underscores or hyphens" }
         require(iceServers.size <= 16); iceServers.forEach { it.validate() }
     }
     fun resolvedIce(welcome: JsonObject): List<IceServer> {
+        if (localOnly) return emptyList()
         val servers = if (iceServers.isNotEmpty()) iceServers else parseIceServers(welcome["metadata"]?.jsonObject?.get("iceServers"))
-        require(servers.any { it.hasTurn() }) { "No TURN credentials were supplied. Paste the provider's ICE JSON or enable automatic TURN for your Metered account" }
+        require(!forceRelay || servers.any { it.hasTurn() }) { "Force TURN needs TURN credentials" }
         return servers
     }
+}
+fun isLocalIPv4(host: String): Boolean {
+    val parts = host.split('.')
+    if (parts.size != 4 || parts.any { it.toIntOrNull() !in 0..255 || it != it.toIntOrNull().toString() }) return false
+    val a = parts[0].toInt(); val b = parts[1].toInt()
+    return a == 10 || a == 127 || (a == 172 && b in 16..31) || (a == 192 && b == 168) || (a == 169 && b == 254)
+}
+fun isLocalIce(candidate: String): Boolean {
+    val fields = candidate.trim().split(Regex("\\s+")); val host = fields.getOrNull(4)?.lowercase() ?: return false
+    return fields.indexOf("typ") >= 0 && fields.getOrNull(fields.indexOf("typ") + 1) == "host" && (isLocalIPv4(host) || host == "::1" || (host.contains(':') && host.matches(Regex("[0-9a-f:]+")) && (host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:"))) || host.matches(Regex("[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.local")))
 }
 
 fun parseIceServers(text: String): List<IceServer> = if (text.isBlank()) emptyList() else {

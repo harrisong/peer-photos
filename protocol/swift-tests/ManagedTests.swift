@@ -2,12 +2,22 @@ import XCTest
 @testable import PeerPhotosCore
 
 final class ManagedTests: XCTestCase {
+    func testOfflineConfigurationAndLocalIce() throws {
+        let config = ManagedConfig(publishableKey: "", signalingUrl: "ws://192.168.1.20:48488/v1", localOnly: true)
+        try config.validate(); XCTAssertTrue(try config.resolvedIce([:]).isEmpty)
+        var invalid = config; invalid.signalingUrl = "ws://8.8.8.8:80/v1"; XCTAssertThrowsError(try invalid.validate())
+        invalid = config; invalid.forceRelay = true; XCTAssertThrowsError(try invalid.validate())
+        XCTAssertTrue(isLocalIce("candidate:1 1 udp 1 192.168.1.5 12345 typ host"))
+        XCTAssertTrue(isLocalIce("candidate:1 1 udp 1 peer-test.local 12345 typ host"))
+        XCTAssertFalse(isLocalIce("candidate:1 1 udp 1 8.8.8.8 12345 typ host"))
+        XCTAssertFalse(isLocalIce("candidate:1 1 udp 1 192.168.1.5 12345 typ relay"))
+    }
     func testOldCatalogAndStableShareLinks() throws {
-        let data = Data(#"{"version":1,"device":{"id":"device-aaaaaaaa","name":"Old phone"},"albums":{"album-aaaaaaaa":{"state":{"id":"album-aaaaaaaa","title":"Old album","description":"","createdAt":1700000000000,"revision":{"counter":1,"actor":"device-aaaaaaaa"},"entries":{}},"secret":"0000000000000000000000000000000000000000000000000000000000000001","peers":{}}},"photos":{}}"#.utf8)
+        let data = Data(#"{"version":1,"device":{"id":"device-aaaaaaaa","name":"Old phone"},"albums":{"album-aaaaaaaa":{"state":{"id":"album-aaaaaaaa","title":"Old album","description":"","createdAt":1700000000000,"revision":{"counter":1,"actor":"device-aaaaaaaa"},"entries":{}},"secret":"0000000000000000000000000000000000000000000000000000000000000001","peers":{},"autoSync":false}},"photos":{}}"#.utf8)
         let catalog = try JSONDecoder().decode(Catalog.self, from: data)
         XCTAssertNil(catalog.internet)
         let album = try XCTUnwrap(catalog.albums["album-aaaaaaaa"])
-        XCTAssertNotEqual(album.autoSync, false)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(catalog), as: UTF8.self).contains("autoSync"))
         XCTAssertEqual(try Invites.webLink(album), try Invites.webLink(album))
         XCTAssertEqual(try Invites.parse(Invites.webLink(album).absoluteString).secret, album.secret)
     }

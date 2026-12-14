@@ -2,11 +2,14 @@ import SwiftUI
 
 struct InternetSettingsView: View {
     @EnvironmentObject var library: Library
+    @EnvironmentObject var nearby: NearbySync
     @Environment(\.dismiss) private var dismiss
     var album: Album? = nil
     private var profile: ConnectionProfile? { if let album, album.relay != nil || album.webrtc != nil { return ConnectionProfile(relay: album.relay, webrtc: album.webrtc) }; return library.catalog.internet }
     @State private var useDefault = true
     @State private var managed = true
+    @State private var localOnly = false
+    @State private var hostHere = true
     @State private var key = ""
     @State private var iceMode = 0
     @State private var urls = ""
@@ -28,7 +31,14 @@ struct InternetSettingsView: View {
                         Button(existing.state.title) { do { if let config = existing.webrtc { try library.setManaged(nil, config: config) } else { try library.setRelay(nil, relay: existing.relay) }; dismiss() } catch { self.error = error.localizedDescription } }
                     } }
                 }
-                Section { Picker("Connection method", selection: $managed) { Text("Managed WebRTC — Metered").tag(true); Text("Self-hosted PeerPhotos relay").tag(false) } }
+                Section { Toggle("Offline Wi-Fi · no internet", isOn: $localOnly) }
+                if localOnly {
+                    Section {
+                        Text("Direct WebRTC on the same Wi-Fi or hotspot. No Metered key, STUN or TURN is used.")
+                        Text(hostHere ? "This device will host local signaling. Keep PeerPhotos open, save, then share a fresh invitation." : "Local host: \(profile?.webrtc?.signalingUrl ?? "")")
+                        if !hostHere { Button("Host this group on this device") { hostHere = true } }
+                    }
+                } else { Section { Picker("Connection method", selection: $managed) { Text("Managed WebRTC — Metered").tag(true); Text("Self-hosted PeerPhotos relay").tag(false) } }
                 if managed {
                     Section {
                         TextField("Signaling key: pk_live_…", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -52,6 +62,7 @@ struct InternetSettingsView: View {
                         SecureField("Relay access token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
                     } header: { Text("Self-hosted relay") } footer: { Text("Get these settings from your PeerPhotos relay operator.") }
                 }
+                }
                 Section { Text("New invitations include these connection settings. Share a fresh invitation after changes. Photos stay on your devices, encrypted end to end.") }
                 if album != nil { Toggle("Use this connection for new albums", isOn: $useDefault) }
                 if profile != nil { Button(album == nil ? "Remove saved default" : "Disable internet sharing here", role: .destructive) { save(disable: true) } }
@@ -59,6 +70,8 @@ struct InternetSettingsView: View {
             .navigationTitle("Internet connection").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Save") { save() } } }
             .onAppear {
+                localOnly = profile?.webrtc?.localOnly == true
+                hostHere = !localOnly || profile?.webrtc?.localHostId == library.snapshot.device.id
                 managed = profile?.webrtc != nil || profile?.relay == nil
                 if let config = profile?.webrtc {
                     key = config.publishableKey; iceMode = config.iceServers.isEmpty ? 0 : config.iceServers.count > 1 ? 2 : 1
@@ -72,6 +85,14 @@ struct InternetSettingsView: View {
         }
     }
     private func save(disable: Bool = false) {
+        if localOnly && !disable {
+            Task { do {
+                if hostHere || profile?.webrtc?.localOnly != true { try await nearby.useLocalWifi(albumID: album?.id, useForNewAlbums: useDefault) }
+                else if let config = profile?.webrtc { try library.setManaged(album?.id, config: config, useForNewAlbums: useDefault) }
+                dismiss()
+            } catch { self.error = error.localizedDescription } }
+            return
+        }
         do {
             let managedConfig: ManagedConfig?
             if managed && !disable {

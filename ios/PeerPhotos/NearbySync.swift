@@ -14,12 +14,17 @@ struct NearbyPeer: Identifiable {
     private var listener: NWListener?
     private var browser: NWBrowser?
     private var transport: PeerTransport?
-    private var internet: RelayTransport?
-    private var managed: ManagedWebRtc?
+    private var localHost: LocalSignalingServer?
+    private var foreground = false
     private let queue = DispatchQueue(label: "peerphotos.discovery")
     init(library: Library) { self.library = library }
     func start() {
-        automatic.start()
+        foreground = true
+        Task {
+            do { let catalog = library.snapshot; if catalog.internet?.webrtc?.localHostId == catalog.device.id || catalog.albums.values.contains(where: { $0.webrtc?.localHostId == catalog.device.id }) { try library.refreshLocalHost(await localConfiguration()) } }
+            catch { status = error.localizedDescription }
+            if foreground { automatic.start() }
+        }
         guard listener == nil else { return }
         do {
             let parameters = NWParameters.tcp
@@ -42,46 +47,23 @@ struct NearbyPeer: Identifiable {
             browser.start(queue: queue); self.browser = browser
         } catch { status = error.localizedDescription }
     }
-    func stop() { automatic.stop(); browser?.cancel(); browser = nil; listener?.cancel(); listener = nil; transport?.close(); internet?.close(); managed?.close(); peers = [] }
-    func cancelSync() { automatic.pauseActive(); transport?.close(); internet?.close(); managed?.close() }
+    func stop() { foreground = false; localHost?.stop(); localHost = nil; automatic.stop(); browser?.cancel(); browser = nil; listener?.cancel(); listener = nil; transport?.close(); peers = [] }
+    func cancelSync() { automatic.cancelActive(); transport?.close() }
     func connectInternet(albumID: String) {
         guard !busy, let album = library.album(albumID) else { return }
-        if album.autoSync != false && (album.webrtc != nil || album.relay != nil) { automatic.retry(albumID); return }
-        if album.webrtc != nil {
-            do {
-                let managed = try ManagedWebRtc(album: album, device: library.snapshot.device) { [weak self] text in self?.status = text }
-                self.managed = managed; busy = true; status = "Connecting with managed WebRTC…"
-                let library = self.library
-                Task.detached { [weak self] in
-                    do {
-                        let client = try await managed.connect()
-                        let session = PeerSession(transport: managed, library: library) { text in Task { @MainActor in self?.status = "\(managed.path) · \(text)" } }
-                        if client { try await session.connect(albumID: albumID) } else { try await session.accept(expectedAlbumID: albumID) }
-                        await managed.finish()
-                    } catch { let message = error.localizedDescription; await MainActor.run { self?.status = "\(message). Saved photos are kept; reconnect to finish." } }
-                    await MainActor.run { managed.close(); self?.managed = nil; self?.busy = false }
-                }
-            } catch { status = error.localizedDescription }
-            return
-        }
-        guard let config = album.relay else { status = "Set up internet sharing first"; return }
-        do {
-            let internet = try RelayTransport(config: config); self.internet = internet
-            busy = true; status = "Connecting to the internet relay…"
-            let library = self.library
-            Task.detached { [weak self] in
-                do {
-                    let client = try await Relay.join(transport: internet, album: album, device: library.snapshot.device) {
-                        Task { @MainActor in self?.status = "Waiting for an album member. Tap Internet sync on their phone too." }
-                    }
-                    internet.readTimeoutSeconds = 60
-                    let session = PeerSession(transport: internet, library: library) { text in Task { @MainActor in self?.status = "Internet · \(text)" } }
-                    if client { try await session.connect(albumID: albumID) } else { try await session.accept(expectedAlbumID: albumID) }
-                } catch { let message = error.localizedDescription; await MainActor.run { self?.status = "Internet sync: \(message). Check the relay address and token, then reconnect on both phones." } }
-                internet.close()
-                await MainActor.run { self?.busy = false; self?.internet = nil }
-            }
-        } catch { status = error.localizedDescription }
+        guard album.webrtc != nil || album.relay != nil else { status = "Set up internet sharing first"; return }
+        automatic.retry(albumID)
+    }
+    private func localConfiguration() async throws -> ManagedConfig {
+        try check(foreground, "Open PeerPhotos to start local sharing")
+        let server = localHost ?? LocalSignalingServer(); localHost = server
+        let url = try await server.start()
+        try check(foreground && localHost === server, "Local sharing stopped")
+        return ManagedConfig(publishableKey: "", signalingUrl: url, localOnly: true, localHostId: library.snapshot.device.id)
+    }
+    func useLocalWifi(albumID: String?, useForNewAlbums: Bool) async throws {
+        let config = try await localConfiguration(); try library.refreshLocalHost(config)
+        try library.setManaged(albumID, config: config, useForNewAlbums: useForNewAlbums)
     }
     func connect(_ peer: NearbyPeer, albumID: String) {
         let parameters = NWParameters.tcp; parameters.includePeerToPeer = true

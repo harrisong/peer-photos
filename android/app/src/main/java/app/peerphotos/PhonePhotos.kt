@@ -35,17 +35,18 @@ import kotlinx.coroutines.withContext
 data class PhonePhoto(val uri: Uri, val name: String)
 data class PhoneFolder(val id: String, val name: String)
 object PhonePhotos {
-    private val collection get() = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+    private val collection get() = MediaStore.Files.getContentUri("external")
+    private const val mediaSelection = "(media_type = 1 OR media_type = 3)"
     fun permissions(): Array<String> = when {
-        Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-        Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+        Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
         else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
     fun canRead(context: Context) = permissions().any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
-    fun limited(context: Context) = Build.VERSION.SDK_INT >= 34 && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED
+    fun limited(context: Context) = Build.VERSION.SDK_INT >= 33 && (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED)
     fun folders(context: Context): List<PhoneFolder> {
         val result = linkedMapOf<String, String>()
-        context.contentResolver.query(collection, arrayOf(MediaStore.Images.Media.BUCKET_ID, MediaStore.Images.Media.BUCKET_DISPLAY_NAME), null, null, null)?.use { cursor ->
+        context.contentResolver.query(collection, arrayOf(MediaStore.Images.Media.BUCKET_ID, MediaStore.Images.Media.BUCKET_DISPLAY_NAME), mediaSelection, null, null)?.use { cursor ->
             while (cursor.moveToNext()) result[cursor.getString(0) ?: ""] = cursor.getString(1) ?: "Photos"
         }
         return result.map { PhoneFolder(it.key, it.value) }.sortedBy { it.name.lowercase() }
@@ -53,7 +54,7 @@ object PhonePhotos {
     fun page(context: Context, folder: String?, offset: Int, limit: Int = 200): List<PhonePhoto> {
         val result = mutableListOf<PhonePhoto>()
         context.contentResolver.query(collection, arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME),
-            folder?.let { "${MediaStore.Images.Media.BUCKET_ID} = ?" }, folder?.let { arrayOf(it) }, "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC")?.use { cursor ->
+            mediaSelection + (folder?.let { " AND ${MediaStore.Images.Media.BUCKET_ID} = ?" } ?: ""), folder?.let { arrayOf(it) }, "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC")?.use { cursor ->
             if (offset > 0 && !cursor.moveToPosition(offset - 1)) return result
             while (result.size < limit && cursor.moveToNext()) result.add(PhonePhoto(ContentUris.withAppendedId(collection, cursor.getLong(0)), cursor.getString(1) ?: "Photo"))
         }
@@ -79,6 +80,7 @@ object PhonePhotos {
     DisposableEffect(context, lifecycle) {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) { override fun onChange(selfChange: Boolean) { revision++ } }
         context.contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
+        context.contentResolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer)
         val listener = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) { granted = PhonePhotos.canRead(context); revision++ } }
         lifecycle.lifecycle.addObserver(listener)
         onDispose { context.contentResolver.unregisterContentObserver(observer); lifecycle.lifecycle.removeObserver(listener) }
@@ -98,7 +100,7 @@ object PhonePhotos {
         Text("On this phone", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
         if (!granted) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Browse your Camera, Screenshots and other photo folders. Choose photos to add; browsing does not share them.")
+                Text("Browse photos and videos in Camera, Screenshots and other folders. Choose items to add; browsing does not share them.")
                 Button(onClick = { permission.launch(PhonePhotos.permissions()) }) { Text("Allow photo access") }
                 OutlinedButton(onClick = systemPicker) { Text("Choose with Android photo picker") }
             }

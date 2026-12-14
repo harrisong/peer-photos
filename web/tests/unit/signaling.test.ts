@@ -1,7 +1,19 @@
 import { expect, test } from 'vitest';
-import { managedSchema, parseIceServers, type Album } from '../../src/core/models';
+import { isLocalIce, managedSchema, parseIceServers, type Album } from '../../src/core/models';
 import { managedChannel, signSignal, verifySignal } from '../../src/core/signaling';
 import { invitationLink, parseInvitation } from '../../src/core/invitations';
+
+test('offline mode rejects internet endpoints, external ICE and provider credentials', () => {
+  const config = { publishableKey: '', signalingUrl: 'ws://192.168.1.20:48488/v1', localOnly: true };
+  expect(managedSchema.parse(config).iceServers).toEqual([]);
+  for (const signalingUrl of ['ws://8.8.8.8:80/v1', 'ws://example.com/v1', 'ws://2130706433/v1']) expect(() => managedSchema.parse({ ...config, signalingUrl })).toThrow();
+  expect(() => managedSchema.parse({ ...config, forceRelay: true })).toThrow();
+  expect(() => managedSchema.parse({ ...config, publishableKey: 'pk_live_not_for_offline' })).toThrow();
+  expect(isLocalIce('candidate:1 1 udp 1 192.168.1.5 12345 typ host')).toBe(true);
+  expect(isLocalIce('candidate:1 1 udp 1 peer-test.local 12345 typ host')).toBe(true);
+  expect(isLocalIce('candidate:1 1 udp 1 8.8.8.8 12345 typ host')).toBe(false);
+  expect(isLocalIce('candidate:1 1 udp 1 192.168.1.5 12345 typ relay')).toBe(false);
+});
 
 test('managed invitations normalize provider ICE values and require the right key type', () => {
   const servers = parseIceServers('[{"urls":"stun:host:3478"},{"urls":["turn:host:3478"],"username":"user","credential":"pass"}]');

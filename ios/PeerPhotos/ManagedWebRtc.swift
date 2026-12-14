@@ -38,7 +38,7 @@ import WebRTC
     func connect() async throws -> Bool {
         try check(!closed, "Sync cancelled")
         room = try SignalCodec.channel(album, prefix: config.channelPrefix)
-        var url = URLComponents(string: config.signalingUrl)!; url.queryItems = [URLQueryItem(name: "key", value: config.publishableKey)]
+        var url = URLComponents(string: config.signalingUrl)!; if !config.localOnly { url.queryItems = [URLQueryItem(name: "key", value: config.publishableKey)] }
         let session = URLSession(configuration: .ephemeral); urlSession = session
         let ws = session.webSocketTask(with: url.url!); ws.maximumMessageSize = 65536; socket = ws; ws.resume()
         after(20) { if self.localID.isEmpty { self.fail("Signaling timed out. Check the publishable key and network.") } }
@@ -51,7 +51,7 @@ import WebRTC
                     guard case .string(let text) = message, text.utf8.count <= 65536, let data = text.data(using: .utf8), let value = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw PeerPhotosError("Invalid signaling message") }
                     try await handle(value)
                 }
-            } catch { if !closed && (!dataOpen || error is PeerPhotosError) { fail((error as? PeerPhotosError)?.message ?? "Managed signaling failed. Check the publishable key, permissions and network.") } }
+            } catch { if !closed && (!dataOpen || error is PeerPhotosError) { fail((error as? PeerPhotosError)?.message ?? (config.localOnly ? "Local signaling unavailable. Keep the host app open on the same Wi-Fi or join a fresh local invitation." : "Managed signaling failed. Check the publishable key, permissions and network.")) } }
         }
         return try await withCheckedThrowingContinuation { continuation in if let result = readyResult { continuation.resume(with: result) } else { ready = continuation } }
     }
@@ -81,7 +81,7 @@ import WebRTC
             guard let id = message["peerId"] as? String, SignalCodec.validPeerID(id) else { throw PeerPhotosError("Invalid signaling peer ID") }
             localID = id; servers = try config.resolvedIce(message)
             try await send(["type": "subscribe", "channel": room, "requestId": "subscribe"])
-            progress("Waiting for an album member on Metered. Keep the other app open.")
+            progress(config.localOnly ? "Waiting for an album member on local Wi-Fi" : "Waiting for an album member on Metered. Keep the other app open.")
         case "ack": if message["requestId"] as? String == "subscribe" { subscribed = true; try await hello() }
         case "error":
             if dataOpen { return }
@@ -131,11 +131,11 @@ import WebRTC
         default: break
         }
     }
-    private func sdp(_ payload: [String: Any]) throws -> String { guard let value = payload["sdp"] as? String, (10...48000).contains(value.utf8.count) else { throw PeerPhotosError("Invalid session description") }; return value }
+    private func sdp(_ payload: [String: Any]) throws -> String { guard let value = payload["sdp"] as? String, (10...48000).contains(value.utf8.count) else { throw PeerPhotosError("Invalid session description") }; if config.localOnly { try check(value.components(separatedBy: .newlines).filter { $0.hasPrefix("a=candidate:") }.allSatisfy { isLocalIce(String($0.dropFirst(2))) }, "Offline Wi-Fi requires local ICE candidates") }; return value }
     private func setup(remote: String, session: String, caller: Bool) throws {
         try check(reserve(), "Another album is syncing; queued for retry")
         remoteID = remote; sessionID = session; initiator = caller
-        progress(config.forceRelay ? "Connecting through TURN…" : "Finding a direct WebRTC path, with TURN fallback…")
+        progress(config.localOnly ? "Connecting directly over local Wi-Fi…" : config.forceRelay ? "Connecting through TURN…" : "Finding a direct WebRTC path, with TURN fallback…")
         let configuration = RTCConfiguration(); configuration.sdpSemantics = .unifiedPlan; configuration.iceTransportPolicy = config.forceRelay ? .relay : .all
         configuration.iceServers = servers.map { RTCIceServer(urlStrings: $0.urls, username: $0.username, credential: $0.credential) }
         pc = Self.factory.peerConnection(with: configuration, constraints: RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil), delegate: self)
@@ -163,12 +163,13 @@ import WebRTC
     }
     private func addIce(_ value: [String: Any]) async throws {
         guard let candidate = value["candidate"] as? String, !candidate.isEmpty && candidate.utf8.count <= 4096, let index = value["sdpMLineIndex"] as? Int, (0...64).contains(index), let pc else { throw PeerPhotosError("Invalid ICE candidate") }
+        if config.localOnly && !isLocalIce(candidate) { return }
         let mid = value["sdpMid"] as? String; try check((mid?.utf16.count ?? 0) <= 64)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in pc.add(RTCIceCandidate(sdp: candidate, sdpMLineIndex: Int32(index), sdpMid: mid)) { error in if let error { continuation.resume(throwing: error) } else { continuation.resume() } } }
     }
     private func flushRemoteIce() async throws { for candidate in remoteIce { try await addIce(candidate) }; remoteIce = [] }
     private func generated(_ candidate: RTCIceCandidate) async {
-        guard !closed else { return }
+        guard !closed, !config.localOnly || isLocalIce(candidate.sdp) else { return }
         let payload: [String: Any] = ["candidate": candidate.sdp, "sdpMid": candidate.sdpMid as Any? ?? NSNull(), "sdpMLineIndex": candidate.sdpMLineIndex]
         do { if localSdpSent { try await signal("ice", to: remoteID!, session: sessionID!, payload: payload) } else { try check(localIce.count < 256); localIce.append(payload) } } catch { fail(error.localizedDescription) }
     }

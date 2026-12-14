@@ -16,7 +16,7 @@ struct AddPeopleView: View {
                     Section {
                         Text("Send an invitation. They open it and tap Join. Photos sync automatically while your apps are open.")
                         if album.webrtc == nil && album.relay == nil { Button("Set up internet sharing") { configuring = true } }
-                        else { Label("Internet connection included", systemImage: "checkmark.circle.fill").foregroundStyle(.teal) }
+                        else { Label(album.webrtc?.localOnly == true ? "Offline Wi-Fi connection included" : "Internet connection included", systemImage: "checkmark.circle.fill").foregroundStyle(.teal) }
                         ShareLink(item: link) { Label("Share invitation", systemImage: "square.and.arrow.up") }
                         Button("Copy link") { UIPasteboard.general.url = link }
                         Button(showQR ? "Hide QR code" : "Show QR code") { showQR.toggle() }
@@ -49,15 +49,10 @@ struct AddPeopleView: View {
     }
 }
 
-struct AlbumSyncControls: View {
-    @EnvironmentObject var library: Library
+struct AlbumSyncStatus: View {
     @ObservedObject var automatic: AutomaticSync
     let album: Album
-    @State private var error: String?
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Toggle("Sync automatically while open", isOn: Binding(get: { album.autoSync != false }, set: { value in do { try library.setAutoSync(album.id, enabled: value) } catch { self.error = error.localizedDescription } }))
-            Text(album.autoSync == false ? "Automatic sync paused" : album.webrtc == nil && album.relay == nil ? "Set up internet sharing to connect automatically" : automatic.states[album.id] ?? "Waiting for another device").font(.footnote).foregroundStyle(.secondary)
-        }.errorAlert($error)
+        Text(album.webrtc == nil && album.relay == nil ? "Set up internet sharing to connect automatically" : automatic.states[album.id] ?? "Waiting for another device").font(.footnote).foregroundStyle(.secondary)
     }
 }

@@ -65,10 +65,10 @@ class ManagedSignaling(
     private val socket: WebSocket
 
     init {
-        val endpoint = config.signalingUrl.replaceFirst("wss://", "https://").toHttpUrl().newBuilder().addQueryParameter("key", config.publishableKey).build()
+        val endpoint = config.signalingUrl.replaceFirst("wss://", "https://").replaceFirst("ws://", "http://").toHttpUrl().newBuilder().apply { if (!config.localOnly) addQueryParameter("key", config.publishableKey) }.build()
         socket = client.newWebSocket(Request.Builder().url(endpoint).build(), object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) { post { require(text.toByteArray(Charsets.UTF_8).size <= 65536); handle(json.parseToJsonElement(text).jsonObject) } }
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { post { if (!dataOpen) fail(if (response?.code == 401) "Metered rejected the signaling publishable key" else "Managed signaling connection failed. Check the publishable key and network.") }; response?.close() }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { post { if (!dataOpen) fail(if (config.localOnly) "Local signaling unavailable. Keep the host app open on the same Wi-Fi, or join a fresh local invitation." else if (response?.code == 401) "Metered rejected the signaling publishable key" else "Managed signaling connection failed. Check the publishable key and network.") }; response?.close() }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, ""); post { if (!dataOpen) fail("Signaling closed before WebRTC connected. Check the key's permissions and quota.") } }
         })
         timer.schedule({ if (localId.isEmpty()) fail("Signaling timed out. Check the Metered publishable key and network.") }, 20, TimeUnit.SECONDS)
@@ -101,7 +101,7 @@ class ManagedSignaling(
                 localId = message.getValue("peerId").jsonPrimitive.content; SignalCodec.requirePeerId(localId)
                 servers = config.resolvedIce(message)
                 send(buildJsonObject { put("type", "subscribe"); put("channel", channel); put("requestId", "subscribe") })
-                progress("Waiting for an album member on Metered. Keep the other app open.")
+                progress(if (config.localOnly) "Waiting for an album member on local Wi-Fi" else "Waiting for an album member on Metered. Keep the other app open.")
             }
             "ack" -> if (message["requestId"]?.jsonPrimitive?.content == "subscribe") { subscribed = true; hello() }
             "error" -> if (!dataOpen) fail(when (message["code"]?.jsonPrimitive?.content) {
@@ -162,12 +162,13 @@ class ManagedSignaling(
             "ice" -> {
                 if (remoteId != envelope.from || session != envelope.session) return
                 val candidate = json.decodeFromJsonElement<RtcCandidate>(payload); candidate.validate()
+                if (config.localOnly && !isLocalIce(candidate.candidate)) return
                 if (remoteSdpSet) peer!!.candidate(candidate) else { require(remoteIce.size < 256); remoteIce.add(candidate) }
             }
             "busy" -> if (remoteId == envelope.from && session == envelope.session && !dataOpen) fail("That member is already syncing. Try again when their sync finishes.")
         }
     }
-    private fun sdp(payload: JsonObject): String = payload.getValue("sdp").jsonPrimitive.content.also { require(it.length in 10..48000) }
+    private fun sdp(payload: JsonObject): String = payload.getValue("sdp").jsonPrimitive.content.also { value -> require(value.length in 10..48000); if (config.localOnly) require(value.lineSequence().filter { it.startsWith("a=candidate:") }.all { isLocalIce(it.removePrefix("a=")) }) { "Offline Wi-Fi requires local ICE candidates" } }
     private fun sendSdp(kind: String, sdp: String) {
         require(sdp.length in 10..48000)
         signal(kind, remoteId!!, session!!, buildJsonObject { put("sdp", sdp) }); localSdpSent = true
@@ -177,9 +178,9 @@ class ManagedSignaling(
     private fun flushRemoteIce() { remoteIce.forEach { peer!!.candidate(it) }; remoteIce.clear() }
     private fun setup(remote: String, id: String, caller: Boolean) {
         remoteId = remote; session = id; initiator = caller
-        progress("Finding a direct WebRTC path, with TURN fallback…")
+        progress(if (config.localOnly) "Connecting directly over local Wi-Fi…" else "Finding a direct WebRTC path, with TURN fallback…")
         peer = factory.create(servers, config.forceRelay, caller, object : RtcEvents {
-            override fun ice(candidate: RtcCandidate) { post { candidate.validate(); if (localSdpSent) sendIce(candidate) else { require(localIce.size < 256); localIce.add(candidate) } } }
+            override fun ice(candidate: RtcCandidate) { post { candidate.validate(); if (config.localOnly && !isLocalIce(candidate.candidate)) return@post; if (localSdpSent) sendIce(candidate) else { require(localIce.size < 256); localIce.add(candidate) } } }
             override fun opened(path: String) { if (!closed.get()) { dataOpen = true; this@ManagedSignaling.path = path; connected.complete(caller) } }
             override fun bytes(bytes: ByteArray) { stream.receive(bytes) }
             override fun text(value: String) {

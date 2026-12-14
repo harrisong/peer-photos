@@ -24,6 +24,7 @@ export function PhotoImage({ photo, library, full = false }: { photo: Photo; lib
     return () => { current = false; };
   }, [photo.info.id, library, full]);
   if (failed) return <div className="image-fallback"><ImageOff size={25} /><span>Preview unavailable</span><small>Original can still be downloaded</small></div>;
+  if (source && full && photo.info.mimeType.startsWith('video/')) return <video key={photo.info.id} src={source} aria-label={`Play ${photo.info.fileName}`} controls playsInline preload="metadata" onError={() => setFailed(true)} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} />;
   return source ? <img src={source} alt={photo.info.caption || photo.info.fileName} loading={full ? 'eager' : 'lazy'} decoding="async" draggable={false} onError={() => setFailed(true)} /> : <div className="image-skeleton" />;
 }
 
@@ -32,6 +33,7 @@ export function PhotoTile({ photo, library, selected, choosing = false, open, to
     <button className="photo-open" onClick={choosing ? toggle : open} aria-label={`View ${photo.info.fileName}`}><PhotoImage photo={photo} library={library} /></button>
     <button className={`photo-check ${choosing || selected ? 'shown' : ''}`} aria-label={`Select ${photo.info.fileName}`} aria-pressed={selected} onClick={toggle}>{selected ? <Check size={15} strokeWidth={3} /> : <span />}</button>
     {photo.favorite && <Star className="photo-favorite" size={17} fill="currentColor" aria-label="Favorite" />}
+    {photo.info.mimeType.startsWith('video/') && <span style={{ position: 'absolute', bottom: 8, left: 8, color: 'white', background: '#0009', padding: '2px 6px', borderRadius: 4, pointerEvents: 'none' }}>▶ Video</span>}
   </div>;
 }
 

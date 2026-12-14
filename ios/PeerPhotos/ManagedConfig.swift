@@ -19,10 +19,10 @@ struct IceServer: Codable, Equatable {
     }
 }
 extension ManagedConfig {
-    private enum CodingKeys: String, CodingKey { case publishableKey, iceServers, signalingUrl, channelPrefix, forceRelay }
+    private enum CodingKeys: String, CodingKey { case publishableKey, iceServers, signalingUrl, channelPrefix, forceRelay, localOnly, localHostId }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(publishableKey: try values.decode(String.self, forKey: .publishableKey), iceServers: try values.decodeIfPresent([IceServer].self, forKey: .iceServers) ?? [], signalingUrl: try values.decodeIfPresent(String.self, forKey: .signalingUrl) ?? "wss://rms.metered.ca/v1", channelPrefix: try values.decodeIfPresent(String.self, forKey: .channelPrefix) ?? "peerphotos-", forceRelay: try values.decodeIfPresent(Bool.self, forKey: .forceRelay) ?? false)
+        self.init(publishableKey: try values.decode(String.self, forKey: .publishableKey), iceServers: try values.decodeIfPresent([IceServer].self, forKey: .iceServers) ?? [], signalingUrl: try values.decodeIfPresent(String.self, forKey: .signalingUrl) ?? "wss://rms.metered.ca/v1", channelPrefix: try values.decodeIfPresent(String.self, forKey: .channelPrefix) ?? "peerphotos-", forceRelay: try values.decodeIfPresent(Bool.self, forKey: .forceRelay) ?? false, localOnly: try values.decodeIfPresent(Bool.self, forKey: .localOnly) ?? false, localHostId: try values.decodeIfPresent(String.self, forKey: .localHostId))
     }
 }
 struct ManagedConfig: Codable, Equatable {
@@ -31,18 +31,40 @@ struct ManagedConfig: Codable, Equatable {
     var signalingUrl = "wss://rms.metered.ca/v1"
     var channelPrefix = "peerphotos-"
     var forceRelay = false
+    var localOnly = false
+    var localHostId: String? = nil
     func validate() throws {
-        try check(publishableKey.range(of: "^pk_live_[A-Za-z0-9_-]{8,256}$", options: .regularExpression) != nil, "Use a Metered Realtime publishable key (pk_live_), not a TURN API key or secret key")
         guard let url = URLComponents(string: signalingUrl) else { throw PeerPhotosError("Invalid signaling URL") }
-        try check(signalingUrl.utf16.count <= 2048 && url.scheme == "wss" && !(url.host ?? "").isEmpty && url.user == nil && url.password == nil && url.query == nil && url.fragment == nil && url.path == "/v1" && (url.port == nil || (1...65535).contains(url.port!)), "Use a secure signaling URL ending in /v1")
+        if localOnly {
+            try check(publishableKey.isEmpty && iceServers.isEmpty && !forceRelay, "Offline Wi-Fi uses no provider keys, STUN or TURN")
+            try check(url.scheme == "ws" && isLocalIPv4(url.host ?? ""), "Use ws:// with a private local IPv4 address")
+            try check(localHostId == nil || validID(localHostId!))
+        } else {
+            try check(publishableKey.range(of: "^pk_live_[A-Za-z0-9_-]{8,256}$", options: .regularExpression) != nil, "Use a Metered Realtime publishable key (pk_live_), not a TURN API key or secret key")
+            try check(url.scheme == "wss" && localHostId == nil, "Use a secure signaling URL")
+        }
+        try check(signalingUrl.utf16.count <= 2048 && !(url.host ?? "").isEmpty && url.user == nil && url.password == nil && url.query == nil && url.fragment == nil && url.path == "/v1" && (url.port == nil || (1...65535).contains(url.port!)), "Use a signaling URL ending in /v1")
         try check(channelPrefix.range(of: "^[A-Za-z0-9_./-]{1,80}$", options: .regularExpression) != nil, "Invalid channel prefix")
         try check(iceServers.count <= 16); try iceServers.forEach { try $0.validate() }
     }
     func resolvedIce(_ welcome: [String: Any]) throws -> [IceServer] {
+        if localOnly { return [] }
         let servers = iceServers.isEmpty ? try parseIceServers((welcome["metadata"] as? [String: Any])?["iceServers"]) : iceServers
-        try check(servers.contains(where: \.hasTurn), "No TURN credentials were supplied. Paste the provider ICE JSON or enable automatic TURN for your Metered account.")
+        try check(!forceRelay || servers.contains(where: \.hasTurn), "Force TURN needs TURN credentials")
         return servers
     }
+}
+func isLocalIPv4(_ host: String) -> Bool {
+    let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count == 4, parts.allSatisfy({ part in guard let value = Int(part) else { return false }; return (0...255).contains(value) && String(value) == String(part) }) else { return false }
+    let a = Int(parts[0])!; let b = Int(parts[1])!
+    return a == 10 || a == 127 || (a == 172 && (16...31).contains(b)) || (a == 192 && b == 168) || (a == 169 && b == 254)
+}
+func isLocalIce(_ candidate: String) -> Bool {
+    let fields = candidate.split(whereSeparator: \.isWhitespace).map(String.init)
+    guard fields.count > 4, let index = fields.firstIndex(of: "typ"), fields.indices.contains(index + 1), fields[index + 1] == "host" else { return false }
+    let host = fields[4].lowercased()
+    return isLocalIPv4(host) || host == "::1" || (host.contains(":") && host.range(of: "^[0-9a-f:]+$", options: .regularExpression) != nil && (host.hasPrefix("fc") || host.hasPrefix("fd") || host.hasPrefix("fe80:"))) || host.range(of: "^[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.local$", options: .regularExpression) != nil
 }
 func parseIceServers(_ text: String) throws -> [IceServer] {
     if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [] }

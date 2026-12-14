@@ -15,7 +15,7 @@ async function join(page: Page, invitation: string) {
   await page.getByRole('button', { name: 'Join album', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Join a shared album' });
   await dialog.getByLabel('Album invitation').fill(invitation);
-  await dialog.getByRole('checkbox', { name: 'Sync automatically while open' }).uncheck();
+   await expect(dialog.getByRole('checkbox', { name: 'Sync automatically while open' })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Join album', exact: true }).click();
   await expect(dialog).not.toBeVisible();
 }
@@ -62,15 +62,15 @@ test('local import, album persistence, favorites, search, and original download'
 test('the real Android WSS protocol exchanges originals with the browser', async ({ page }) => {
   const relay = await startRelay(); const fixture = nativeFixture(relay);
   const classpath = readFileSync(resolve('../core/build/browser-interop-classpath.txt'), 'utf8');
-  const child = spawn('java', ['-cp', classpath, 'app.peerphotos.core.BrowserInteropPeer', fixture.path], { stdio: ['ignore', 'pipe', 'pipe'] });
-  let output = ''; let failures = ''; child.stdout.on('data', bytes => { output += bytes.toString(); }); child.stderr.on('data', bytes => { failures += bytes.toString(); });
-  const completed = once(child, 'exit');
+  let child: ReturnType<typeof spawn> | undefined;
   try {
     await page.goto('/');
     await join(page, fixture.invitation);
     const laptop = png(77); await importPhoto(page, 'Laptop-original.png', laptop);
+    child = spawn('java', ['-cp', classpath, 'app.peerphotos.core.BrowserInteropPeer', fixture.path], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = ''; let failures = ''; child.stdout!.on('data', bytes => { output += bytes.toString(); }); child.stderr!.on('data', bytes => { failures += bytes.toString(); });
+    const completed = once(child, 'exit');
     await page.getByRole('button', { name: 'Sync album', exact: true }).click();
-    await page.getByRole('button', { name: 'Sync now', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Up to date with Android test peer' })).toBeVisible({ timeout: 30_000 });
     const [code] = await completed; expect(code, `${output}\n${failures}`).toBe(0);
     const result = JSON.parse(readFileSync(fixture.output, 'utf8')) as { hashes: Record<string, string>; received: number };
@@ -81,10 +81,11 @@ test('the real Android WSS protocol exchanges originals with the browser', async
     await page.reload();
     await expect(page.getByRole('button', { name: 'View Phone-original.png' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'View Phone-original.png' }).locator('img')).toBeVisible();
-  } finally { child.kill(); await relay.close(); }
+  } finally { child?.kill(); await relay.close(); }
 });
 
 test('two browser libraries sync and reconnect without duplicating files', async ({ browser }) => {
+  test.setTimeout(120_000);
   const relay = await startRelay(); const fixture = nativeFixture(relay);
   const a = await browser.newContext({ ignoreHTTPSErrors: true }); const b = await browser.newContext({ ignoreHTTPSErrors: true });
   const first = await a.newPage(); const second = await b.newPage();
@@ -94,14 +95,13 @@ test('two browser libraries sync and reconnect without duplicating files', async
     const one = png(4); const two = png(5);
     await importPhoto(first, 'First.png', one); await importPhoto(second, 'Second.png', two);
     await first.getByRole('button', { name: 'Sync album', exact: true }).click(); await second.getByRole('button', { name: 'Sync album', exact: true }).click();
-    for (let attempt = 0; attempt < 2; attempt++) {
-      await first.getByRole('button', { name: 'Sync now', exact: true }).click();
-      await expect(first.getByRole('status').filter({ hasText: 'Waiting for your other device' })).toBeVisible();
-      await second.getByRole('button', { name: 'Sync now', exact: true }).click();
-      await expect(first.getByRole('status').filter({ hasText: 'Up to date with My laptop' })).toBeVisible();
-      await expect(second.getByRole('status').filter({ hasText: 'Up to date with My laptop' })).toBeVisible();
-      if (attempt === 1) { await expect(first.getByRole('status').filter({ hasText: 'Up to date' })).toContainText('0 sent · 0 received'); }
-    }
+    await expect.poll(() => storedHash(first, hash(two)), { timeout: 60000 }).toBe(hash(two));
+    await expect.poll(() => storedHash(second, hash(one)), { timeout: 60000 }).toBe(hash(one));
+    await expect(first.getByRole('status').filter({ hasText: 'Up to date' })).toBeVisible();
+    await expect(second.getByRole('status').filter({ hasText: 'Up to date' })).toBeVisible();
+    await first.getByRole('button', { name: 'Sync now', exact: true }).click();
+    await second.getByRole('button', { name: 'Sync now', exact: true }).click();
+    await expect(first.getByRole('status').filter({ hasText: 'Up to date' })).toContainText('0 sent · 0 received', { timeout: 45000 });
     expect(await storedHash(first, hash(two))).toBe(hash(two)); expect(await storedHash(second, hash(one))).toBe(hash(one));
   } finally { await a.close(); await b.close(); await relay.close(); }
 });

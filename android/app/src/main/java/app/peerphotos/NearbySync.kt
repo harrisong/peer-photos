@@ -5,10 +5,6 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import app.peerphotos.core.PeerSession
-import app.peerphotos.core.Relay
-import app.peerphotos.core.RelayTransport
-import app.peerphotos.core.ManagedSignaling
-import java.io.Closeable
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +21,7 @@ class NearbySync(context: Context, private val library: Library) {
     private val multicast = wifi.createMulticastLock("peerphotos-discovery").apply { setReferenceCounted(false) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val rtcFactory = AndroidRtcFactory(context)
+    private val localHost = LocalWifiHost(library, if (context.packageName.endsWith(".synctest")) 48489 else 48488)
     private val mutablePeers = MutableStateFlow<List<NearbyPeer>>(emptyList())
     val peers = mutablePeers.asStateFlow()
     val status = MutableStateFlow("Ready for a direct connection")
@@ -35,9 +32,7 @@ class NearbySync(context: Context, private val library: Library) {
     private val sessionActive = AtomicBoolean(false)
     val automatic = AutomaticSync(library, rtcFactory, { sessionActive.compareAndSet(false, true).also { if (it) busy.value = true } }, { sessionActive.set(false); busy.value = false }, { status.value = it })
     private var serviceName = "PeerPhotos-${library.state.value.device.id.take(8)}"
-    private var running = false
-    @Volatile private var internet: Closeable? = null
-    @Volatile private var internetCancelled = false
+    @Volatile private var running = false
     private val registration = object : NsdManager.RegistrationListener {
         override fun onServiceRegistered(service: NsdServiceInfo) { serviceName = service.serviceName }
         override fun onRegistrationFailed(service: NsdServiceInfo, code: Int) { status.value = "Local discovery could not start ($code)" }
@@ -58,7 +53,14 @@ class NearbySync(context: Context, private val library: Library) {
     fun start() {
         if (running) return
         running = true
-        automatic.start()
+        localHost.resume()
+        scope.launch {
+            try {
+                val catalog = library.state.value
+                if (catalog.internet?.webrtc?.localHostId == catalog.device.id || catalog.albums.values.any { it.webrtc?.localHostId == catalog.device.id }) library.refreshLocalHost(localHost.configuration())
+            } catch (error: Exception) { status.value = error.message ?: "Local Wi-Fi sharing unavailable" }
+            if (running) automatic.start()
+        }
         runCatching {
             multicast.acquire()
             val socket = ServerSocket(0).also { server = it }
@@ -76,45 +78,24 @@ class NearbySync(context: Context, private val library: Library) {
     fun stop() {
         running = false
         automatic.stop()
-        internetCancelled = true
+        localHost.stop()
         runCatching { manager.stopServiceDiscovery(discovery) }; runCatching { manager.unregisterService(registration) }
         server?.close(); server = null; listenerJob?.cancel(); sockets.forEach { runCatching { it.close() } }
-        internet?.close()
         if (multicast.isHeld) multicast.release()
         mutablePeers.value = emptyList()
     }
     fun connectInternet(albumId: String) {
         val album = library.album(albumId) ?: return
-        if (album.autoSync && (album.webrtc != null || album.relay != null)) { automatic.retry(albumId); return }
         if (album.relay == null && album.webrtc == null) { status.value = "Set up internet sharing for this album first"; return }
-        if (!sessionActive.compareAndSet(false, true)) return
-        internetCancelled = false
-        busy.value = true; status.value = "Connecting for internet sync…"
-        scope.launch {
-            try {
-                if (album.webrtc != null) ManagedSignaling(album, library.state.value.device, rtcFactory, { status.value = it }).use { transport ->
-                    internet = transport
-                    if (!running || internetCancelled) throw java.io.IOException("Sync cancelled")
-                    val client = transport.awaitConnection()
-                    val session = PeerSession(transport.stream.input, transport.stream.output, library) { progress -> status.value = "${transport.path} · ${progress.message} · ${progress.sent} sent, ${progress.received} received" }
-                    if (client) session.connect(albumId) else session.accept(expectedAlbumId = albumId)
-                    transport.finish()
-                } else RelayTransport(requireNotNull(album.relay)).use { transport ->
-                    internet = transport
-                    if (!running || internetCancelled) throw java.io.IOException("Sync cancelled")
-                    transport.awaitOpen()
-                    val client = Relay.join(transport.input, transport.output, album, library.state.value.device) {
-                        status.value = "Waiting for an album member. Tap Internet sync on their phone too."
-                    }
-                    transport.readTimeoutSeconds = 60
-                    val session = PeerSession(transport.input, transport.output, library) { progress -> status.value = "Internet · ${progress.message} · ${progress.sent} sent, ${progress.received} received" }
-                    if (client) session.connect(albumId) else session.accept(expectedAlbumId = albumId)
-                }
-            } catch (error: Exception) { status.value = "${error.message ?: "Internet sync interrupted"}. Saved photos are kept; reconnect to finish." }
-            finally { internet = null; sessionActive.set(false); busy.value = false }
-        }
+        automatic.retry(albumId)
     }
-    fun cancelSync() { automatic.pauseActive(); internetCancelled = true; internet?.close(); sockets.forEach { runCatching { it.close() } } }
+    fun useLocalWifi(albumId: String?, useForNewAlbums: Boolean) {
+        check(running) { "Open PeerPhotos to start local sharing" }
+        val config = localHost.configuration()
+        check(running) { "Local sharing stopped" }
+        library.refreshLocalHost(config); library.setManaged(albumId, config, useForNewAlbums)
+    }
+    fun cancelSync() { automatic.cancelActive(); sockets.forEach { runCatching { it.close() } } }
     @Suppress("DEPRECATION")
     fun connect(peer: NearbyPeer, albumId: String) {
         if (!sessionActive.compareAndSet(false, true)) return

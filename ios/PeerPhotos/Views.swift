@@ -3,6 +3,7 @@ import PhotosUI
 import Photos
 import UniformTypeIdentifiers
 import ImageIO
+import AVKit
 
 struct RootView: View {
     @EnvironmentObject var library: Library
@@ -35,6 +36,8 @@ struct GalleryView: View {
     @State private var choosing = false
     @State private var people = false
     @State private var rename = false
+    @State private var deletingAlbum = false
+    @Environment(\.dismiss) private var dismissAlbum
     @State private var albumName = ""
     @State private var error: String?
     private var album: Album? { albumID.flatMap { library.catalog.albums[$0] } }
@@ -67,7 +70,7 @@ struct GalleryView: View {
                             Button { choosing = true } label: { Label("In PeerPhotos", systemImage: "plus") }.buttonStyle(.bordered)
                             NavigationLink { NearbyView(initialAlbumID: album.id) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }.buttonStyle(.borderedProminent)
                         }
-                        AlbumSyncControls(automatic: nearby.automatic, album: album)
+                        AlbumSyncStatus(automatic: nearby.automatic, album: album)
                     }.padding(.horizontal)
                 } else if collection == .all {
                     Label("Your memories. On your devices.", systemImage: "lock.iphone").font(.subheadline.weight(.medium)).foregroundStyle(.teal).padding(.horizontal)
@@ -101,6 +104,7 @@ struct GalleryView: View {
                 if let album {
                     Button { people = true } label: { Label("Add people", systemImage: "person.badge.plus") }
                     Button { albumName = album.state.title; rename = true } label: { Label("Rename", systemImage: "pencil") }
+                    Button(role: .destructive) { deletingAlbum = true } label: { Label("Delete album", systemImage: "trash") }
                 }
             }
         }
@@ -112,6 +116,10 @@ struct GalleryView: View {
             Button("Save") { if let album { mutate { try library.renameAlbum(album.id, title: albumName) } } }
             Button("Cancel", role: .cancel) {}
         }
+        .alert("Delete this album?", isPresented: $deletingAlbum) {
+            Button("Delete album", role: .destructive) { if let album { do { try library.deleteAlbum(album.id); dismissAlbum() } catch { self.error = error.localizedDescription } } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Remove this album from this device and stop its sync. Originals stay in your library; other members keep their album.") }
         .errorAlert($error)
     }
     private func mutate(_ action: @escaping () throws -> Void) { Task { do { try await Task.detached { try action() }.value } catch { self.error = error.localizedDescription } } }
@@ -128,6 +136,13 @@ private struct PickedPhoto: Transferable {
             try FileManager.default.copyItem(at: received.file, to: target)
             return PickedPhoto(url: target, name: received.file.lastPathComponent)
         }
+        FileRepresentation(importedContentType: .movie) { received in
+            let size = try received.file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            try check(size <= maxPhotoBytes, "This video exceeds 50 MB")
+            let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(received.file.pathExtension)
+            try FileManager.default.copyItem(at: received.file, to: target)
+            return PickedPhoto(url: target, name: received.file.lastPathComponent)
+        }
     }
 }
 
@@ -140,7 +155,7 @@ struct ImportPhotosButton: View {
     var body: some View {
         Group {
             if importing { ProgressView().accessibilityLabel("Saving photos") }
-            else { PhotosPicker(selection: $items, maxSelectionCount: 50, matching: .images, preferredItemEncoding: .current) { Label("Add photos", systemImage: "plus") } }
+            else { PhotosPicker(selection: $items, maxSelectionCount: 50, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) { Label("Add photos and videos", systemImage: "plus") } }
         }
         .onChange(of: items) { _, selected in
             guard !selected.isEmpty else { return }
@@ -152,7 +167,8 @@ struct ImportPhotosButton: View {
                         guard let file = try await item.loadTransferable(type: PickedPhoto.self) else { throw PeerPhotosError("Couldn't read this photo") }
                         defer { try? FileManager.default.removeItem(at: file.url) }
                         let library = library
-                        try await Task.detached { let bytes = try Data(contentsOf: file.url); try library.importPhoto(bytes: bytes, fileName: file.name, albumID: albumID) }.value
+                        let mime = item.supportedContentTypes.first(where: { $0.conforms(to: .movie) || $0.conforms(to: .video) })?.preferredMIMEType
+                        try await Task.detached { let bytes = try Data(contentsOf: file.url); try library.importPhoto(bytes: bytes, fileName: file.name, albumID: albumID, mimeTypeHint: mime) }.value
                     }
                 } catch { self.error = error.localizedDescription }
             }
@@ -172,6 +188,7 @@ struct PhotoTile: View {
                 if let image { Image(uiImage: image).resizable().scaledToFill().frame(width: geometry.size.width, height: geometry.size.height).clipped() }
                 else { Image(systemName: "photo").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
                 if photo.favorite { Image(systemName: "star.fill").foregroundStyle(.white).shadow(radius: 2).padding(8) }
+                if photo.info.isVideo { Image(systemName: "play.circle.fill").foregroundStyle(.white).shadow(radius: 2).padding(8).frame(maxWidth: .infinity, alignment: .leading) }
             }
         }
         .accessibilityLabel(photo.info.caption.isEmpty ? photo.info.fileName : photo.info.caption)
@@ -227,7 +244,6 @@ struct JoinAlbumView: View {
     var initial = ""
     var joined: () -> Void
     @State private var link = ""
-    @State private var automatic = true
     @State private var error: String?
     private var invitation: Invitation? { try? Invites.parse(link) }
     var body: some View {
@@ -244,11 +260,10 @@ struct JoinAlbumView: View {
                     if let managed = invitation.webrtc { Text("Managed WebRTC: \(URL(string: managed.signalingUrl)?.host ?? managed.signalingUrl)").font(.footnote) }
                 } }
                 Section { Text("Anyone with this link can join and contribute. Share it with people you trust.").font(.footnote).foregroundStyle(.secondary) }
-                Toggle("Sync automatically while open", isOn: $automatic)
                 if let error { Text(error).foregroundStyle(.red) }
                 Button("Join album") {
                     Task {
-                        do { let invite = try Invites.parse(link); let repository = library; let enabled = automatic; _ = try await Task.detached { try repository.join(invite, autoSync: enabled) }.value; joined(); dismiss() }
+                        do { let invite = try Invites.parse(link); let repository = library; _ = try await Task.detached { try repository.join(invite) }.value; joined(); dismiss() }
                         catch { self.error = error.localizedDescription }
                     }
                 }.disabled(invitation == nil)
@@ -288,14 +303,14 @@ struct NearbyView: View {
             if let album {
                 Section {
                     if let managed = album.webrtc {
-                        LabeledContent("Managed WebRTC", value: URL(string: managed.signalingUrl)?.host ?? "Metered")
+                        LabeledContent(managed.localOnly ? "Offline Wi-Fi" : "Managed WebRTC", value: URL(string: managed.signalingUrl)?.host ?? "Metered")
                         Button("Internet sync", systemImage: "globe") { nearby.connectInternet(albumID: album.id) }.disabled(nearby.busy)
                     } else if let relay = album.relay {
                         LabeledContent("Relay", value: URL(string: relay.url)?.host ?? relay.url)
                         Button("Internet sync", systemImage: "globe") { nearby.connectInternet(albumID: album.id) }.disabled(nearby.busy)
                     } else { Text("Set up Metered signaling and TURN, or choose your own PeerPhotos relay.") }
                     Button(album.relay == nil && album.webrtc == nil ? "Set up" : "Edit settings") { configuring = true }.disabled(nearby.busy)
-                    AlbumSyncControls(automatic: nearby.automatic, album: album)
+                    AlbumSyncStatus(automatic: nearby.automatic, album: album)
                 } header: { Text("Internet sharing") } footer: { Text("Keep the apps open. Shared albums sync automatically. Provider connection and TURN usage limits apply.") }
             }
             Section("Nearby · direct Wi-Fi") {
@@ -404,7 +419,7 @@ struct PhotoViewer: View {
                 Color.black.ignoresSafeArea()
                 TabView(selection: $selected) {
                     ForEach(selection.ids, id: \.self) { id in
-                        if library.catalog.photos[id] != nil { ZoomPhoto(url: library.original(id)).tag(id).accessibilityLabel(library.catalog.photos[id]?.info.fileName ?? "Photo") }
+                        if let item = library.catalog.photos[id] { Group { if item.info.isVideo { VideoOriginal(url: library.original(id), active: selected == id) } else { ZoomPhoto(url: library.original(id)) } }.tag(id).accessibilityLabel(item.info.fileName) }
                     }
                 }.tabViewStyle(.page(indexDisplayMode: .never))
             }
@@ -481,6 +496,13 @@ struct ActivitySheet: UIViewControllerRepresentable {
     var items: [Any]
     func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+private struct VideoOriginal: View {
+    @State private var player: AVPlayer
+    let active: Bool
+    init(url: URL, active: Bool) { _player = State(initialValue: AVPlayer(url: url)); self.active = active }
+    var body: some View { VideoPlayer(player: player).onChange(of: active) { _, value in if !value { player.pause() } }.onDisappear { player.pause() } }
 }
 
 struct ZoomPhoto: UIViewRepresentable {

@@ -17,6 +17,24 @@ import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class PhonePhotosTest {
+    @Test fun importsVideoAndDeletingAlbumKeepsTheOriginal() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation(); val context = instrumentation.targetContext
+        val bytes = android.util.Base64.decode(instrumentation.context.assets.open("clip.mp4.base64").bufferedReader().use { it.readText() }, android.util.Base64.DEFAULT)
+        val values = ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, "Clip-${newId()}.mp4"); put(MediaStore.Video.Media.MIME_TYPE, "video/mp4"); if (Build.VERSION.SDK_INT >= 29) put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/PeerPhotos-test") }
+        val uri = requireNotNull(context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values))
+        val directory = File(context.cacheDir, "video-import-${newId()}")
+        try {
+            context.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+            val library = Library(context, directory); val id = library.createAlbum("Video album")
+            library.importPhoto(uri, id)
+            val hash = Crypto.hash(bytes)
+            assertEquals("video/mp4", library.state.value.photos[hash]?.info?.mimeType)
+            assertEquals(32, library.state.value.photos[hash]?.info?.width)
+            library.deleteAlbum(id)
+            assertNull(library.album(id)); assertArrayEquals(bytes, library.readPhoto(hash))
+            assertTrue(library.export(requireNotNull(library.state.value.photos[hash])).name.endsWith(".mp4"))
+        } finally { context.contentResolver.delete(uri, null, null); directory.deleteRecursively() }
+    }
     @Test fun discoversExistingPhonePhotoAndImportsIntoSelectedAlbum() {
         val instrumentation = InstrumentationRegistry.getInstrumentation(); val context = instrumentation.targetContext
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE)

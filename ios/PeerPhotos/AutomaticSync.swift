@@ -27,11 +27,11 @@ import Combine
         workers = [:]
     }
     func retry(_ id: String) { workers[id]?.next = .distantPast; start() }
-    func pauseActive() { if let id = activeAlbum { try? library.setAutoSync(id, enabled: false); reconcile() } }
+    func cancelActive() { if let id = activeAlbum { workers[id]?.close?() } }
     private func configuration(_ album: Album) -> Data { let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]; return (try? encoder.encode(ConnectionProfile(relay: album.relay, webrtc: album.webrtc))) ?? Data() }
     private func reconcile() {
         let catalog = library.snapshot
-        let albums = catalog.albums.filter { $0.value.autoSync != false && ($0.value.webrtc != nil || $0.value.relay != nil) }
+        let albums = catalog.albums.filter { $0.value.webrtc != nil || $0.value.relay != nil }
         for (id, worker) in workers where albums[id].map(configuration) != worker.config {
             worker.stopped = true; worker.close?(); worker.task?.cancel(); workers.removeValue(forKey: id)
         }

@@ -38,7 +38,7 @@ import java.util.Date
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Send an invitation. They open it and tap Join. Photos sync automatically while your apps are open.")
             if (album.webrtc == null && album.relay == null) Button(onClick = setup) { Text("Set up internet sharing") }
-            else Text("Internet connection included ✓", color = MaterialTheme.colorScheme.primary)
+            else Text(if (album.webrtc?.localOnly == true) "Offline Wi-Fi connection included ✓" else "Internet connection included ✓", color = MaterialTheme.colorScheme.primary)
             Button(onClick = { share(link) }, modifier = Modifier.fillMaxWidth()) { Text("Share invitation") }
             Row { TextButton(onClick = { clipboard.setText(AnnotatedString(link)) }) { Text("Copy link") }; TextButton(onClick = { showQR = !showQR }) { Text(if (showQR) "Hide QR code" else "Show QR code") } }
             if (showQR) { qr?.let { Image(it.asImageBitmap(), "Album invitation QR code", Modifier.fillMaxWidth().aspectRatio(1f)) }; if (qrError) Text("These connection settings are too large for a QR code. Use Share invitation or Copy link.") }

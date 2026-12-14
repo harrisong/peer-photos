@@ -57,14 +57,15 @@ struct AlbumState: Codable, Equatable {
         return result
     }
 }
-struct Album: Codable, Identifiable { var state: AlbumState; var secret: String; var peers: [String: PeerCopy] = [:]; var relay: RelayConfig? = nil; var webrtc: ManagedConfig? = nil; var autoSync: Bool? = nil; var id: String { state.id } }
+struct Album: Codable, Identifiable { var state: AlbumState; var secret: String; var peers: [String: PeerCopy] = [:]; var relay: RelayConfig? = nil; var webrtc: ManagedConfig? = nil; var id: String { state.id } }
 struct ConnectionProfile: Codable { var relay: RelayConfig? = nil; var webrtc: ManagedConfig? = nil }
 struct PhotoInfo: Codable, Equatable {
     var id: String; var fileName: String; var mimeType: String
     var width: Int; var height: Int; var size: Int; var takenAt: Int64; var caption: String
+    var isVideo: Bool { mimeType.hasPrefix("video/") }
     func validate() throws {
         try check(validHash(id) && !fileName.isEmpty && fileName.utf16.count <= 240 && caption.utf16.count <= 1000)
-        try check(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/gif", "image/avif"].contains(mimeType))
+        try check(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/gif", "image/avif", "video/mp4", "video/quicktime", "video/webm", "video/3gpp", "video/x-matroska", "video/x-m4v"].contains(mimeType))
         try check(width > 0 && width <= 100000 && height > 0 && height <= 100000 && size > 0 && size <= maxPhotoBytes && takenAt >= 0 && takenAt <= 8_640_000_000_000_000)
     }
 }
@@ -89,7 +90,7 @@ enum Invites {
     static func create(_ album: Album) throws -> URL {
         var header = album.state; header.entries = [:]
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        let encoded = try encoder.encode(Invitation(version: album.webrtc == nil ? 1 : 2, album: header, secret: album.secret, relay: album.relay, webrtc: album.webrtc)).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let encoded = try encoder.encode(Invitation(version: album.webrtc?.localOnly == true ? 3 : album.webrtc == nil ? 1 : 2, album: header, secret: album.secret, relay: album.relay, webrtc: album.webrtc)).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         return URL(string: "peerphotos://join?invite=\(encoded)")!
     }
     static func parse(_ text: String) throws -> Invitation {
@@ -102,7 +103,7 @@ enum Invites {
         base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
         guard let data = Data(base64Encoded: base64) else { throw PeerPhotosError("Invalid album link") }
         let invitation = try JSONDecoder().decode(Invitation.self, from: data)
-        try check((1...2).contains(invitation.version) && (invitation.version == 2) == (invitation.webrtc != nil), "Update PeerPhotos to open this invitation")
+        try check((1...3).contains(invitation.version) && (invitation.version >= 2) == (invitation.webrtc != nil) && (invitation.version == 3) == (invitation.webrtc?.localOnly == true), "Update PeerPhotos to open this invitation")
         try invitation.album.validate(); try check(invitation.album.entries.isEmpty && validHash(invitation.secret))
         try invitation.relay?.validate()
         try invitation.webrtc?.validate()

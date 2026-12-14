@@ -8,7 +8,7 @@ export function InternetSettings({ album, library, close }: { album?: Album; lib
   const profile = album && (album.webrtc || album.relay) ? album : library.catalog.internet;
   const configured = profile?.webrtc;
   const [useDefault, setUseDefault] = useState(true);
-  const [mode, setMode] = useState(configured || !profile?.relay ? 'managed' : 'relay');
+  const [mode, setMode] = useState(configured?.localOnly ? 'local' : configured || !profile?.relay ? 'managed' : 'relay');
   const [key, setKey] = useState(configured?.publishableKey ?? '');
   const [iceMode, setIceMode] = useState(configured?.iceServers.length ? (configured.iceServers.length > 1 ? 'json' : 'fields') : 'auto');
   const [urls, setUrls] = useState(configured?.iceServers.flatMap(server => server.urls).join('\n') ?? '');
@@ -23,7 +23,8 @@ export function InternetSettings({ album, library, close }: { album?: Album; lib
   async function save(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError('');
     try {
-      if (mode === 'relay') await library.setRelay(album?.state.id, { url: url.trim(), accessToken: token.trim() }, useDefault);
+      if (mode === 'local') await library.setManaged(album?.state.id, { publishableKey: '', signalingUrl: signaling.trim(), localOnly: true, localHostId: configured?.localHostId }, useDefault);
+      else if (mode === 'relay') await library.setRelay(album?.state.id, { url: url.trim(), accessToken: token.trim() }, useDefault);
       else {
         const iceServers: IceServer[] = iceMode === 'auto' ? [] : iceMode === 'json' ? parseIceServers(iceJson) : parseIceServers([{ urls: urls.trim().split(/[\s,]+/).filter(Boolean), username: username || undefined, credential: credential || undefined }]);
         await library.setManaged(album?.state.id, { publishableKey: key.trim(), iceServers, channelPrefix: prefix.trim(), signalingUrl: signaling.trim(), forceRelay: force }, useDefault);
@@ -34,8 +35,8 @@ export function InternetSettings({ album, library, close }: { album?: Album; lib
   return <Modal title="Internet connection settings" close={close}><form onSubmit={event => void save(event)}>
     <p className="dialog-copy">Set up once. New albums reuse your saved connection; invited people receive the settings automatically.</p>
     {!album && !library.catalog.internet && Object.values(library.catalog.albums).filter(item => item.webrtc || item.relay).map(item => <button type="button" className="button secondary" key={item.state.id} onClick={() => { void (item.webrtc ? library.setManaged(undefined, item.webrtc) : library.setRelay(undefined, item.relay!)).then(close).catch(error => setError(errorMessage(error))); }}>Use connection from {item.state.title}</button>)}
-    <label className="field">Connection method<select value={mode} onChange={event => setMode(event.target.value)}><option value="managed">Managed WebRTC — Metered</option><option value="relay">Self-hosted PeerPhotos relay</option></select></label>
-    {mode === 'managed' ? <>
+    <label className="field">Connection method<select value={mode} onChange={event => { setMode(event.target.value); if (event.target.value === 'local' && !signaling.startsWith('ws://')) setSignaling(''); if (event.target.value === 'managed' && !signaling.startsWith('wss://')) setSignaling('wss://rms.metered.ca/v1'); }}><option value="local">Offline Wi-Fi — local WebRTC</option><option value="managed">Managed WebRTC — Metered</option><option value="relay">Self-hosted PeerPhotos relay</option></select></label>
+    {mode === 'local' ? <><p className="dialog-copy">Start Offline Wi-Fi sharing in the phone app and join its invitation. Or enter its local signaling address below. Keep the host app open on the same Wi-Fi. No internet, STUN or TURN is used.</p><label className="field">Local signaling address<input required type="url" value={signaling} onChange={event => setSignaling(event.target.value)} placeholder="ws://192.168.1.20:48488/v1" /></label><p className="form-note">Open/cache this web app before going offline. Use current Chrome/Edge and allow local-network access.</p></> : mode === 'managed' ? <>
       <p className="dialog-copy"><Globe2 size={16} /> Connect directly when possible, with TURN fallback. No server of your own is required.</p>
       <label className="field">Metered signaling publishable key<input autoComplete="off" required value={key} onChange={event => setKey(event.target.value)} placeholder="pk_live_…" /></label>
       <p className="form-note">Create a Realtime Messaging publishable key. Allow channel pattern <strong>peerphotos-*</strong> and enable Publish, Subscribe, Presence and Send.</p>

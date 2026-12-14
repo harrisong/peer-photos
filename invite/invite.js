@@ -8,7 +8,7 @@ try {
   const raw = code.replace(/-/g, '+').replace(/_/g, '/');
   const bytes = Uint8Array.from(atob(raw.padEnd(Math.ceil(raw.length / 4) * 4, '=')), c => c.charCodeAt(0));
   const invitation = JSON.parse(new TextDecoder().decode(bytes));
-  if (![1, 2].includes(invitation.version) || typeof invitation.album?.title !== 'string' || !/^[a-f0-9]{64}$/.test(invitation.secret)) throw new Error('This invitation is not valid.');
+  if (![1, 2, 3].includes(invitation.version) || typeof invitation.album?.title !== 'string' || !/^[a-f0-9]{64}$/.test(invitation.secret)) throw new Error('This invitation is not valid.');
   document.getElementById('title').textContent = `You’re invited to ${invitation.album.title.slice(0, 120)}.`;
   const link = `peerphotos://join?invite=${code}`;
   const open = document.getElementById('open');

@@ -19,7 +19,9 @@ import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class ManagedRtcTest {
-    @Test fun automaticSyncTransfersOriginalsAndReusesConnectionProfile() {
+    @Test fun automaticSyncTransfersOriginalsAndReusesConnectionProfile() = transfer(false)
+    @Test fun offlineWebRtcUsesLocalSignalingWithoutAnyIceServers() = transfer(true)
+    private fun transfer(localOnly: Boolean) {
         val certificate = HeldCertificate.Builder().commonName("localhost").addSubjectAlternativeName("localhost").build()
         val serverTLS = HandshakeCertificates.Builder().heldCertificate(certificate).build()
         val clientTLS = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
@@ -51,7 +53,8 @@ class ManagedRtcTest {
         // Both native peers share one emulator. A TURN entry is present but the
         // test deliberately verifies the direct ICE path; browser tests force
         // traffic through a real coturn server separately.
-        val config = ManagedConfig("pk_live_peerphotos_instrumentation", listOf(IceServer(listOf("turn:127.0.0.1:9"), "test", "test")), server.url("/v1").toString().replace("https://", "wss://"))
+        val local = if (localOnly) LocalSignalingServer(java.net.InetSocketAddress("127.0.0.1", 0)) else null
+        val config = if (local != null) ManagedConfig("", signalingUrl = "ws://127.0.0.1:${local.awaitPort()}/v1", localOnly = true) else ManagedConfig("pk_live_peerphotos_instrumentation", listOf(IceServer(listOf("turn:127.0.0.1:9"), "test", "test")), server.url("/v1").toString().replace("https://", "wss://"))
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val directory = File(context.cacheDir, "automatic-test-${newId()}")
         val a = Library(context, File(directory, "a")); val b = Library(context, File(directory, "b"))
@@ -77,8 +80,7 @@ class ManagedRtcTest {
             assertTrue("${connectionA.states.value} / ${connectionB.states.value}", completed.await(75, TimeUnit.SECONDS))
             assertArrayEquals(a.readPhoto(first), b.readPhoto(first)); assertArrayEquals(a.readPhoto(second), b.readPhoto(second))
             assertEquals(2, a.state.value.photos.size); assertEquals(2, b.state.value.photos.size)
-            a.setAutoSync(id, false)
-            assertEquals(false, Library(context, File(directory, "a")).album(id)?.autoSync)
-        } finally { connectionA.stop(); connectionB.stop(); server.close(); directory.deleteRecursively() }
+            assertEquals(config, Library(context, File(directory, "a")).album(id)?.webrtc)
+        } finally { connectionA.stop(); connectionB.stop(); local?.close(); server.close(); directory.deleteRecursively() }
     }
 }

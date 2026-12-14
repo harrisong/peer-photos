@@ -2,7 +2,7 @@ import { invitationSchema, type Album, type Invitation } from './models';
 import { decode, encode } from './crypto';
 
 export function invitationCode(album: Album): string {
-  const invitation: Invitation = { version: album.webrtc ? 2 : 1, album: { ...album.state, entries: {} }, secret: album.secret, relay: album.relay ?? null, webrtc: album.webrtc ?? null };
+  const invitation: Invitation = { version: album.webrtc?.localOnly ? 3 : album.webrtc ? 2 : 1, album: { ...album.state, entries: {} }, secret: album.secret, relay: album.relay ?? null, webrtc: album.webrtc ?? null };
   const bytes = encode(JSON.stringify(invitation));
   return btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }

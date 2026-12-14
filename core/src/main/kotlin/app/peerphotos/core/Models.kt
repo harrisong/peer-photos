@@ -40,15 +40,16 @@ fun requireHash(value: String) = require(value.matches(Regex("[a-f0-9]{64}"))) {
         return (if (revision >= remote.revision) this else remote).copy(entries = result)
     }
 }
-@Serializable data class Album(val state: AlbumState, val secret: String, val peers: Map<String, PeerCopy> = emptyMap(), val relay: RelayConfig? = null, val webrtc: ManagedConfig? = null, val autoSync: Boolean = true)
+@Serializable data class Album(val state: AlbumState, val secret: String, val peers: Map<String, PeerCopy> = emptyMap(), val relay: RelayConfig? = null, val webrtc: ManagedConfig? = null)
 @Serializable data class ConnectionProfile(val relay: RelayConfig? = null, val webrtc: ManagedConfig? = null)
 @Serializable data class PhotoInfo(
     val id: String, val fileName: String, val mimeType: String,
     val width: Int, val height: Int, val size: Int, val takenAt: Long, val caption: String = "",
 ) {
+    val isVideo: Boolean get() = mimeType.startsWith("video/")
     fun validate() {
         requireHash(id); require(fileName.length in 1..240 && caption.length <= 1000)
-        require(mimeType in setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/gif", "image/avif"))
+        require(mimeType in setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/gif", "image/avif", "video/mp4", "video/quicktime", "video/webm", "video/3gpp", "video/x-matroska", "video/x-m4v"))
         require(width in 1..100000 && height in 1..100000 && size in 1..MAX_PHOTO_BYTES && takenAt in 0..8_640_000_000_000_000)
     }
 }

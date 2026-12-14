@@ -32,14 +32,39 @@ export const iceServerSchema = z.object({
   }
 });
 export const managedSchema = z.object({
-  publishableKey: z.string().regex(/^pk_live_[A-Za-z0-9_-]{8,256}$/, 'Use a Metered Realtime publishable key (pk_live_), not a TURN API key or secret key'),
+  publishableKey: z.string().max(264),
   iceServers: z.array(iceServerSchema).max(16).default([]),
-  signalingUrl: z.string().max(2048).default('wss://rms.metered.ca/v1').refine(value => { try { const url = new URL(value); return url.protocol === 'wss:' && !!url.hostname && !url.username && !url.password && !url.search && !url.hash && url.pathname === '/v1'; } catch { return false; } }, 'Use a secure signaling URL ending in /v1'),
+  signalingUrl: z.string().max(2048).default('wss://rms.metered.ca/v1'),
   channelPrefix: z.string().regex(/^[A-Za-z0-9_./-]{1,80}$/).default('peerphotos-'),
   forceRelay: z.boolean().default(false),
+  localOnly: z.boolean().default(false), localHostId: idSchema.nullish(),
+}).superRefine((config, context) => {
+  const issue = (message: string) => context.addIssue({ code: 'custom', message });
+  try {
+    const url = new URL(config.signalingUrl);
+    if (!url.hostname || url.username || url.password || url.search || url.hash || url.pathname !== '/v1' || (url.port && Number(url.port) < 1)) issue('Use a signaling URL ending in /v1 with a valid port');
+    if (config.localOnly) {
+      const literal = config.signalingUrl.match(/^ws:\/\/([^/:?#]+)(?::[0-9]+)?\/v1$/)?.[1] ?? '';
+      if (url.protocol !== 'ws:' || !isLocalIPv4(literal)) issue('Use ws:// with a private local IPv4 address');
+      if (config.publishableKey || config.iceServers.length || config.forceRelay) issue('Offline Wi-Fi uses no provider keys, STUN or TURN');
+    } else {
+      if (url.protocol !== 'wss:' || config.localHostId) issue('Use a secure signaling URL');
+      if (!/^pk_live_[A-Za-z0-9_-]{8,256}$/.test(config.publishableKey)) issue('Use a Metered Realtime publishable key (pk_live_), not a TURN API key or secret key');
+    }
+  } catch { issue('Invalid signaling URL'); }
 });
+export function isLocalIPv4(host: string): boolean {
+  const parts = host.split('.'); if (parts.length !== 4 || parts.some(part => !/^\d+$/.test(part) || String(Number(part)) !== part || Number(part) > 255)) return false;
+  const a = Number(parts[0]); const b = Number(parts[1]);
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+}
+export function isLocalIce(candidate: string): boolean {
+  const fields = candidate.trim().split(/\s+/); const host = fields[4]?.toLowerCase();
+  return !!host && fields.indexOf('typ') >= 0 && fields[fields.indexOf('typ') + 1] === 'host' && (isLocalIPv4(host) || host === '::1' || (/^[0-9a-f:]+$/.test(host) && host.includes(':') && /^(fc|fd|fe80:)/.test(host)) || /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.local$/.test(host));
+}
 export type IceServer = z.infer<typeof iceServerSchema>;
 export type ManagedConfig = z.infer<typeof managedSchema>;
+export type ManagedConfigInput = z.input<typeof managedSchema>;
 export function parseIceServers(input: string | unknown): IceServer[] {
   if (input === undefined || input === null || input === '') return [];
   let value: unknown = input;
@@ -54,7 +79,7 @@ export function parseIceServers(input: string | unknown): IceServer[] {
 }
 export const photoInfoSchema = z.object({
   id: hashSchema, fileName: z.string().min(1).max(240),
-  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'image/gif', 'image/avif']),
+  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'image/gif', 'image/avif', 'video/mp4', 'video/quicktime', 'video/webm', 'video/3gpp', 'video/x-matroska', 'video/x-m4v']),
   width: z.number().int().min(1).max(100000), height: z.number().int().min(1).max(100000),
   size: z.number().int().min(1).max(MAX_PHOTO_BYTES), takenAt: z.number().int().min(0).max(8_640_000_000_000_000), caption: z.string().max(1000),
 });
@@ -65,7 +90,7 @@ export const inventorySchema = z.object({ device: deviceSchema, album: albumStat
     seen.add(photo.id);
   }
 });
-export const invitationSchema = z.object({ version: z.union([z.literal(1), z.literal(2)]), album: albumStateSchema, secret: hashSchema, relay: relaySchema.nullish(), webrtc: managedSchema.nullish() }).refine(value => !Object.keys(value.album.entries).length && (value.version === 2) === !!value.webrtc && !(value.webrtc && value.relay), 'Invalid invitation connection settings');
+export const invitationSchema = z.object({ version: z.union([z.literal(1), z.literal(2), z.literal(3)]), album: albumStateSchema, secret: hashSchema, relay: relaySchema.nullish(), webrtc: managedSchema.nullish() }).refine(value => !Object.keys(value.album.entries).length && (value.version >= 2) === !!value.webrtc && (value.version === 3) === !!value.webrtc?.localOnly && !(value.webrtc && value.relay), 'Invalid invitation connection settings');
 export const messageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('inventory'), inventory: inventorySchema }),
   ...(['get', 'start', 'end', 'ack'] as const).map(type => z.object({ type: z.literal(type), id: hashSchema })),
@@ -81,7 +106,7 @@ export type Inventory = z.infer<typeof inventorySchema>;
 export type Invitation = z.infer<typeof invitationSchema>;
 export type Message = z.infer<typeof messageSchema>;
 export type PeerCopy = { name: string; lastSeen: number };
-export type Album = { state: AlbumState; secret: string; peers: Record<string, PeerCopy>; relay?: RelayConfig | null; webrtc?: ManagedConfig | null; autoSync?: boolean };
+export type Album = { state: AlbumState; secret: string; peers: Record<string, PeerCopy>; relay?: RelayConfig | null; webrtc?: ManagedConfig | null };
 export type ConnectionProfile = { relay?: RelayConfig | null; webrtc?: ManagedConfig | null };
 export type Photo = { info: PhotoInfo; importedAt: number; favorite: boolean; archived: boolean; trashedAt: number | null; copies: Record<string, PeerCopy> };
 export type Catalog = { version: 1; device: Device; albums: Record<string, Album>; photos: Record<string, Photo>; internet?: ConnectionProfile | null };

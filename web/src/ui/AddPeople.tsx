@@ -13,7 +13,7 @@ export function AddPeople({ album, library, close, copied }: { album: Album; lib
   if (setup) return <InternetSettings album={album} library={library} close={() => setSetup(false)} />;
   return <Modal title={`Add people · ${album.state.title}`} close={close}>
     <p className="dialog-copy">Send an invitation. They open it and tap Join. Photos sync automatically while your apps are open.</p>
-    {album.webrtc || album.relay ? <p className="invite-status">Internet connection included ✓</p> : <button className="button primary" onClick={() => setSetup(true)}>Set up internet sharing</button>}
+    {album.webrtc || album.relay ? <p className="invite-status">{album.webrtc?.localOnly ? 'Offline Wi-Fi connection included ✓' : 'Internet connection included ✓'}</p> : <button className="button primary" onClick={() => setSetup(true)}>Set up internet sharing</button>}
     <div className="modal-actions">
       {typeof navigator.share === 'function' && <button className="button primary" onClick={() => { void navigator.share({ title: album.state.title, url: link }).catch(error => { if (error.name !== 'AbortError') setError('Use Copy invitation to share this link.'); }); }}>Share invitation</button>}
       <button className="button primary" onClick={() => { void navigator.clipboard.writeText(link).then(copied).catch(() => setError('Select the link below and copy it.')); }}>Copy invitation</button>
