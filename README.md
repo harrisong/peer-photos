@@ -11,9 +11,15 @@ This development release supports **foreground direct LAN syncing**, **managed W
 
 ## What works in this release
 
+**New in 0.5.0:** [simple sharing and automatic sync](docs/EASY_SHARING.md).
+Save an internet connection once, create an album, add existing phone photos,
+and invite people by HTTPS link or QR. Configured albums sync while the apps
+are open. Chrome/Edge can also automatically save originals to a user-selected
+Pictures or other filesystem folder.
+
 | Capability | Implementation |
 | --- | --- |
-| Native photo library | System multi-select picker; original bytes copied into private app storage |
+| Native photo library | Android phone-photo folders/selected-photo access, system multi-select pickers, original bytes copied into private storage |
 | Timeline | Date grouping, lazy photo grids, local thumbnails, full-screen swipe/pinch viewer |
 | Organization | Shared albums, album rename, add/remove existing photos, favorites, archive, recoverable local trash |
 | Search | Filename, caption, date, and album name; entirely local |
@@ -41,9 +47,9 @@ npm --prefix web ci
 npm --prefix web run dev
 ```
 
-Open the localhost address printed by Vite. To receive a phone album, paste its invitation into **Join album**, open **Sync devices**, and click **Sync now** while the phone has **Internet sync** open for the same album.
+Open the localhost address printed by Vite. To receive a phone album, open its invitation and tap **Join album**. Leave automatic sync enabled and keep both apps open. Use **Storage → Save originals to a folder** to also save ordinary files outside browser storage.
 
-Use **PeerPhotos 0.4.0 on all devices**. Configure [managed WebRTC and TURN](docs/MANAGED_WEBRTC.md) to sync without hosting a server, or use the browser-capable relay from this repository. Browsers use WebRTC or a relay instead of native TCP/Bonjour discovery. This release keeps the `app.peerphotos` app ID, `peerphotos://` links and `peerphotos-v1` encrypted photo protocol. Static web hosting serves application files, never your photo library.
+Use **PeerPhotos 0.5.0 on all devices** for automatic foreground sync. Configure [managed WebRTC and TURN](docs/MANAGED_WEBRTC.md) once, or use the browser-capable relay from this repository. Browsers use WebRTC or a relay instead of native TCP/Bonjour discovery. This release keeps the `app.peerphotos` app ID, `peerphotos://` links and `peerphotos-v1` encrypted photo protocol. Static web hosting serves application files, never your photo library.
 
 See [web/README.md](web/README.md) for storage protection, folder export, PWA installation, deployment and testing. The `Web app` CI workflow builds/tests the site and deploys main-branch builds to GitHub Pages when Pages uses GitHub Actions as its source.
 
@@ -62,7 +68,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 Debug APKs are locally signed by Gradle. Production signing and store credentials are intentionally project-owner configuration.
 
-The regular app uses application ID **`app.peerphotos`**; its development companion uses **`app.peerphotos.synctest`**. Both implement the same PeerPhotos protocol. Install the 0.4.0 APKs for managed WebRTC synchronization.
+The regular app uses application ID **`app.peerphotos`**; its development companion uses **`app.peerphotos.synctest`**. Both implement the same PeerPhotos protocol. Install the 0.5.0 APKs for the simplified sharing and automatic-sync experience.
 
 **Only have one phone?** Build `:android:app:assembleSyncTest` to install an isolated **PeerPhotos Sync Test** companion app. Run it beside PeerPhotos in split screen to exercise synchronization. See [the single-phone test guide](docs/SINGLE_PHONE_TESTING.md).
 
@@ -125,17 +131,19 @@ Any member with a saved original can pass it to another member. The creator's de
 ### Share across the internet
 
 **Managed option:** follow [the Metered/WebRTC setup guide](docs/MANAGED_WEBRTC.md).
-Enter a Realtime publishable key plus your TURN `urls`, `username` and
-`credential`, then share a fresh invitation. Both members start Internet sync;
-WebRTC selects a direct connection or falls back to TURN automatically.
+In **Library → Internet sharing**, enter a Realtime publishable key plus TURN
+`urls`, `username` and `credential`, or reuse an existing album's connection.
+New albums inherit the settings. Share an invitation from **Add people**;
+leave automatic sync enabled on both devices. WebRTC selects a direct path
+or falls back to TURN.
 
 **Self-hosted option:**
 
 1. Deploy the included relay using [`relay/README.md`](relay/README.md), or obtain the address/token of a trusted PeerPhotos relay.
 2. Open **Sync → select album → Set up → Self-hosted**. Enter `wss://your-relay.example.com/ws` and its access token.
 3. Save, then share a fresh album invitation. The recipient receives the same relay settings when joining; they do not need to type them separately.
-4. On **both devices**, select the same album and tap **Internet sync**. Devices can be on different Wi-Fi networks or mobile data.
-5. The first phone waits up to five minutes for another member. Keep both apps visible until **Up to date**; **Cancel sync** stops a waiting or active session.
+4. Keep both apps open with automatic sync enabled for the album. Devices can be on different Wi-Fi networks or mobile data.
+5. Keep both apps visible until **Up to date**. Use the per-album toggle to pause automatic sync; manual **Internet sync** remains available with automatic sync off.
 
 The self-hosted relay pairs two members for one session and forwards encrypted records in memory. It has no photo database, file persistence, thumbnails, account directory or offline download API. Managed mode uses WebRTC direct-path negotiation with TURN fallback; native nearby mode uses direct TCP.
 
@@ -145,7 +153,7 @@ Relay access tokens are included in album invitations. Anyone receiving a link c
 
 The apps also accept pasted invitations shaped as `https://your-domain/#invite=…`. The optional static page in [`invite/`](invite/) opens the native custom-scheme link. It contains no upload API, storage service, analytics or third-party assets. The invitation is in the URL **fragment**, which browsers do not send in the HTTP request.
 
-Native sharing defaults to the custom scheme so it requires no domain. To use the optional page, replace the link prefix `peerphotos://join?` with the deployed page's URL followed by `#`. Automatic verified Universal Links/App Links and deferred install attribution are not configured; those require your domain, association files and app signing identities.
+Native sharing now uses the deployed web app's HTTPS fragment link. Its join screen includes an **Open this invitation in the phone app** link using `peerphotos://`. Verified Universal Links/App Links and deferred install attribution are not configured; those require domain association files and app signing identities.
 
 ## Data and synchronization model
 
@@ -196,7 +204,7 @@ docs/                   Architecture, protocol, and validation notes
 
 ## F-Droid
 
-The upstream project welcomes inclusion in F-Droid. Store text and the icon are in `fastlane/metadata/android/en-US/`; the current source release is `v0.4.0`. F-Droid should build the regular, non-debuggable `release` variant from source. The companion Sync Test variant is a development aid, not a separate catalog submission.
+The upstream project welcomes inclusion in F-Droid. Store text and the icon are in `fastlane/metadata/android/en-US/`; the current source release is `v0.5.0`. F-Droid should build the regular, non-debuggable `release` variant from source. The companion Sync Test variant is a development aid, not a separate catalog submission.
 
 ```sh
 ./gradlew :android:app:assembleRelease :android:app:lintRelease

@@ -28,18 +28,37 @@ The `Web app` GitHub Actions workflow tests the browser and native-protocol inte
 
 ## Sync photos from your phone
 
-1. Use PeerPhotos 0.4.0 on the phone and put photos into a shared album.
+1. Use PeerPhotos 0.5.0 on the phone and put photos into a shared album.
 2. Configure [managed WebRTC and TURN](../docs/MANAGED_WEBRTC.md), or a self-hosted relay using [the relay instructions](../relay/README.md).
 3. Share the album invitation from the phone and paste it into **Join album** on the laptop. Invitations containing connection settings configure the browser automatically.
-4. On your phone, open **Sync → select album → Internet sync**.
-5. On the laptop, open **Sync devices**, select the same album, and click **Sync now**.
-6. Keep both apps open until **Up to date**. Received originals are committed to the laptop's IndexedDB storage before acknowledging a saved copy.
+4. Keep **Sync automatically while open** enabled on both devices.
+5. Keep both apps open until **Up to date**; there is no need to tap Sync on either device. Pause individual albums with the toggle.
+6. Received originals are committed to the laptop's IndexedDB storage before acknowledging a saved copy.
 
 Sync is bidirectional: photos you import into the album on the laptop transfer back to the phone. Subsequent sessions skip already saved originals. Album titles and add/remove entries use the same Lamport/tombstone merge rules as the native apps.
 
 Browsers use WebRTC or a WSS relay instead of Bonjour/Android NSD and raw TCP. Managed mode negotiates a direct WebRTC data channel and falls back to TURN when needed. Enter a Metered Realtime publishable key and TURN credentials; no provider account or public relay is bundled. Local viewing/import works offline.
 
 ## What stays on the laptop
+
+### Automatic filesystem copies
+
+Open **Storage → Save originals to a folder → Choose Pictures or another
+folder**. The browser starts its directory picker in Pictures where supported;
+you select and authorize the actual destination. Imported and received originals
+are then saved there automatically, including backfill of existing non-trashed
+photos. The directory handle is remembered in this browser profile.
+
+Use **Allow folder access** if browser permission expires. **Save all originals
+now** rechecks files and restores missing original copies under non-conflicting
+names. **Stop saving to folder** removes the setting without deleting files.
+Chrome/Edge support directory access; other browsers retain individual downloads.
+Browsers cannot silently write to the OS Pictures folder or arbitrary typed
+absolute paths. External edits and deletions are not synchronized back into the
+album; folder copies are preserved when deleting photos inside PeerPhotos.
+
+See [the simple-sharing guide](../docs/EASY_SHARING.md) for profiles, QR invitations
+and automatic-sync lifecycle details.
 
 - Original bytes, generated thumbnails, album metadata, invitation keys and settings live in IndexedDB, scoped to the site's **origin and browser profile**.
 - Data persists across reloads and browser restarts. After the first online visit, a service worker caches the app shell for offline viewing.

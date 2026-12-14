@@ -21,7 +21,7 @@ struct AddPeopleView: View {
                         Button("Copy link") { UIPasteboard.general.url = link }
                         Button(showQR ? "Hide QR code" : "Show QR code") { showQR.toggle() }
                         if showQR {
-                            if let qr { Image(uiImage: qr).interpolation(.none).resizable().scaledToFit().accessibilityLabel("Album invitation QR code") }
+                            if let qr { Image(uiImage: qr).interpolation(.none).resizable().scaledToFit().padding(16).background(.white).accessibilityLabel("Album invitation QR code") }
                             else { Text("These connection settings are too large for a QR code. Use Share invitation or Copy link.") }
                         }
                     }

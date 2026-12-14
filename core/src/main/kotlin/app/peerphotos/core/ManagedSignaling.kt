@@ -74,7 +74,7 @@ class ManagedSignaling(
         timer.schedule({ if (localId.isEmpty()) fail("Signaling timed out. Check the Metered publishable key and network.") }, 20, TimeUnit.SECONDS)
         initialized.countDown()
     }
-    fun awaitConnection(): Boolean = try { connected.get(330, TimeUnit.SECONDS) } catch (error: ExecutionException) { throw (error.cause ?: error) } catch (_: TimeoutException) { fail("No album member connected in time. Start Internet sync on both devices."); throw IOException("No album member connected in time") }
+    fun awaitConnection(): Boolean = try { connected.get(330, TimeUnit.SECONDS) } catch (error: ExecutionException) { throw (error.cause ?: error) } catch (_: TimeoutException) { fail("No album member is available yet. Keep the other app open."); throw IOException("No album member is available yet") }
     fun finish() { if (!closed.get() && dataOpen) runCatching { peer?.text(RTC_FINISH); finishAck.await(3, TimeUnit.SECONDS) } }
     private fun post(action: () -> Unit) {
         if (closed.get()) return
@@ -101,7 +101,7 @@ class ManagedSignaling(
                 localId = message.getValue("peerId").jsonPrimitive.content; SignalCodec.requirePeerId(localId)
                 servers = config.resolvedIce(message)
                 send(buildJsonObject { put("type", "subscribe"); put("channel", channel); put("requestId", "subscribe") })
-                progress("Waiting for an album member on Metered. Start Internet sync on the other device.")
+                progress("Waiting for an album member on Metered. Keep the other app open.")
             }
             "ack" -> if (message["requestId"]?.jsonPrimitive?.content == "subscribe") { subscribed = true; hello() }
             "error" -> if (!dataOpen) fail(when (message["code"]?.jsonPrimitive?.content) {

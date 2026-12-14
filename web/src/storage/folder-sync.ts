@@ -9,6 +9,7 @@ type Config = { handle: Directory; generation: string };
 interface FolderDB extends DBSchema {
   settings: { key: string; value: Config };
   saved: { key: string; value: boolean };
+  pending: { key: string; value: string };
 }
 export type FolderState = { supported: boolean; folder?: string; phase: 'off' | 'ready' | 'saving' | 'permission' | 'error'; message: string; saved: number; total: number };
 type PickerWindow = Window & { showDirectoryPicker?: (options: { mode: 'readwrite'; id: string; startIn: 'pictures' }) => Promise<Directory> };
@@ -28,7 +29,7 @@ export class FolderSync {
   private update(patch: Partial<FolderState>): void { this.state = { ...this.state, ...patch }; this.listeners.forEach(callback => callback()); }
   private async initialize(): Promise<void> {
     if (!this.state.supported) return;
-    this.db = await openDB<FolderDB>('peerphotos-folder-sync-v1', 1, { upgrade(db) { db.createObjectStore('settings'); db.createObjectStore('saved'); } });
+    this.db = await openDB<FolderDB>('peerphotos-folder-sync-v1', 2, { upgrade(db, oldVersion) { if (oldVersion < 1) { db.createObjectStore('settings'); db.createObjectStore('saved'); } if (oldVersion < 2) db.createObjectStore('pending'); } });
     await this.load();
   }
   private async load(): Promise<void> {
@@ -53,8 +54,8 @@ export class FolderSync {
     await this.ready;
     if (!this.db) throw new Error('Could not save the folder setting');
     const config = { handle, generation: crypto.randomUUID() };
-    const tx = this.db.transaction(['settings', 'saved'], 'readwrite');
-    await tx.objectStore('settings').put(config, 'destination'); await tx.objectStore('saved').clear(); await tx.done;
+    const tx = this.db.transaction(['settings', 'saved', 'pending'], 'readwrite');
+    await tx.objectStore('settings').put(config, 'destination'); await tx.objectStore('saved').clear(); await tx.objectStore('pending').clear(); await tx.done;
     this.config = config; this.update({ folder: handle.name, phase: 'ready', message: 'Automatic folder saving is on.', saved: 0 });
     this.channel?.postMessage('changed'); this.schedule();
   }
@@ -72,7 +73,7 @@ export class FolderSync {
   }
   async disconnect(): Promise<void> {
     await this.ready; this.config = undefined; this.pending = false;
-    if (this.db) { const tx = this.db.transaction(['settings', 'saved'], 'readwrite'); await tx.objectStore('settings').delete('destination'); await tx.objectStore('saved').clear(); await tx.done; }
+    if (this.db) { const tx = this.db.transaction(['settings', 'saved', 'pending'], 'readwrite'); await tx.objectStore('settings').delete('destination'); await tx.objectStore('saved').clear(); await tx.objectStore('pending').clear(); await tx.done; }
     this.update({ folder: undefined, phase: 'off', message: 'Automatic folder saving is off. Existing files are kept.', saved: 0 }); this.channel?.postMessage('changed');
   }
   private schedule = (): void => {
@@ -95,8 +96,11 @@ export class FolderSync {
             if (!await db.get('saved', `${config.generation}:${photo.info.id}`)) {
               this.update({ phase: 'saving', message: `Saving ${photo.info.fileName} to ${config.handle.name}…`, saved, total: photos.length });
               const bytes = await this.library.readPhoto(photo.info.id);
-              await exportWithoutOverwriting(config.handle, photo.info, new Blob([Uint8Array.from(bytes)], { type: photo.info.mimeType }));
-              await db.put('saved', true, `${config.generation}:${photo.info.id}`);
+              const key = `${config.generation}:${photo.info.id}`;
+              await exportWithoutOverwriting(config.handle, photo.info, new Blob([Uint8Array.from(bytes)], { type: photo.info.mimeType }), {
+                pendingName: await db.get('pending', key), claim: async name => { await db.put('pending', name, key); },
+              });
+              const tx = db.transaction(['saved', 'pending'], 'readwrite'); await tx.objectStore('saved').put(true, key); await tx.objectStore('pending').delete(key); await tx.done;
             }
             saved++;
           }

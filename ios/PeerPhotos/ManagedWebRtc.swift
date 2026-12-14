@@ -42,7 +42,7 @@ import WebRTC
         let session = URLSession(configuration: .ephemeral); urlSession = session
         let ws = session.webSocketTask(with: url.url!); ws.maximumMessageSize = 65536; socket = ws; ws.resume()
         after(20) { if self.localID.isEmpty { self.fail("Signaling timed out. Check the publishable key and network.") } }
-        after(330) { if !self.dataOpen { self.fail("No album member connected in time. Start Internet sync on both devices.") } }
+        after(330) { if !self.dataOpen { self.fail("No album member is available yet. Keep the other app open.") } }
         reading = Task { [weak self] in
             guard let self else { return }
             do {
@@ -81,7 +81,7 @@ import WebRTC
             guard let id = message["peerId"] as? String, SignalCodec.validPeerID(id) else { throw PeerPhotosError("Invalid signaling peer ID") }
             localID = id; servers = try config.resolvedIce(message)
             try await send(["type": "subscribe", "channel": room, "requestId": "subscribe"])
-            progress("Waiting for an album member on Metered. Start Internet sync on the other device.")
+            progress("Waiting for an album member on Metered. Keep the other app open.")
         case "ack": if message["requestId"] as? String == "subscribe" { subscribed = true; try await hello() }
         case "error":
             if dataOpen { return }

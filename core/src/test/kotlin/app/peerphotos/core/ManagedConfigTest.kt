@@ -4,6 +4,16 @@ import kotlin.test.*
 import kotlinx.serialization.encodeToString
 
 class ManagedConfigTest {
+    @Test fun `old catalogs enable auto sync and invitations never change local defaults`() {
+        val old = """{"version":1,"device":{"id":"device-aaaaaaaa","name":"Old phone"},"albums":{"album-aaaaaaaa":{"state":{"id":"album-aaaaaaaa","title":"Old album","description":"","createdAt":1700000000000,"revision":{"counter":1,"actor":"device-aaaaaaaa"},"entries":{}},"secret":"${"00".repeat(31)}01","peers":{}}},"photos":{}}"""
+        val catalog = json.decodeFromString<Catalog>(old)
+        assertTrue(catalog.albums.getValue("album-aaaaaaaa").autoSync)
+        assertNull(catalog.internet)
+        val album = catalog.albums.getValue("album-aaaaaaaa").copy(autoSync = false)
+        val link = Invites.webLink(album)
+        assertTrue(link.startsWith("https://")); assertEquals(album.secret, Invites.parse(link).secret)
+        assertFalse(String(java.util.Base64.getUrlDecoder().decode(link.substringAfter("invite="))).contains("autoSync"))
+    }
     private val secret = "00".repeat(31) + "01"
     private val album = Album(AlbumState("album-fixture-0001", "Managed", createdAt = 1700000000000, revision = Revision(1, "device-aaaaaaaa")), secret)
     @Test fun `normalizes provider ICE JSON and rejects unrelated credentials`() {

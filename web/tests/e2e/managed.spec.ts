@@ -73,9 +73,9 @@ test('managed settings accept the provider URLs username and credential fields',
 });
 
 test('joining automatically syncs through TURN, follows new photos, and respects pause', async ({ browser }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   const fixture = await startManagedFixture();
-  const a = await browser.newContext(); const b = await browser.newContext();
+  const a = await browser.newContext(); const b = await browser.newContext(); const c = await browser.newContext();
   const one = await a.newPage(); const two = await b.newPage();
   await two.addInitScript(() => { Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('Received-photos', { create: true }) }); });
   const invitation = (id: string) => 'peerphotos://join?invite=' + Buffer.from(JSON.stringify({ version: 2, album: { id, title: id, description: '', createdAt: 1700000000000, revision: { counter: 1, actor: 'device-fixture-0001' }, entries: {} }, secret: '00'.repeat(31) + '01', webrtc: { publishableKey, signalingUrl: fixture.url, forceRelay: true, iceServers: fixture.servers } })).toString('base64url');
@@ -107,7 +107,10 @@ test('joining automatically syncs through TURN, follows new photos, and respects
     await join(one, invitation('automatic-album-002'), true); await add(one, 'Other-album.png', png(90));
     await join(two, invitation('automatic-album-002'), true);
     await expect(two.getByRole('button', { name: 'View Other-album.png' })).toBeVisible({ timeout: 45000 });
-  } finally { await a.close(); await b.close(); await fixture.close(); }
+    const third = await c.newPage(); await join(third, invitation('automatic-album-001'), true);
+    await expect(third.getByRole('button', { name: 'View Automatic.png' })).toBeVisible({ timeout: 60000 });
+    await expect(third.getByRole('button', { name: 'View Later.png' })).toBeVisible({ timeout: 60000 });
+  } finally { await a.close(); await b.close(); await c.close(); await fixture.close(); }
 });
 
 test('cancelling during screen wake-up prevents a managed connection from starting', async ({ page }) => {

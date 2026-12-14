@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+- Added reusable internet connection profiles for new albums and one-tap reuse of existing working settings.
+- Added Add people screens, shareable HTTPS invitations, QR codes, and last-synced device lists.
+- Added automatic foreground synchronization with per-album pause, lifecycle cancellation, and queued/retried peer connections.
+- Added Android phone-photo discovery/folders, selected-photo permissions, direct album import, and Gallery → Share → PeerPhotos.
+- Added optional automatic browser filesystem saving, a Pictures-first folder picker, persistent directory handles, permission recovery, and edit-preserving backfill.
+- Added native auto-sync/media-import tests and browser auto-sync, profile, QR and filesystem tests.
+
 ## 0.4.0
 
 - Added native Android/iOS and browser WebRTC data channels with direct ICE paths and TURN fallback.

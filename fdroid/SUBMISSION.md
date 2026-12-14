@@ -6,8 +6,8 @@
 - Application ID: `app.peerphotos`
 - Source: https://github.com/harrisong/peer-photos
 - License: Apache-2.0 — https://github.com/harrisong/peer-photos/blob/main/LICENSE
-- Source release: https://github.com/harrisong/peer-photos/tree/v0.4.0
-- Version: 0.4.0 (version code 4)
+- Source release: https://github.com/harrisong/peer-photos/tree/v0.5.0
+- Version: 0.5.0 (version code 5)
 - Categories: Gallery, File Transfer
 - Issues: https://github.com/harrisong/peer-photos/issues
 - Store descriptions/icon: https://github.com/harrisong/peer-photos/tree/main/fastlane/metadata/android/en-US

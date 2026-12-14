@@ -88,7 +88,8 @@ enum Invites {
     static func webLink(_ album: Album) throws -> URL { URL(string: "https://harrisong.github.io/peer-photos/#invite=" + (try create(album)).absoluteString.components(separatedBy: "invite=")[1])! }
     static func create(_ album: Album) throws -> URL {
         var header = album.state; header.entries = [:]
-        let encoded = try JSONEncoder().encode(Invitation(version: album.webrtc == nil ? 1 : 2, album: header, secret: album.secret, relay: album.relay, webrtc: album.webrtc)).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        let encoded = try encoder.encode(Invitation(version: album.webrtc == nil ? 1 : 2, album: header, secret: album.secret, relay: album.relay, webrtc: album.webrtc)).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         return URL(string: "peerphotos://join?invite=\(encoded)")!
     }
     static func parse(_ text: String) throws -> Invitation {

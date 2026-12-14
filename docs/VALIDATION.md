@@ -1,6 +1,6 @@
 # Validation record
 
-## Current 0.4.0 identity
+## Current 0.5.0 identity
 
 - Android/iOS application ID: `app.peerphotos`.
 - Android companion ID: `app.peerphotos.synctest`.
@@ -12,6 +12,25 @@
 All three clients use the current protocol; compatibility aliases have been
 removed at the project owner's request. Verification results are recorded
 against this version as the build and browser suites are run.
+
+## 0.5.0 verification
+
+- Android debug, Sync Test and release builds/lint passed locally.
+- Browser TypeScript/production build and ten unit tests passed.
+- Kotlin and Swift portable suites passed 15 and 14 tests respectively,
+  including old-catalog migration defaults and stable HTTPS invitations.
+- Eleven Chromium E2E tests passed, including automatic forced-TURN sync after
+  joining, new-photo propagation, pause/resume, two-album rendezvous, saved
+  connection inheritance, HTTPS/QR sharing, and automatic filesystem copies.
+- Filesystem tests use the real browser filesystem API with an isolated
+  sandbox directory returned by a mocked OS chooser. They verify original
+  hashes, persisted directory handles, interrupted-write recovery, permission
+  recovery, edit-preserving backfill and disconnect. The auto-sync test also
+  verifies three-device convergence and that received originals reach the
+  configured directory without an export button.
+- Native emulator/simulator tests exercise automatic encrypted sessions and
+  Android MediaStore discovery/import. CI results are recorded after completion.
+- The owner reported successful synchronization with the previous 0.4.0 build.
 
 ## Completed locally for 0.4.0
 

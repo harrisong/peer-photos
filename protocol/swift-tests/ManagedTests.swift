@@ -2,6 +2,15 @@ import XCTest
 @testable import PeerPhotosCore
 
 final class ManagedTests: XCTestCase {
+    func testOldCatalogAndStableShareLinks() throws {
+        let data = Data(#"{"version":1,"device":{"id":"device-aaaaaaaa","name":"Old phone"},"albums":{"album-aaaaaaaa":{"state":{"id":"album-aaaaaaaa","title":"Old album","description":"","createdAt":1700000000000,"revision":{"counter":1,"actor":"device-aaaaaaaa"},"entries":{}},"secret":"0000000000000000000000000000000000000000000000000000000000000001","peers":{}}},"photos":{}}"#.utf8)
+        let catalog = try JSONDecoder().decode(Catalog.self, from: data)
+        XCTAssertNil(catalog.internet)
+        let album = try XCTUnwrap(catalog.albums["album-aaaaaaaa"])
+        XCTAssertNotEqual(album.autoSync, false)
+        XCTAssertEqual(try Invites.webLink(album), try Invites.webLink(album))
+        XCTAssertEqual(try Invites.parse(Invites.webLink(album).absoluteString).secret, album.secret)
+    }
     func testProviderIceAndManagedInvitation() throws {
         let servers = try parseIceServers(#"[{"urls":"stun:host:3478"},{"urls":["turn:host:3478"],"username":"user","credential":"pass"}]"#)
         XCTAssertEqual(servers.count, 2); XCTAssertEqual(servers[1].credential, "pass")

@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
         scope.launch {
             importing = true
-            try { withContext(Dispatchers.IO) { uris.forEach { library.importPhoto(it, pickerAlbum) } }; if (uris.isNotEmpty()) snackbar.showSnackbar("${uris.size} photos saved on this device") }
+            try { withContext(Dispatchers.IO) { uris.forEach { library.importPhoto(it, pickerAlbum) } }; if (uris.isNotEmpty()) { phoneSource = false; phonePicker = false; snackbar.showSnackbar("${uris.size} photos saved on this device") } }
             catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Could not import photos") }
             finally { importing = false }
         }
@@ -123,7 +123,7 @@ class MainActivity : ComponentActivity() {
     fun importUris(uris: List<Uri>, id: String?) { scope.launch {
         importing = true; var saved = 0; var failed: String? = null
         withContext(Dispatchers.IO) { uris.take(50).forEach { uri -> try { library.importPhoto(uri, id); saved++ } catch (error: Exception) { failed = error.message } } }
-        importing = false; phonePicker = false
+        importing = false; phonePicker = false; if (id == null) phoneSource = false
         snackbar.showSnackbar("$saved photos added" + (failed?.let { ". $it" } ?: ""))
     } }
     LaunchedEffect(incoming) { if (incoming != null) { linkText = incoming; joinDialog = true; consumeLink() } }

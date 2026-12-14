@@ -13,7 +13,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.io.File
@@ -81,16 +80,5 @@ class ManagedRtcTest {
             a.setAutoSync(id, false)
             assertEquals(false, Library(context, File(directory, "a")).album(id)?.autoSync)
         } finally { connectionA.stop(); connectionB.stop(); server.close(); directory.deleteRecursively() }
-    }
-    private class Repository(val device: Device, var value: Album) : SyncRepository {
-        val files = mutableMapOf<String, ByteArray>(); val infos = mutableMapOf<String, PhotoInfo>(); var received = 0
-        fun add(bytes: ByteArray): String { val id = Crypto.hash(bytes); files[id] = bytes; infos[id] = PhotoInfo(id, "test.jpg", "image/jpeg", 100, 100, bytes.size, 1700000000000); value = value.copy(state = value.state.copy(entries = value.state.entries + (id to AlbumEntry(true, value.state.next(device.id))))); return id }
-        override fun album(id: String) = value.takeIf { it.state.id == id }
-        override fun inventory(albumId: String) = Inventory(device, value.state, infos.values.filter { it.id in value.state.activeIds() })
-        override fun mergeInventory(inventory: Inventory): AlbumState { value = value.copy(state = value.state.merge(inventory.album)); return value.state }
-        override fun hasPhoto(id: String) = files.containsKey(id)
-        override fun readPhoto(id: String) = files.getValue(id)
-        override fun savePhoto(info: PhotoInfo, bytes: ByteArray, peer: Device) { check(Crypto.hash(bytes) == info.id); files[info.id] = bytes; infos[info.id] = info; received++ }
-        override fun recordCopy(id: String, peer: Device) {}
     }
 }

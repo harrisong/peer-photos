@@ -50,8 +50,10 @@ class AndroidRtcFactory(context: Context) : RtcFactory {
             if (closed || channel != null || value.label() != "peerphotos-v1") { value.close(); value.dispose(); return }
             channel = value
             var reportedOpen = false
-            fun state() = synchronized(ioLock) {
-                if (closed) return@synchronized
+            fun state() {
+                // SDK callbacks must not take the send/dispose lock: native
+                // send can synchronously wait for this same signaling thread.
+                if (closed) return
                 if (value.state() == DataChannel.State.OPEN && !reportedOpen) {
                     reportedOpen = true
                     peer.getStats { report ->

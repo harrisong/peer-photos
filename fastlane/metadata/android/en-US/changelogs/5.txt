@@ -1,0 +1,5 @@
+Share albums with HTTPS links and QR codes.
+Set up internet sharing once for new albums.
+Shared albums sync automatically while the apps are open.
+Browse existing phone-photo folders and import directly into an album.
+Share photos into PeerPhotos from another gallery.

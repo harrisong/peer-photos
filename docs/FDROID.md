@@ -7,7 +7,7 @@ The project owner selected browser submission.
 ## Current package
 
 - Application ID: `app.peerphotos`.
-- Release: 0.4.0, version code 4, source tag `v0.4.0`.
+- Release: 0.5.0, version code 5, source tag `v0.5.0`.
 - License: Apache-2.0.
 - Store descriptions and icon: `fastlane/metadata/android/en-US/`.
 - Build recipe: `fdroid/metadata/app.peerphotos.yml`.
@@ -25,7 +25,7 @@ The Sync Test companion is a development helper.
 
 Alternatively, fork [fdroiddata](https://gitlab.com/fdroid/fdroiddata), copy
 the recipe into `metadata/app.peerphotos.yml`, run its CI, and open a merge
-request. The source commit in the recipe must match the 0.4.0 release.
+request. The source commit in the recipe must match the 0.5.0 release.
 
 ## Build and verification
 
@@ -43,7 +43,7 @@ In an fdroiddata checkout with the recipe installed:
 fdroid lint app.peerphotos
 fdroid rewritemeta app.peerphotos
 fdroid scanner --exit-code app.peerphotos
-fdroid build --test --stop --scan-binary app.peerphotos:4
+fdroid build --test --stop --scan-binary app.peerphotos:5
 ```
 
 Auto-updates track semantic version tags (`vX.Y.Z`), excluding development CI

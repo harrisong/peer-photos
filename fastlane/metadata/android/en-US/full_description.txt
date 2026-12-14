@@ -2,7 +2,7 @@ PeerPhotos keeps your photo library on your devices and lets you build shared al
 
 <b>Your local photo library</b>
 <ul>
-<li>Import photos with Android's system photo picker</li>
+<li>Browse existing phone-photo folders or use Android's system photo picker</li>
 <li>Browse a date-grouped timeline and full-screen photo viewer</li>
 <li>Organize albums, favorites, archive and recoverable local trash</li>
 <li>Search filenames, captions, dates and album names on your device</li>
@@ -10,7 +10,8 @@ PeerPhotos keeps your photo library on your devices and lets you build shared al
 
 <b>Share with your people</b>
 <ul>
-<li>Invite members with an album link</li>
+<li>Invite members with an HTTPS album link or QR code</li>
+<li>Set up internet sharing once and sync automatically while the apps are open</li>
 <li>Discover nearby members and sync directly on the same Wi-Fi</li>
 <li>Connect with managed WebRTC and TURN fallback, or a self-hosted relay</li>
 <li>Transfer original photo files with end-to-end encryption and integrity checks</li>

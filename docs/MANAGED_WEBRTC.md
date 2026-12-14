@@ -1,10 +1,16 @@
 # Managed WebRTC and TURN
 
-PeerPhotos 0.4.0 on Android, iOS and web can connect using **Metered Realtime
+PeerPhotos 0.5.0 on Android, iOS and web can connect using **Metered Realtime
 Messaging** for signaling and standard **STUN/TURN** for network traversal.
 You need provider credentials, but do not need to run a PeerPhotos server.
 
 ## Set up an album
+
+For one-time setup, use **Library → Internet sharing** (web: **Storage**).
+You can reuse the connection from an existing working album. New albums inherit
+the saved profile; joined albums carry their own configuration. Use **Add
+people** to share the HTTPS link or QR code. Automatic foreground sync is on
+by default. See [the simple-sharing guide](EASY_SHARING.md).
 
 1. In Metered, create a **Realtime Messaging publishable key** beginning with
    `pk_live_`. Enable **Publish, Subscribe, Presence and Send**, and allow the
@@ -27,8 +33,8 @@ You need provider credentials, but do not need to run a PeerPhotos server.
      different credentials. Both a string and array are accepted for `urls`.
 4. Save and share a **fresh invitation**. It includes the connection settings,
    so other members need only join the album.
-5. On both devices select that album and start **Internet sync** (web: **Sync
-   now**). Keep both apps open until **Up to date**.
+5. Leave **Sync automatically while open** enabled and keep both apps visible
+   until **Up to date**. Manual sync is available when automatic sync is off.
 
 Example ICE JSON (replace the example values with your provider's values):
 
@@ -62,7 +68,8 @@ Automatic credentials are resolved anew when signaling connects.
 - Waiting is bounded to approximately five minutes; negotiation and inactive
   transfers also time out. Reconnect skips originals already saved.
 - One session connects two album members. Repeat sync for additional members.
-  Each participant needs a current 0.4.0 client for managed invitations.
+  Use 0.5.0 on each participant for automatic synchronization. Version 0.4.0
+  clients can still use the encrypted transport with manual sync.
 
 ## Privacy, sharing and costs
 

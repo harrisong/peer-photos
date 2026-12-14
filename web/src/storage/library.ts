@@ -231,17 +231,21 @@ function exportName(info: PhotoInfo): string {
   const extension = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'image/gif': 'gif', 'image/avif': 'avif' } as Record<string, string>)[info.mimeType] ?? 'jpg';
   return `${base}-${info.id.slice(0, 16)}.${extension}`;
 }
-export async function exportWithoutOverwriting(folder: FileSystemDirectoryHandle, info: PhotoInfo, blob: Blob): Promise<void> {
+export async function exportWithoutOverwriting(folder: FileSystemDirectoryHandle, info: PhotoInfo, blob: Blob, checkpoint?: { pendingName?: string; claim(name: string): Promise<void> }): Promise<void> {
   const originalName = exportName(info);
   for (let suffix = 0; suffix < 1000; suffix++) {
     const name = suffix ? originalName.replace(/\.(\w+)$/, ` (${suffix}).$1`) : originalName;
+    let resume: FileSystemFileHandle | undefined;
     try {
-      const existing = await (await folder.getFileHandle(name)).getFile();
+      const handle = await folder.getFileHandle(name); const existing = await handle.getFile();
       if (existing.size === info.size && await hash(new Uint8Array(await existing.arrayBuffer())) === info.id) return;
-      // Preserve edits and unrelated files already in the chosen folder.
-      continue;
+      // Only reclaim an empty placeholder that this copy queue journaled before
+      // creating it. A reload can abort a writable before its atomic close.
+      if (existing.size === 0 && checkpoint?.pendingName === name) resume = handle;
+      else continue;
     } catch (error) { if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error; }
-    const file = await folder.getFileHandle(name, { create: true });
+    await checkpoint?.claim(name);
+    const file = resume ?? await folder.getFileHandle(name, { create: true });
     const writable = await file.createWritable();
     try { await writable.write(blob); await writable.close(); } catch (error) { await writable.abort().catch(() => {}); throw error; }
     return;

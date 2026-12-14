@@ -38,7 +38,7 @@ export class WebRtcTransport implements Transport {
     const url = new URL(this.config.signalingUrl); url.searchParams.set('key', this.config.publishableKey);
     this.ws = new WebSocket(url);
     this.after(20_000, () => { if (!this.peerId) this.fail(new Error('Signaling timed out. Check the Metered publishable key and network.')); });
-    this.after(330_000, () => { if (!this.dataOpen) this.fail(new Error('No album member connected in time. Start Internet sync on both devices.')); });
+    this.after(330_000, () => { if (!this.dataOpen) this.fail(new Error('No album member is available yet. Keep the other app open.')); });
     this.ws.addEventListener('message', event => {
       this.incoming = this.incoming.then(async () => {
         if (this.closed) return;
@@ -76,7 +76,7 @@ export class WebRtcTransport implements Transport {
       if (!servers.some(server => server.urls.some(url => /^turns?:/.test(url)))) throw new Error('No TURN credentials were supplied. Paste the provider ICE JSON or enable automatic TURN for your Metered account.');
       this.servers = servers.map(server => ({ urls: server.urls, username: server.username ?? undefined, credential: server.credential ?? undefined }));
       this.send({ type: 'subscribe', channel: this.channel, requestId: 'subscribe' });
-      this.progress('Waiting for an album member on Metered. Start Internet sync on the other device.');
+      this.progress('Waiting for an album member on Metered. Keep the other app open.');
     } else if (message.type === 'ack' && message.requestId === 'subscribe') { this.subscribed = true; await this.hello(); }
     else if (message.type === 'error') {
       if (this.dataOpen) return;

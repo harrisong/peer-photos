@@ -2,7 +2,7 @@
 
 ## Two native clients
 
-SwiftUI and Jetpack Compose render their platform's UI directly. Photo import uses each platform's privacy-preserving system picker, without requesting broad camera-roll permissions. Sharing uses the system share sheet. iOS image zoom uses `UIScrollView`; Android uses Compose gestures and a native pager.
+SwiftUI and Jetpack Compose render their platform's UI directly. Photo import uses system pickers; Android additionally browses MediaStore after runtime photo-access permission, including Android 14 selected-photo access. It copies originals only after selection. Sharing uses the system share sheet. iOS image zoom uses `UIScrollView`; Android uses Compose gestures and a native pager.
 
 The Kotlin JVM core holds Android's serializable models, validators, invitations, crypto, managed signaling and stream-based session. Android uses TCP, OkHttp WebSockets and the native WebRTC SDK. iOS has matching Swift models/session logic over Network.framework TCP, URLSession WebSockets and the WebRTC Swift package. JavaScript uses browser WebRTC/WebCrypto. No JavaScript runtime or UI bridge is involved in the mobile apps.
 
@@ -34,7 +34,19 @@ An invitation can be imported with no active network. It grants the ability to a
 
 Foreground apps advertise and browse DNS-SD. A chosen peer starts a bounded session for one selected album; the recipient verifies proof of the same invitation key before sharing anything. Receiving a valid session does not require a second manual accept dialog. Only one session runs at a time per app to limit memory and avoid duplicate work.
 
-Android Activity lifecycle and iOS scene lifecycle stop discovery/listeners and cancel live connections in the background. Both clients keep the display awake during active syncing. Returning to the foreground restarts discovery. Users explicitly start a new sync to exchange later edits. No unsupported always-on iOS background execution is claimed.
+Android Activity lifecycle and iOS scene lifecycle stop discovery/listeners and cancel live connections in the background. Foreground automatic workers listen independently per configured album and share a non-blocking transfer gate. Busy peers retry with jitter; successful sessions cool down, and shared-content changes wake the next check. Paused albums are removed from the worker set. Browser automatic sync elects one visible tab using Web Locks. No always-on background execution is claimed.
+
+Connection profiles are local catalog settings inherited only by newly created
+albums. Invitations supply album-scoped settings without changing a recipient's
+default. Android indexes accessible MediaStore metadata and lazy thumbnails;
+gallery-share intents import content URIs into an explicitly selected album.
+
+The browser's optional `FolderSync` observes committed vault changes and saves
+original files into an authorized directory. A separate IndexedDB database
+stores structured-clone directory handles and completion records. Writes are
+serialized between tabs, preserve existing edits, and never delete external
+files. File permission failures pause that copy queue without changing the
+peer protocol's durable browser-vault ACK contract.
 
 ## Optional internet relay
 
