@@ -26,13 +26,30 @@ against this version as the build and browser suites are run.
 - Native CI [49216447186](https://github.com/harrisong/peer-photos/actions/runs/49216447186)
   passed Android builds/lint, encrypted bidirectional originals through the
   real Android WebRTC SDK on an API-35 emulator, iOS simulator build/XCTest,
-  portable Swift tests, and relay tests. The additional iOS RTC runtime test
-  is recorded separately once its run completes. Local Android execution is
+  portable Swift tests, and relay tests. Local Android execution is
   unavailable because this user cannot access `/dev/kvm`.
+- Native CI [49216705583](https://github.com/harrisong/peer-photos/actions/runs/49216705583)
+  also passed the production Swift managed WSS/WebRTC runtime test: two iOS
+  simulator peers exchanged multi-fragment data in both directions, verified
+  byte equality, completed the drain handshake and selected a direct ICE path.
 - No live Metered credentials were provided. Tests use its documented wire
   protocol via a local TLS fixture; account-specific automatic ICE delivery
   and public-network behavior need verification with the user's credentials.
 - The updated F-Droid recipe has not been accepted or validated by F-Droid.
+
+## Published 0.4.0 verification
+
+- Web CI [49217181290](https://github.com/harrisong/peer-photos/actions/runs/49217181290)
+  passed all nine browser E2E tests and deployed the updated app.
+- https://harrisong.github.io/peer-photos/ returned HTTP 200. A fresh Chromium
+  session created an album and opened the deployed managed-signaling/TURN
+  fields with no page errors.
+- [Android build 17](https://github.com/harrisong/peer-photos/releases/tag/android-build-17)
+  published both APKs after all native CI jobs passed. Downloaded files passed
+  checksum and signature checks. Packages report version code 4, versions
+  `0.4.0` / `0.4.0-synctest`, and the existing development signing certificate
+  `76fd722e5e7a7116e1bf70c32cbd54f1ca19f9e1b5c81ff2c15502bc7662a221`.
+  No camera or microphone permissions are requested.
 
 ## Completed locally for 0.3.0
 
