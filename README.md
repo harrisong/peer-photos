@@ -32,6 +32,8 @@ JPEG, PNG, WebP, HEIC/HEIF, GIF and AVIF metadata are accepted. Viewing/thumbnai
 
 ## Open on your laptop
 
+**Open the web app: https://harrisong.github.io/peer-photos/**
+
 The web app provides a local photo timeline, shared albums, favorites, archive/trash, search, original downloads and encrypted synchronization with the phone apps. It stores originals in your browser profile using IndexedDB and can open offline after the first visit. Chrome and Edge also support exporting originals to a regular laptop folder.
 
 ```sh

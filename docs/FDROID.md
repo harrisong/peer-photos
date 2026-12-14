@@ -42,6 +42,7 @@ In an fdroiddata checkout with the recipe installed:
 ```sh
 fdroid lint app.peerphotos
 fdroid rewritemeta app.peerphotos
+fdroid scanner --exit-code app.peerphotos
 fdroid build --test --stop --scan-binary app.peerphotos:3
 ```
 

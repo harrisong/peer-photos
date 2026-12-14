@@ -30,6 +30,22 @@ against this version as the build and browser suites are run.
 - Web and relay dependency audits reported zero vulnerabilities.
 - Both GitHub workflow files passed actionlint; current-source scans found no
   removed branding/protocol identifiers.
+- The pinned `v0.3.0` F-Droid recipe passed metadata lint, source scanning and
+  `fdroid build --test --stop --scan-binary app.peerphotos:3` on the local host.
+  A first run required priming the source checkout with `fdroid scanner` due
+  to the local fdroidserver tool's SOURCE_DATE_EPOCH lookup.
+
+## Published 0.3.0 verification
+
+- Web CI [49211491066](https://github.com/harrisong/peer-photos/actions/runs/49211491066)
+  passed its tests/build and deployed to https://harrisong.github.io/peer-photos/.
+- The deployed site returned HTTP 200 and rendered the photo library in
+  Chromium with no page errors.
+- [Android build 8](https://github.com/harrisong/peer-photos/releases/tag/android-build-8)
+  published both APKs. Downloads passed SHA-256 checksum and signature checks;
+  package inspection confirmed `app.peerphotos`, version 0.3.0, code 3.
+- Both development APKs use certificate SHA-256
+  `76fd722e5e7a7116e1bf70c32cbd54f1ca19f9e1b5c81ff2c15502bc7662a221`.
 
 ## Reproducible checks
 
@@ -70,8 +86,8 @@ both native header authentication and browser first-frame authentication.
 - GitHub Android build 6 downloads were checksum-verified and used the same
   development signing certificate as the locally built APKs. CI now verifies
   certificate equality before publishing future development builds.
-- The earlier source release passed a local-host fdroidserver build with
-  source and APK scanning. The 0.3.0 recipe needs its own pinned-source check.
+- The earlier source release also passed a local-host fdroidserver build with
+  source and APK scanning.
 
 These are historical results, not a substitute for the current-version checks.
 
