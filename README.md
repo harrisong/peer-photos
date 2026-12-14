@@ -11,7 +11,9 @@ This development release supports **foreground direct LAN syncing**, **managed W
 
 ## What works in this release
 
-**New in 0.5.0:** [simple sharing and automatic sync](docs/EASY_SHARING.md).
+**New in 0.6.0:** [fully offline Wi-Fi WebRTC](docs/OFFLINE_WIFI.md), video
+originals, album deletion, and automatic sync with no checkbox.
+See [simple sharing](docs/EASY_SHARING.md).
 Save an internet connection once, create an album, add existing phone photos,
 and invite people by HTTPS link or QR. Configured albums sync while the apps
 are open. Chrome/Edge can also automatically save originals to a user-selected
@@ -34,7 +36,7 @@ Pictures or other filesystem folder.
 | Export | Native share sheets for saving/sharing original files |
 | Storage privacy | Android `noBackupFilesDir` and disabled backup; iOS Application Support directory excluded from iCloud backup |
 
-JPEG, PNG, WebP, HEIC/HEIF, GIF and AVIF metadata are accepted. Viewing/thumbnail availability depends on the device's image codecs. Motion/Live Photo pairs, RAW and videos are not implemented. Limits are **50 MB per photo**, **50 selections per import**, and **2,000 membership entries per album**, including removal tombstones.
+JPEG, PNG, WebP, HEIC/HEIF, GIF, AVIF and common MP4/MOV/WebM/M4V/3GP/MKV video MIME types are accepted. Preview/playback availability depends on the device's codecs. Motion/Live Photo pairs and RAW are not implemented. Limits are **50 MB per original**, **50 selections per import**, and **2,000 membership entries per album**, including removal tombstones.
 
 ## Open on your laptop
 
@@ -47,9 +49,9 @@ npm --prefix web ci
 npm --prefix web run dev
 ```
 
-Open the localhost address printed by Vite. To receive a phone album, open its invitation and tap **Join album**. Leave automatic sync enabled and keep both apps open. Use **Storage → Save originals to a folder** to also save ordinary files outside browser storage.
+Open the localhost address printed by Vite. To receive a phone album, open its invitation and tap **Join album**, then keep both apps open. Sync is always automatic for configured albums. Use **Storage → Save originals to a folder** to also save ordinary files outside browser storage.
 
-Use **PeerPhotos 0.5.0 on all devices** for automatic foreground sync. Configure [managed WebRTC and TURN](docs/MANAGED_WEBRTC.md) once, or use the browser-capable relay from this repository. Browsers use WebRTC or a relay instead of native TCP/Bonjour discovery. This release keeps the `app.peerphotos` app ID, `peerphotos://` links and `peerphotos-v1` encrypted photo protocol. Static web hosting serves application files, never your photo library.
+Use **PeerPhotos 0.6.0 on all devices**. Choose offline Wi-Fi, configure [managed WebRTC and TURN](docs/MANAGED_WEBRTC.md), or use the browser-capable relay from this repository. Browsers use WebRTC or a relay instead of native TCP/Bonjour discovery. This release keeps the `app.peerphotos` app ID, `peerphotos://` links and `peerphotos-v1` encrypted original-file protocol. Static web hosting serves application files, never your library.
 
 See [web/README.md](web/README.md) for storage protection, folder export, PWA installation, deployment and testing. The `Web app` CI workflow builds/tests the site and deploys main-branch builds to GitHub Pages when Pages uses GitHub Actions as its source.
 
@@ -68,7 +70,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 Debug APKs are locally signed by Gradle. Production signing and store credentials are intentionally project-owner configuration.
 
-The regular app uses application ID **`app.peerphotos`**; its development companion uses **`app.peerphotos.synctest`**. Both implement the same PeerPhotos protocol. Install the 0.5.0 APKs for the simplified sharing and automatic-sync experience.
+The regular app uses application ID **`app.peerphotos`**; its development companion uses **`app.peerphotos.synctest`**. Both implement the same PeerPhotos protocol. Install the 0.6.0 APKs for offline WebRTC and video support.
 
 **Only have one phone?** Build `:android:app:assembleSyncTest` to install an isolated **PeerPhotos Sync Test** companion app. Run it beside PeerPhotos in split screen to exercise synchronization. See [the single-phone test guide](docs/SINGLE_PHONE_TESTING.md).
 
@@ -134,7 +136,7 @@ Any member with a saved original can pass it to another member. The creator's de
 In **Library → Internet sharing**, enter a Realtime publishable key plus TURN
 `urls`, `username` and `credential`, or reuse an existing album's connection.
 New albums inherit the settings. Share an invitation from **Add people**;
-leave automatic sync enabled on both devices. WebRTC selects a direct path
+keep both apps open. WebRTC selects a direct path
 or falls back to TURN.
 
 **Self-hosted option:**
@@ -142,8 +144,8 @@ or falls back to TURN.
 1. Deploy the included relay using [`relay/README.md`](relay/README.md), or obtain the address/token of a trusted PeerPhotos relay.
 2. Open **Sync → select album → Set up → Self-hosted**. Enter `wss://your-relay.example.com/ws` and its access token.
 3. Save, then share a fresh album invitation. The recipient receives the same relay settings when joining; they do not need to type them separately.
-4. Keep both apps open with automatic sync enabled for the album. Devices can be on different Wi-Fi networks or mobile data.
-5. Keep both apps visible until **Up to date**. Use the per-album toggle to pause automatic sync; manual **Internet sync** remains available with automatic sync off.
+4. Keep both apps open. Devices can be on different Wi-Fi networks or mobile data.
+5. Keep both apps visible until **Up to date**. **Sync now** retries immediately; cancellation stops the current attempt without disabling future automatic synchronization.
 
 The self-hosted relay pairs two members for one session and forwards encrypted records in memory. It has no photo database, file persistence, thumbnails, account directory or offline download API. Managed mode uses WebRTC direct-path negotiation with TURN fallback; native nearby mode uses direct TCP.
 
@@ -173,7 +175,7 @@ There is **no hosted photo-storage bill**. Nearby transfers require no service. 
 
 With no always-online storage, a missing photo cannot be retrieved until a member holding it is reachable. Android and iOS can suspend apps in the background, so this release syncs while both are open. Losing every copy loses the photo; “joined album” does not mean “backed up.”
 
-Not implemented: scheduled background replication, automatic camera-roll watching, video/Live Photos, on-device face/object search, editing, maps, comments/reactions, member revocation, library-wide backup, chunk-level resume, or multi-peer simultaneous sync. The local-first model and protocol can extend without introducing centralized photo storage.
+Not implemented: scheduled background replication, automatic camera-roll watching, Live Photo pairs, on-device face/object search, editing, maps, comments/reactions, member revocation, library-wide backup, chunk-level resume, or simultaneous transfers on one device. The local-first model and protocol can extend without introducing centralized photo storage.
 
 ## Tests
 
@@ -204,7 +206,7 @@ docs/                   Architecture, protocol, and validation notes
 
 ## F-Droid
 
-The upstream project welcomes inclusion in F-Droid. Store text and the icon are in `fastlane/metadata/android/en-US/`; the current source release is `v0.5.0`. F-Droid should build the regular, non-debuggable `release` variant from source. The companion Sync Test variant is a development aid, not a separate catalog submission.
+The upstream project welcomes inclusion in F-Droid. Store text and the icon are in `fastlane/metadata/android/en-US/`; the current source release is `v0.6.0`. F-Droid should build the regular, non-debuggable `release` variant from source. The companion Sync Test variant is a development aid, not a separate catalog submission.
 
 ```sh
 ./gradlew :android:app:assembleRelease :android:app:lintRelease

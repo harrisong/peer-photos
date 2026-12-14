@@ -25,6 +25,14 @@ Invitations are UTF-8 JSON encoded as unpadded URL-safe Base64:
 
 The native link is `peerphotos://join?invite=<base64url>`. Version 1 invitations may include a `relay` object with `url` and `accessToken`. Version 2 carries managed `webrtc` settings instead: `publishableKey`, `iceServers`, `signalingUrl` (default `wss://rms.metered.ca/v1`), `channelPrefix` (default `peerphotos-`), and `forceRelay` (default false). Each ICE entry contains a `urls` array and optional `username`/`credential`; TURN URLs require both. Configurations are mutually exclusive. Without either, internet sharing needs setup. Opening an invitation creates a local album shell; it cannot retrieve photos from an offline device. A shared album secret is a bearer capability, not a user identity.
 
+Version 3 carries offline `webrtc` settings with `localOnly:true`, a private IPv4
+`ws://…/v1` endpoint, optional `localHostId`, empty `publishableKey`/`iceServers`,
+and `forceRelay:false`. A native host restarts its local service while foregrounded.
+The in-memory service implements the same welcome/subscribe/presence/publish/send
+envelope; clients keep the same album-secret MAC verification and peer crypto.
+No external signaling or ICE service is contacted. Public/srflx/relay trickled
+candidates are rejected in offline mode; local host/mDNS candidates are accepted.
+
 ## Managed signaling and WebRTC
 
 Metered JSON WebSockets carry signaling only, authenticated using a publishable
@@ -145,6 +153,13 @@ Each session has at most one in-flight photo and one peer; OS send completion/ba
 An inventory claiming an already-local file records a *last-seen copy observation*; that is a peer claim, not a live audit of remote storage. Local trash is not advertised. Requests for private/out-of-album photos are rejected. Duplicate metadata IDs, duplicate requests, unexpected transitions and malformed fields end the session.
 
 ## Catalog semantics
+
+Version 0.6 accepts video MIME types `video/mp4`, `video/quicktime`, `video/webm`,
+`video/3gpp`, `video/x-matroska`, and `video/x-m4v`, using the existing PhotoInfo
+dimensions, byte count, content hash and 50 MiB limit. No live media tracks are
+used; videos are original binary files over the reliable data channel. Older
+clients may reject video inventories, so all video-sharing peers need 0.6.0.
+Local album deletion and connection defaults are not replicated album operations.
 
 All times are epoch milliseconds. Identifiers contain 8–80 ASCII letters/digits/underscores/hyphens. Photo IDs are SHA-256 lowercase hex. Filenames are display metadata and never used as filesystem paths.
 

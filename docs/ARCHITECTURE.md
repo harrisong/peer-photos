@@ -34,7 +34,7 @@ An invitation can be imported with no active network. It grants the ability to a
 
 Foreground apps advertise and browse DNS-SD. A chosen peer starts a bounded session for one selected album; the recipient verifies proof of the same invitation key before sharing anything. Receiving a valid session does not require a second manual accept dialog. Only one session runs at a time per app to limit memory and avoid duplicate work.
 
-Android Activity lifecycle and iOS scene lifecycle stop discovery/listeners and cancel live connections in the background. Foreground automatic workers listen independently per configured album and share a non-blocking transfer gate. Busy peers retry with jitter; successful sessions cool down, and shared-content changes wake the next check. Paused albums are removed from the worker set. Browser automatic sync elects one visible tab using Web Locks. No always-on background execution is claimed.
+Android Activity lifecycle and iOS scene lifecycle stop discovery/listeners and cancel live connections in the background. Foreground automatic workers listen independently per configured album and share a non-blocking transfer gate. Busy peers retry with jitter; successful sessions cool down, and shared-content changes wake the next check. Sync is always enabled for configured albums; old pause flags are retired. Browser automatic sync elects one visible tab using Web Locks. No always-on background execution is claimed.
 
 Connection profiles are local catalog settings inherited only by newly created
 albums. Invitations supply album-scoped settings without changing a recipient's
@@ -58,6 +58,20 @@ The Node relay maintains only temporary rooms and forwarding buffers. It bounds 
 
 ## Managed WebRTC
 
+Offline Wi-Fi uses the same signed signaling envelopes over a phone-hosted local
+WebSocket service. A `localOnly` configuration requires a private IPv4 endpoint,
+an empty provider key and ICE-server list, and relay-only mode disabled. Both
+outgoing and incoming trickled candidates are restricted to local/private host
+candidates. Android embeds Java-WebSocket; iOS embeds Network.framework. A
+`localHostId` marks the host so its service restarts with the app and refreshes
+its own saved endpoint. Version-3 invitations distribute this configuration.
+
+Deleting an album removes local membership/configuration and cancels its worker;
+it never deletes originals or issues a global tombstone. PhotoInfo's accepted
+MIME types also include videos. System media APIs read dimensions and produce
+poster thumbnails; file bytes use the same hash, encryption and durable ACK
+rules. Playback is local via VideoView, AVKit or HTML video controls.
+
 `ManagedConfig` is an alternative per-album connection configuration. Setters
 clear the other method and version-2 invitations distribute the settings.
 Metered WSS signaling discovers peers and transports album-secret-authenticated
@@ -78,7 +92,7 @@ closing RTC connections. See [managed setup](MANAGED_WEBRTC.md).
 1. **On-device intelligence:** Apple Vision and Android on-device models for local embeddings, text recognition, face grouping and semantic search; avoid cloud inference APIs.
 2. **Editing:** non-destructive edit recipes with independent versioned metadata, rendered by Core Image and Android image tooling.
 3. **Larger libraries:** migrate the catalog to indexed SQLite/Room tables, stream hashing/disk writes, thumbnail scheduling and storage management.
-4. **Richer media:** videos, Live Photo component manifests, transcoded local previews and native playback.
+4. **Richer media:** Live Photo component manifests, transcoding unsupported codecs and larger streaming imports.
 5. **Replication:** remembered member trust, per-album target copy counts, chunk-level checkpoints, explicitly opted-in Android foreground services and opportunistic iOS background scheduling.
 6. **Availability:** optional user-owned always-online peers for offline-member access and replication targets.
 7. **Membership controls:** identity keys, authenticated authorship, invitation rotation, membership epochs and member removal. Rotation prevents future access; it cannot erase originals already saved by a former member.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+
+- Made foreground synchronization always automatic; removed its checkbox and retired old paused-album preferences.
+- Added fully offline Wi-Fi WebRTC with phone-hosted local signaling, private/local ICE candidates, and version-3 invitations. No Metered or external STUN/TURN service is needed in this mode.
+- Added local album deletion while preserving original files and other members' albums.
+- Added video selection, metadata, thumbnails, original-file synchronization/export, and native/browser playback for supported codecs.
+- Added offline secure-origin browser tests against the production Android signaling server, video-byte verification, and native offline/video tests.
+
 ## 0.5.0
 
 - Added reusable internet connection profiles for new albums and one-tap reuse of existing working settings.

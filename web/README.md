@@ -28,14 +28,19 @@ The `Web app` GitHub Actions workflow tests the browser and native-protocol inte
 
 ## Sync photos from your phone
 
-1. Use PeerPhotos 0.5.0 on the phone and put photos into a shared album.
+1. Use PeerPhotos 0.6.0 on the phone and put photos/videos into a shared album.
 2. Configure [managed WebRTC and TURN](../docs/MANAGED_WEBRTC.md), or a self-hosted relay using [the relay instructions](../relay/README.md).
 3. Share the album invitation from the phone and paste it into **Join album** on the laptop. Invitations containing connection settings configure the browser automatically.
-4. Keep **Sync automatically while open** enabled on both devices.
-5. Keep both apps open until **Up to date**; there is no need to tap Sync on either device. Pause individual albums with the toggle.
+4. Synchronization is always enabled for configured albums while the apps are open.
+5. Keep both apps open until **Up to date**; there is no checkbox or need to tap Sync on either device.
 6. Received originals are committed to the laptop's IndexedDB storage before acknowledging a saved copy.
 
 Sync is bidirectional: photos you import into the album on the laptop transfer back to the phone. Subsequent sessions skip already saved originals. Album titles and add/remove entries use the same Lamport/tombstone merge rules as the native apps.
+
+For fully offline transfers, join a phone-hosted **Offline Wi-Fi** invitation.
+Load/cache this app beforehand and allow local-network access in current
+Chrome/Edge. No external signaling, STUN or TURN server is used in that mode.
+See [Offline Wi-Fi](../docs/OFFLINE_WIFI.md).
 
 Browsers use WebRTC or a WSS relay instead of Bonjour/Android NSD and raw TCP. Managed mode negotiates a direct WebRTC data channel and falls back to TURN when needed. Enter a Metered Realtime publishable key and TURN credentials; no provider account or public relay is bundled. Local viewing/import works offline.
 
@@ -73,7 +78,7 @@ Use one stable HTTPS origin for your library. Changing hostname, scheme or port 
 
 Photo timeline, album covers, multi-select organization, favorites, archive/trash/restore, captions, local filename/date/album search, original downloads, folder export, invitation links, managed WebRTC/TURN and relay configuration, transfer status/cancellation, offline app shell, responsive layout, dark mode, and installable PWA metadata.
 
-Limits match the mobile protocol: 50 MiB per original, 2,000 entries per album and foreground one-peer sessions. HEIC/HEIF originals can be saved from peers even when the browser cannot preview them; download them to view with a supported desktop application. Import requires readable dimensions. Video, editing, semantic/face search and background replication are not implemented.
+Limits match the mobile protocol: 50 MiB per original, 2,000 entries per album and foreground one-peer sessions. Photos and videos can be imported, played/viewed, synchronized and saved to the configured folder. Video/HEIC decoding depends on the browser's codecs; unsupported received originals can still be downloaded. Import requires readable dimensions. Editing, semantic/face search and background replication are not implemented.
 
 ## Browser relay authentication
 

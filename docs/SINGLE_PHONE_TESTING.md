@@ -20,7 +20,7 @@ The APK is:
 android/app/build/outputs/apk/syncTest/app-syncTest.apk
 ```
 
-Install both current 0.5.0 APKs. The normal installation uses `app.peerphotos`; the companion uses `app.peerphotos.synctest`, so both can be installed together. For configured internet albums, leave automatic sync enabled and keep both panes visible; no Sync buttons are needed.
+Install both current 0.6.0 APKs. The normal installation uses `app.peerphotos`; the companion uses `app.peerphotos.synctest`, so both can be installed together. Keep both panes visible; configured albums sync automatically with no checkbox. You can choose Offline Wi-Fi in one app and share its invitation into the other without Metered or TURN.
 
 With USB debugging, installation is:
 

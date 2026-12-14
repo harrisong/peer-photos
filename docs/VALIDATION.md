@@ -1,6 +1,6 @@
 # Validation record
 
-## Current 0.5.0 identity
+## Current 0.6.0 identity
 
 - Android/iOS application ID: `app.peerphotos`.
 - Android companion ID: `app.peerphotos.synctest`.
@@ -12,6 +12,21 @@
 All three clients use the current protocol; compatibility aliases have been
 removed at the project owner's request. Verification results are recorded
 against this version as the build and browser suites are run.
+
+## 0.6.0 verification
+
+- Kotlin: 16 tests passed. Portable Swift: 15 tests passed. Browser unit tests:
+  11 passed. Android debug build/lint and instrumentation compilation passed.
+- Twelve browser E2E tests passed, including legacy-pause migration, automatic
+  retries after cancellation, three-peer propagation, and original-folder saving.
+- Offline testing starts the production Android local signaling server in a JVM.
+  Two secure-origin browser clients with local-network permission exchange a PNG
+  and MP4 while external requests are blocked and ICE-server lists are empty.
+  Tests verify playback metadata, original download hashes, local-only socket
+  URLs and album deletion retaining originals and the other member's album.
+- Native CI tests cover local WebRTC on the Android/iOS SDKs, MediaStore imports,
+  video metadata and retained originals after album deletion. Results are recorded
+  after CI completes; no live Metered account is needed by these offline tests.
 
 ## 0.5.0 verification
 

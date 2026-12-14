@@ -1,0 +1,4 @@
+Sync is always automatic while open; the checkbox is removed.
+Offline Wi-Fi WebRTC with phone-hosted local signaling, no internet services required.
+Delete albums locally while keeping originals.
+Select, synchronize and play videos as well as photos.

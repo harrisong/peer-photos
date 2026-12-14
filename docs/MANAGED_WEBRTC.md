@@ -1,6 +1,6 @@
 # Managed WebRTC and TURN
 
-PeerPhotos 0.5.0 on Android, iOS and web can connect using **Metered Realtime
+PeerPhotos 0.6.0 on Android, iOS and web can connect using **Metered Realtime
 Messaging** for signaling and standard **STUN/TURN** for network traversal.
 You need provider credentials, but do not need to run a PeerPhotos server.
 
@@ -33,8 +33,8 @@ by default. See [the simple-sharing guide](EASY_SHARING.md).
      different credentials. Both a string and array are accepted for `urls`.
 4. Save and share a **fresh invitation**. It includes the connection settings,
    so other members need only join the album.
-5. Leave **Sync automatically while open** enabled and keep both apps visible
-   until **Up to date**. Manual sync is available when automatic sync is off.
+5. Keep both apps visible until **Up to date**. Synchronization is automatic;
+   no checkbox or two-device button sequence is needed.
 
 Example ICE JSON (replace the example values with your provider's values):
 
@@ -68,7 +68,7 @@ Automatic credentials are resolved anew when signaling connects.
 - Waiting is bounded to approximately five minutes; negotiation and inactive
   transfers also time out. Reconnect skips originals already saved.
 - One session connects two album members. Repeat sync for additional members.
-  Use 0.5.0 on each participant for automatic synchronization. Version 0.4.0
+  Use 0.6.0 on each participant for videos and offline invitations. Version 0.4.0
   clients can still use the encrypted transport with manual sync.
 
 ## Privacy, sharing and costs
@@ -86,6 +86,10 @@ storage. No provider account or credentials are bundled with the app.
 
 Native LAN sync and the **Self-hosted PeerPhotos relay** choice remain available.
 See [the relay guide](../relay/README.md) for that separate connection method.
+
+For WebRTC with no internet access, choose [Offline Wi-Fi](OFFLINE_WIFI.md).
+Managed connections can also use direct host/STUN paths without TURN; only
+Force TURN requires supplied TURN credentials.
 
 ## Verification
 

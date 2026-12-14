@@ -6,8 +6,8 @@
 - Application ID: `app.peerphotos`
 - Source: https://github.com/harrisong/peer-photos
 - License: Apache-2.0 — https://github.com/harrisong/peer-photos/blob/main/LICENSE
-- Source release: https://github.com/harrisong/peer-photos/tree/v0.5.0
-- Version: 0.5.0 (version code 5)
+- Source release: https://github.com/harrisong/peer-photos/tree/v0.6.0
+- Version: 0.6.0 (version code 6)
 - Categories: Gallery, File Transfer
 - Issues: https://github.com/harrisong/peer-photos/issues
 - Store descriptions/icon: https://github.com/harrisong/peer-photos/tree/main/fastlane/metadata/android/en-US
@@ -16,7 +16,7 @@
 ## Description
 
 PeerPhotos is a native Kotlin/Jetpack Compose photo library with shared album
-invitations and encrypted peer synchronization. It imports still photos,
+invitations and encrypted peer synchronization. It imports photos and videos,
 organizes a local timeline, albums, favorites, archive and trash, and supports
 local text search. It transfers originals directly over a local network,
 through managed WebRTC/TURN, or through a self-hosted secure-WebSocket relay. The relay and laptop web

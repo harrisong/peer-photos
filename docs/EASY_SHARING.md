@@ -1,4 +1,4 @@
-# PeerPhotos 0.5: create, add photos, add people
+# PeerPhotos 0.6: create, add media, add people
 
 ## Internet setup once
 
@@ -27,14 +27,14 @@ online-status guarantee. Invitations remain album bearer capabilities.
 
 ## No two-device Sync buttons
 
-**Sync automatically while open** is on for new/joined albums and older albums
-without a saved preference. Open the apps, join the same album, and keep them
-visible. Each configured album listens for peers. A per-device gate admits one
+Synchronization is always automatic while the apps are open; there is no
+checkbox. Older saved pause preferences are ignored. Join the same album and
+keep the apps visible. Each configured album listens for peers. A per-device gate admits one
 transfer at a time; other albums retry with jitter. Completed checks repeat
 after a short cooldown, and shared-content changes wake the next check.
 
-Pause an album with its toggle. **Sync now** retries an enabled automatic album
-or starts a manual session when automatic sync is off. Foreground lifecycle
+**Sync now** retries an album immediately. **Cancel sync** ends the current
+attempt; automatic retries remain enabled. Foreground lifecycle
 exit closes connections. The browser elects one visible tab for automatic sync.
 This version does not wake a closed app, provide an Android foreground service,
 or promise continuous iOS/browser background execution.
@@ -49,7 +49,7 @@ provisioning service is not bundled with this release.
 In **Photos → On this phone**, allow photo access and browse Camera, Screenshots,
 Downloads and other indexed photo folders. Android 14+ selected-photo access is
 supported; **Manage selected-photo access** lets you change the accessible set.
-The browser scans metadata and loads thumbnails lazily. It copies original
+The browser includes photos and videos, scans metadata and loads thumbnails lazily. It copies original
 bytes only when you select photos and tap **Add photos**.
 
 Inside an album, **Add photos → On this phone** imports directly into that
@@ -58,8 +58,23 @@ album. **Already in PeerPhotos** adds originals already imported/received.
 can show supported cloud providers. You can also use another gallery's
 **Share → PeerPhotos**, then choose the destination album.
 
-Discovering a photo does not add it to a shared album automatically. Images are
-imported in selections of up to 50; the existing size/album limits apply.
+Discovering a file does not add it to a shared album automatically. Select up
+to 50 photos/videos at a time; the 50 MB per-original limit still applies.
+
+## Offline Wi-Fi, videos and album deletion
+
+Choose **Offline Wi-Fi** in a phone's connection settings to host local
+signaling, then share its fresh invitation. This works without internet access
+or external STUN/TURN servers. See [the offline guide](OFFLINE_WIFI.md).
+
+Photo pickers also accept videos. Common MP4, MOV, WebM, M4V, 3GP and MKV MIME
+types are accepted; decoding/playback depends on the platform's codecs. Videos
+use native playback controls or the browser video player. Originals are copied
+without app transcoding. Use 0.6.0 on all peers when sharing video inventories.
+
+**Delete album** removes the album from this device and stops its synchronization.
+Original photos/videos remain in the local library and configured filesystem
+folder. Other members keep their album. This is not a global deletion request.
 
 ## Automatically save browser originals to a filesystem folder
 
