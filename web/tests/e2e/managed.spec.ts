@@ -15,7 +15,7 @@ for (const forceRelay of [false, true]) test(`managed WebRTC transfers originals
   const fixture = await startManagedFixture();
   const a = await browser.newContext({ ignoreHTTPSErrors: true }); const b = await browser.newContext({ ignoreHTTPSErrors: true });
   const one = await a.newPage(); const two = await b.newPage();
-  const body = { version: 2, album: { id: 'managed-album-0001', title: 'Managed album', description: '', createdAt: 1700000000000, revision: { counter: 1, actor: 'device-fixture-0001' }, entries: {} }, secret: '00'.repeat(31) + '01', webrtc: { publishableKey, signalingUrl: fixture.url, channelPrefix: 'peerphotos-', forceRelay, iceServers: fixture.servers } };
+  const body = { version: 2, album: { id: 'managed-album-0001', title: 'Managed album', description: '', createdAt: 1700000000000, revision: { counter: 1, actor: 'device-fixture-0001' }, entries: {} }, secret: '00'.repeat(31) + '01', webrtc: { publishableKey, signalingUrl: fixture.url, channelPrefix: 'peerphotos-', forceRelay, iceServers: forceRelay ? fixture.servers : [] } };
   const invitation = 'peerphotos://join?invite=' + Buffer.from(JSON.stringify(body)).toString('base64url');
   try {
     await join(one, invitation); await join(two, invitation);
@@ -55,4 +55,22 @@ test('managed settings accept the provider URLs username and credential fields',
   const link = await page.getByRole('dialog').getByRole('textbox', { name: 'Invitation link', exact: true }).inputValue();
   const code = new URL(link).searchParams.get('invite')!; const invitation = JSON.parse(Buffer.from(code, 'base64url').toString());
   expect(invitation.version).toBe(2); expect(invitation.webrtc.iceServers[0].username).toBe('my-username'); expect(invitation.webrtc.iceServers[0].credential).toBe('my-password');
+});
+
+test('cancelling during screen wake-up prevents a managed connection from starting', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'wakeLock', { value: { request: () => new Promise(resolve => {
+      Object.assign(window, { releaseTestWakeRequest: () => resolve({ release: async () => {} }) });
+    }) } });
+  });
+  let sockets = 0; page.on('websocket', socket => { if (new URL(socket.url()).pathname === '/v1') sockets++; });
+  const body = { version: 2, album: { id: 'managed-cancel-0001', title: 'Cancel sync', description: '', createdAt: 1700000000000, revision: { counter: 1, actor: 'device-fixture-0001' }, entries: {} }, secret: '00'.repeat(31) + '01', webrtc: { publishableKey, signalingUrl: 'wss://127.0.0.1:9/v1' } };
+  await join(page, 'peerphotos://join?invite=' + Buffer.from(JSON.stringify(body)).toString('base64url'));
+  await page.getByRole('button', { name: 'Sync album', exact: true }).click();
+  await page.getByRole('button', { name: 'Sync now', exact: true }).click();
+  await page.waitForFunction(() => 'releaseTestWakeRequest' in window);
+  await page.getByRole('button', { name: 'Cancel sync', exact: true }).click();
+  await page.evaluate(() => (window as unknown as { releaseTestWakeRequest(): void }).releaseTestWakeRequest());
+  await expect(page.getByRole('status').filter({ hasText: 'Sync cancelled. Completed photos are saved.' })).toBeVisible();
+  expect(sockets).toBe(0);
 });

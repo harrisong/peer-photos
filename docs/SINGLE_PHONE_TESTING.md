@@ -20,7 +20,7 @@ The APK is:
 android/app/build/outputs/apk/syncTest/app-syncTest.apk
 ```
 
-Install both current 0.3.0 APKs. The normal installation uses `app.peerphotos`; the companion uses `app.peerphotos.synctest`, so both can be installed together.
+Install both current 0.4.0 APKs. The normal installation uses `app.peerphotos`; the companion uses `app.peerphotos.synctest`, so both can be installed together.
 
 With USB debugging, installation is:
 
@@ -48,7 +48,7 @@ The joined album should initially have no local originals in the test app. Both 
 5. Under **Nearby · direct Wi-Fi**, tap **Sync** beside the other peer on **one** side only.
 6. Wait for **Up to date**. The test app should now show the transferred photos.
 
-If the other peer is not listed, keep both panes visible, confirm Wi-Fi is connected, and reopen the Sync screens. Some Android/network combinations may not expose same-device DNS-SD services; discovery on the user's Pixel has not yet been confirmed. A configured PeerPhotos relay is another transport to test with these same two app instances, but the current APK cannot use generic public TURN addresses.
+If the other peer is not listed, keep both panes visible, confirm Wi-Fi is connected, and reopen the Sync screens. Some Android/network combinations may not expose same-device DNS-SD services. Alternatively, configure [managed WebRTC with TURN](MANAGED_WEBRTC.md) in one app, share a fresh invitation into the other, and tap **Internet sync** in both panes. **Force TURN relay** exercises TURN even on the same phone. A configured self-hosted PeerPhotos relay is also supported.
 
 ## Confirm actual synchronization
 

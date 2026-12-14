@@ -28,6 +28,7 @@ export class SyncController {
       try {
         if (this.cancelled) throw new Error('Sync cancelled');
         if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen').catch(() => undefined);
+        if (this.cancelled) throw new Error('Sync cancelled');
         let client: boolean;
         if (album.webrtc) {
           const transport = new WebRtcTransport(album, this.library.device, message => this.update({ phase: message.startsWith('Waiting') ? 'waiting' : 'connecting', message }));

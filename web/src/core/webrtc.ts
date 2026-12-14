@@ -178,7 +178,7 @@ export class WebRtcTransport implements Transport {
     if (count < 1 || count > MAX_FRAME) throw new Error('Invalid read length');
     const result = new Uint8Array(count); let written = 0;
     while (written < count) {
-      if (this.closed) throw new Error('Sync cancelled');
+      if (this.closed) throw this.failure ?? new Error('Sync cancelled');
       const current = this.queue[0];
       if (!current) {
         if (this.failure) throw this.failure;

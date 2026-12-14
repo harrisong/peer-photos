@@ -36,6 +36,7 @@ class NearbySync(context: Context, private val library: Library) {
     private var serviceName = "PeerPhotos-${library.state.value.device.id.take(8)}"
     private var running = false
     @Volatile private var internet: Closeable? = null
+    @Volatile private var internetCancelled = false
     private val registration = object : NsdManager.RegistrationListener {
         override fun onServiceRegistered(service: NsdServiceInfo) { serviceName = service.serviceName }
         override fun onRegistrationFailed(service: NsdServiceInfo, code: Int) { status.value = "Local discovery could not start ($code)" }
@@ -72,6 +73,7 @@ class NearbySync(context: Context, private val library: Library) {
     }
     fun stop() {
         running = false
+        internetCancelled = true
         runCatching { manager.stopServiceDiscovery(discovery) }; runCatching { manager.unregisterService(registration) }
         server?.close(); server = null; listenerJob?.cancel(); sockets.forEach { runCatching { it.close() } }
         internet?.close()
@@ -82,19 +84,20 @@ class NearbySync(context: Context, private val library: Library) {
         val album = library.album(albumId) ?: return
         if (album.relay == null && album.webrtc == null) { status.value = "Set up internet sharing for this album first"; return }
         if (!sessionActive.compareAndSet(false, true)) return
+        internetCancelled = false
         busy.value = true; status.value = "Connecting for internet sync…"
         scope.launch {
             try {
                 if (album.webrtc != null) ManagedSignaling(album, library.state.value.device, rtcFactory, { status.value = it }).use { transport ->
                     internet = transport
-                    if (!running) throw java.io.IOException("Open PeerPhotos to sync")
+                    if (!running || internetCancelled) throw java.io.IOException("Sync cancelled")
                     val client = transport.awaitConnection()
                     val session = PeerSession(transport.stream.input, transport.stream.output, library) { progress -> status.value = "${transport.path} · ${progress.message} · ${progress.sent} sent, ${progress.received} received" }
                     if (client) session.connect(albumId) else session.accept(expectedAlbumId = albumId)
                     transport.finish()
                 } else RelayTransport(requireNotNull(album.relay)).use { transport ->
                     internet = transport
-                    if (!running) throw java.io.IOException("Open PeerPhotos to sync")
+                    if (!running || internetCancelled) throw java.io.IOException("Sync cancelled")
                     transport.awaitOpen()
                     val client = Relay.join(transport.input, transport.output, album, library.state.value.device) {
                         status.value = "Waiting for an album member. Tap Internet sync on their phone too."
@@ -107,7 +110,7 @@ class NearbySync(context: Context, private val library: Library) {
             finally { internet = null; sessionActive.set(false); busy.value = false }
         }
     }
-    fun cancelSync() { internet?.close(); sockets.forEach { runCatching { it.close() } } }
+    fun cancelSync() { internetCancelled = true; internet?.close(); sockets.forEach { runCatching { it.close() } } }
     @Suppress("DEPRECATION")
     fun connect(peer: NearbyPeer, albumId: String) {
         if (!sessionActive.compareAndSet(false, true)) return

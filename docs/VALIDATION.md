@@ -18,7 +18,7 @@ against this version as the build and browser suites are run.
 - Kotlin protocol/configuration suite: **14 passed**.
 - Swift portable protocol/configuration suite: **13 passed**; native Swift
   sources also passed parser validation.
-- Browser unit suite: **10 passed**; Chromium E2E: **8 passed**.
+- Browser unit suite: **10 passed**; Chromium E2E: **9 passed**.
 - Browser E2E includes actual direct WebRTC and forced-coturn transfers,
   original hashes, path selection, and TURN field/invitation round trips.
 - Android debug, Sync Test and unsigned release builds and lint passed.
