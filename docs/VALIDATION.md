@@ -44,8 +44,10 @@ against this version as the build and browser suites are run.
 - https://harrisong.github.io/peer-photos/ returned HTTP 200. A fresh Chromium
   session created an album and opened the deployed managed-signaling/TURN
   fields with no page errors.
-- [Android build 17](https://github.com/harrisong/peer-photos/releases/tag/android-build-17)
-  published both APKs after all native CI jobs passed. Downloaded files passed
+- [Android build 19](https://github.com/harrisong/peer-photos/releases/tag/android-build-19)
+  published both APKs after all native CI jobs passed in
+  [49217248752](https://github.com/harrisong/peer-photos/actions/runs/49217248752),
+  including the final iOS lifecycle fixes. Downloaded files passed
   checksum and signature checks. Packages report version code 4, versions
   `0.4.0` / `0.4.0-synctest`, and the existing development signing certificate
   `76fd722e5e7a7116e1bf70c32cbd54f1ca19f9e1b5c81ff2c15502bc7662a221`.
