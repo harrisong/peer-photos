@@ -11,6 +11,7 @@
 - All iOS application and XCTest Swift files passed Swift parser validation. This is **not** an Apple SDK typecheck or an Xcode application build.
 - iOS Info.plist, XcodeGen/CI/Compose YAML and icon paths validated; the invitation page's JavaScript passed syntax validation.
 - F-Droid preparation: the regular unsigned release build and `lintRelease` passed. `fdroidserver` 2.4.6 metadata lint passed with official category definitions; its APK scanner reported no known non-free classes or extra signing blocks. Store text limits and the 512-pixel icon were validated. Official F-Droid build-server verification and review have not taken place.
+- The pinned `v0.2.0` recipe also passed a complete local-host `fdroid build --test --stop --scan-binary app.gather.photos:2`, with source checkout/scan, release compilation and APK/package/version checks. Apache-2.0 licensing, store metadata and the tagged source were pushed to GitHub. The user selected browser submission; no GitLab review request has been filed by this agent.
 
 Android artifact:
 
@@ -25,9 +26,19 @@ android/app/build/outputs/apk/syncTest/app-syncTest.apk
 - The initial **0.1.0** APK launches successfully, and the user confirms that an album persists after reopening the app. The user subsequently reports that the Android version is working; the exact installed version for that report was not specified.
 - Photo import/original-file persistence, invitation handling and device-to-device sync still need individual confirmation.
 
+## GitHub CI verification
+
+Run [49172568265](https://github.com/harrisong/peer-photos/actions/runs/49172568265)
+completed successfully: Android builds/lint/tests, relay tests, the native
+iOS simulator build/XCTest target, portable Swift tests, and APK publication.
+Published APKs were downloaded and their checksums and signatures inspected.
+That inspection found the runner had used a different development signing
+certificate despite restoring the secret. An explicit Gradle keystore path
+and a pre-publication certificate check were added to correct this.
+
 ## Required platform validation before release
 
-The Linux environment cannot run Xcode, SwiftUI, CryptoKit's Apple implementation, PhotosPicker, or Network.framework. The full iOS application has **not** been built or run here. Android launch has been reported by the user; cross-platform Bonjour discovery, native photo pickers and Android↔iOS networking still require device validation and are not proven by the portable tests.
+The full iOS application and XCTest target passed on GitHub's macOS simulator runner. The local Linux environment cannot run those Apple SDK components. Android launch has been reported by the user; cross-platform Bonjour discovery, native photo pickers and Android↔iOS networking still require physical-device validation and are not proven by the portable/simulator tests.
 
 On a Mac, generate the Xcode project, build the PeerPhotos scheme, and run its XCTest target. Then use an Android phone and iPhone to validate:
 
@@ -41,10 +52,10 @@ On a Mac, generate the Xcode project, build the PeerPhotos scheme, and run its X
 8. Install 0.2.0 over the existing Android build and confirm the previous album/originals persist and legacy invitations still open.
 9. Deploy the relay with a valid public TLS certificate. Put phones on different Wi-Fi/mobile networks, share an invitation carrying relay settings, and tap Internet sync on both. Verify exported original hashes, wrong-token errors, waiting/cancel status and interrupted-transfer retry.
 
-The repository is a tested protocol/core and an initial native application implementation. Physical-device acceptance, full iOS build verification and store-release preparation remain outstanding.
+The repository is a tested protocol/core and an initial native application implementation. Physical-device acceptance and store-release preparation remain outstanding.
 
 No public relay has been deployed, and the Docker/Caddy stack has not been run here. Node relay tests and the Kotlin local TLS fixture verify components; they are not a claim of a completed real-internet, physical-phone acceptance test. Follow `relay/README.md` to configure a reachable relay before using Internet sync.
 
 `.github/workflows/native.yml` defines Node relay tests, both Android APK builds/lint/tests and a macOS Xcode simulator build/XCTest job. Successful default-branch Android builds publish both APKs and checksums as a GitHub prerelease; other branches and pull requests retain Actions artifacts.
 
-The release workflow passed `actionlint`. Its publishing shell was exercised locally with a mocked GitHub CLI for first publication, rerun asset replacement and rejection of missing APKs. These checks made no GitHub release changes. The updated publishing job has not yet run on GitHub; it takes effect after the workflow changes are pushed.
+The release workflow passed `actionlint`. Its publishing shell was exercised locally with a mocked GitHub CLI for first publication, rerun asset replacement and rejection of missing APKs. Actual GitHub publishing then succeeded in run 49172568265 as recorded above.

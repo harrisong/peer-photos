@@ -22,6 +22,16 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    signingConfigs {
+        getByName("debug") {
+            providers.environmentVariable("PEERPHOTOS_DEBUG_KEYSTORE").orNull?.let { path ->
+                storeFile = file(path)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
     buildTypes {
         release { isMinifyEnabled = false }
         create("syncTest") {

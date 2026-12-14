@@ -68,7 +68,7 @@ Android requires updates to use the same signing key. Set the repository Actions
 base64 < "$HOME/.android/debug.keystore" | gh secret set ANDROID_DEBUG_KEYSTORE_BASE64 --repo harrisong/peer-photos
 ```
 
-CI restores this key for push/manual builds. Without the secret, each fresh runner generates its own debug key, and its APK may not install as an update over an earlier build. Production signing remains separate from these development downloads.
+CI restores this key for push/manual builds, sets an explicit `PEERPHOTOS_DEBUG_KEYSTORE` path for both development variants, and verifies each APK's signing certificate before publication. Without the secret, each fresh runner generates its own debug key, and its APK may not install as an update over an earlier build. Production signing remains separate from these development downloads.
 
 ## Run iOS
 

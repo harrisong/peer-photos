@@ -45,6 +45,17 @@ The proposed recipe builds from `android/app` using the root Gradle settings.
 F-Droid should sign its own release output. The GitHub development APKs are
 debug signed; upstream-signature reproducible-build verification is not set up.
 
+The pinned recipe was tested successfully on Linux using fdroidserver 2.4.6,
+OpenJDK 21, Gradle 8.11.1 and Android SDK 35:
+
+```sh
+fdroid build --test --stop --scan-binary app.gather.photos:2
+```
+
+The tool checked out the pinned source, scanned it, built the unsigned release,
+validated its version/package and scanned the resulting APK successfully.
+This was a host build, not a run in F-Droid's isolated official build server.
+
 ## Project maturity and validation
 
 The public repository was created on 2026-12-13. This is an initial release,

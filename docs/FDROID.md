@@ -30,6 +30,8 @@ has no GitLab authentication, so no review request has been submitted for you.
    the issue description, retaining its project-age and validation notes.
 5. Submit the request and respond to maintainer questions.
 
+[Open a pre-filled review request](https://gitlab.com/fdroid/rfp/-/issues/new?issue%5Btitle%5D=PeerPhotos+%E2%80%94+shared+albums+with+encrypted+peer+sync&issue%5Bdescription%5D=Please+package+PeerPhotos+%28app.gather.photos%29%2C+licensed+Apache-2.0.%0A%0ASource%3A+https%3A%2F%2Fgithub.com%2Fharrisong%2Fpeer-photos%0ARelease%3A+https%3A%2F%2Fgithub.com%2Fharrisong%2Fpeer-photos%2Ftree%2Fv0.2.0%0ABuild+recipe+and+full+submission+details%3A+https%3A%2F%2Fgithub.com%2Fharrisong%2Fpeer-photos%2Fblob%2Fmain%2Ffdroid%2FSUBMISSION.md%0A%0AThe+maintainer+consents+to+inclusion.+The+pinned+release+successfully+builds+locally+with+fdroidserver+2.4.6%2C+including+source+and+APK+scanning.%0A%0AThis+public+repository+was+created+on+2026-12-13.+The+three-month+public-development+requirement+or+an+applicable+exception+still+needs+review.+Physical-phone+synchronization+validation+and+store+screenshots+remain+outstanding%3B+the+linked+submission+records+the+current+status.%0A). If GitLab does not retain the pre-filled text after signing in, use the copy/paste steps above.
+
 For a direct build-metadata merge request, fork
 [fdroiddata](https://gitlab.com/fdroid/fdroiddata), add the supplied recipe as
 `metadata/app.gather.photos.yml`, run its CI, and open a merge request back to
@@ -77,6 +79,10 @@ Local checks completed with `fdroidserver` 2.4.6:
 - Regular Android release build and release lint passed.
 - APK metadata reports version 0.2.0, code 2, and no debuggable flag.
 - F-Droid metadata lint passed using the official category definitions.
+- The pinned recipe completed `fdroid build --test --stop --scan-binary
+  app.gather.photos:2` successfully, including its source checkout/scan,
+  Gradle release build, package/version validation and APK scan. This used
+  the local Linux host with OpenJDK 21, not the official isolated build VM.
 - F-Droid's APK scanner reported no known non-free classes or extra signing
   blocks in the unsigned release output.
 - Fastlane text-length limits and the 512-pixel store icon were checked.

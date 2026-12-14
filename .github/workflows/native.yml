@@ -41,6 +41,7 @@ jobs:
             umask 077
             mkdir -p "$HOME/.android"
             printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+            echo "PEERPHOTOS_DEBUG_KEYSTORE=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
           fi
       - name: Build and check both Android APKs
         run: ./gradlew :core:test :android:app:assembleDebug :android:app:lintDebug :android:app:assembleSyncTest :android:app:lintSyncTest :android:app:assembleRelease :android:app:lintRelease
@@ -57,6 +58,18 @@ jobs:
           cp android/app/build/outputs/apk/syncTest/app-syncTest.apk release-assets/PeerPhotos-Sync-Test.apk
           cd release-assets
           sha256sum PeerPhotos.apk PeerPhotos-Sync-Test.apk > SHA256SUMS
+      - name: Verify APKs use the persistent signing key
+        if: env.PEERPHOTOS_DEBUG_KEYSTORE != ''
+        run: |
+          set -euo pipefail
+          EXPECTED=$(keytool -exportcert -keystore "$PEERPHOTOS_DEBUG_KEYSTORE" -storepass android -alias androiddebugkey | sha256sum | cut -d ' ' -f 1)
+          for APK in release-assets/PeerPhotos.apk release-assets/PeerPhotos-Sync-Test.apk; do
+            ACTUAL=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+            if [[ "$ACTUAL" != "$EXPECTED" ]]; then
+              echo "::error::Signing certificate mismatch for $APK"
+              exit 1
+            fi
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: android-apks
