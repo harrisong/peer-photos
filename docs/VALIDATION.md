@@ -24,9 +24,12 @@ against this version as the build and browser suites are run.
   and MP4 while external requests are blocked and ICE-server lists are empty.
   Tests verify playback metadata, original download hashes, local-only socket
   URLs and album deletion retaining originals and the other member's album.
-- Native CI tests cover local WebRTC on the Android/iOS SDKs, MediaStore imports,
-  video metadata and retained originals after album deletion. Results are recorded
-  after CI completes; no live Metered account is needed by these offline tests.
+- Native CI [49243667178](https://github.com/harrisong/peer-photos/actions/runs/49243667178)
+  passed all Android build/lint variants, four Android instrumentation tests,
+  iOS simulator/XCTest, portable Swift and relay tests. Coverage includes local
+  WebRTC on both native SDKs, MediaStore/video imports and retained originals
+  after album deletion. Unset/pre-epoch capture dates fall back to import time.
+  These offline tests need no live Metered account.
 
 ## 0.5.0 verification
 
