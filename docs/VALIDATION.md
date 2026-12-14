@@ -31,6 +31,20 @@ against this version as the build and browser suites are run.
   after album deletion. Unset/pre-epoch capture dates fall back to import time.
   These offline tests need no live Metered account.
 
+## Published 0.6.0 verification
+
+- Source tag `v0.6.0` points to `966303eb9ad8e4c904372eeb87a2e6f06fab122b`.
+- Web CI [49245244106](https://github.com/harrisong/peer-photos/actions/runs/49245244106)
+  passed and deployed the site. A fresh Chromium session verified HTTP 200,
+  absence of the automatic-sync checkbox on join/album screens, video selection,
+  offline connection settings and Delete album, with no page errors.
+- [Android build 32](https://github.com/harrisong/peer-photos/releases/tag/android-build-32)
+  published both APKs after Android build/lint and integration checks. Downloaded
+  APKs passed SHA-256 checksums and signature verification. They report version
+  code 6 and `0.6.0` / `0.6.0-synctest`, with video-reading permission present.
+- Both retain development certificate SHA-256
+  `76fd722e5e7a7116e1bf70c32cbd54f1ca19f9e1b5c81ff2c15502bc7662a221`.
+
 ## 0.5.0 verification
 
 - Android debug, Sync Test and release builds/lint passed locally.
