@@ -7,6 +7,8 @@ import android.net.wifi.WifiManager
 import app.peerphotos.core.PeerSession
 import app.peerphotos.core.Relay
 import app.peerphotos.core.RelayTransport
+import app.peerphotos.core.ManagedSignaling
+import java.io.Closeable
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +24,7 @@ class NearbySync(context: Context, private val library: Library) {
     private val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
     private val multicast = wifi.createMulticastLock("peerphotos-discovery").apply { setReferenceCounted(false) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val rtcFactory = AndroidRtcFactory(context)
     private val mutablePeers = MutableStateFlow<List<NearbyPeer>>(emptyList())
     val peers = mutablePeers.asStateFlow()
     val status = MutableStateFlow("Ready for a direct connection")
@@ -32,7 +35,7 @@ class NearbySync(context: Context, private val library: Library) {
     private val sessionActive = AtomicBoolean(false)
     private var serviceName = "PeerPhotos-${library.state.value.device.id.take(8)}"
     private var running = false
-    @Volatile private var internet: RelayTransport? = null
+    @Volatile private var internet: Closeable? = null
     private val registration = object : NsdManager.RegistrationListener {
         override fun onServiceRegistered(service: NsdServiceInfo) { serviceName = service.serviceName }
         override fun onRegistrationFailed(service: NsdServiceInfo, code: Int) { status.value = "Local discovery could not start ($code)" }
@@ -77,12 +80,19 @@ class NearbySync(context: Context, private val library: Library) {
     }
     fun connectInternet(albumId: String) {
         val album = library.album(albumId) ?: return
-        val relay = album.relay ?: run { status.value = "Set up a relay for this album first"; return }
+        if (album.relay == null && album.webrtc == null) { status.value = "Set up internet sharing for this album first"; return }
         if (!sessionActive.compareAndSet(false, true)) return
-        busy.value = true; status.value = "Connecting to the internet relay…"
+        busy.value = true; status.value = "Connecting for internet sync…"
         scope.launch {
             try {
-                RelayTransport(relay).use { transport ->
+                if (album.webrtc != null) ManagedSignaling(album, library.state.value.device, rtcFactory, { status.value = it }).use { transport ->
+                    internet = transport
+                    if (!running) throw java.io.IOException("Open PeerPhotos to sync")
+                    val client = transport.awaitConnection()
+                    val session = PeerSession(transport.stream.input, transport.stream.output, library) { progress -> status.value = "${transport.path} · ${progress.message} · ${progress.sent} sent, ${progress.received} received" }
+                    if (client) session.connect(albumId) else session.accept(expectedAlbumId = albumId)
+                    transport.finish()
+                } else RelayTransport(requireNotNull(album.relay)).use { transport ->
                     internet = transport
                     if (!running) throw java.io.IOException("Open PeerPhotos to sync")
                     transport.awaitOpen()

@@ -81,14 +81,20 @@ class Library(private val context: Context) : SyncRepository {
         edit { catalog ->
             val existing = catalog.albums[invite.album.id]
             require(existing == null || existing.secret == invite.secret) { "Invitation does not match this album" }
-            if (existing != null) catalog.copy(albums = catalog.albums + (invite.album.id to existing.copy(relay = invite.relay ?: existing.relay)))
-            else catalog.copy(albums = catalog.albums + (invite.album.id to Album(invite.album, invite.secret, relay = invite.relay)))
+            if (existing != null) catalog.copy(albums = catalog.albums + (invite.album.id to existing.copy(
+                relay = if (invite.webrtc != null) null else invite.relay ?: existing.relay,
+                webrtc = if (invite.relay != null) null else invite.webrtc ?: existing.webrtc,
+            ))) else catalog.copy(albums = catalog.albums + (invite.album.id to Album(invite.album, invite.secret, relay = invite.relay, webrtc = invite.webrtc)))
         }
         return invite.album.id
     }
     fun setRelay(albumId: String, relay: RelayConfig?) {
         relay?.validate()
-        edit { catalog -> val album = requireNotNull(catalog.albums[albumId]); catalog.copy(albums = catalog.albums + (albumId to album.copy(relay = relay))) }
+        edit { catalog -> val album = requireNotNull(catalog.albums[albumId]); catalog.copy(albums = catalog.albums + (albumId to album.copy(relay = relay, webrtc = null))) }
+    }
+    fun setManaged(albumId: String, config: ManagedConfig) {
+        config.validate()
+        edit { catalog -> val album = requireNotNull(catalog.albums[albumId]); catalog.copy(albums = catalog.albums + (albumId to album.copy(webrtc = config, relay = null))) }
     }
     fun changeMembership(albumId: String, ids: Set<String>, present: Boolean) = edit { catalog ->
         val album = requireNotNull(catalog.albums[albumId])

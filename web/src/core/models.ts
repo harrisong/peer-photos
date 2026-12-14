@@ -20,6 +20,38 @@ export const relaySchema = z.object({
   }, 'Use wss://your-relay.example.com/ws'),
   accessToken: z.string().min(16).max(256).regex(/^[!-~]+$/, 'Use the access token from your relay operator'),
 });
+export const iceServerSchema = z.object({
+  urls: z.array(z.string().max(2048).regex(/^(stun|stuns|turn|turns):([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?(\?transport=(udp|tcp))?$/)).min(1).max(8),
+  username: z.string().max(256).refine(value => !/[\u0000-\u001f]/.test(value)).nullable().optional(), credential: z.string().max(512).refine(value => !/[\u0000-\u001f]/.test(value)).nullable().optional(),
+}).superRefine((server, context) => {
+  if (server.urls.some(url => /^turns?:/.test(url)) && (!server.username || !server.credential)) context.addIssue({ code: 'custom', message: 'TURN URLs need a username and credential' });
+  for (const url of server.urls) {
+    const authority = url.slice(url.indexOf(':') + 1).split('?')[0]!;
+    const port = authority.startsWith('[') ? authority.slice(authority.indexOf(']') + 1).replace(/^:/, '') : authority.includes(':') ? authority.split(':').pop()! : '';
+    if (port && (Number(port) < 1 || Number(port) > 65535)) context.addIssue({ code: 'custom', message: 'Invalid ICE server port' });
+  }
+});
+export const managedSchema = z.object({
+  publishableKey: z.string().regex(/^pk_live_[A-Za-z0-9_-]{8,256}$/, 'Use a Metered Realtime publishable key (pk_live_), not a TURN API key or secret key'),
+  iceServers: z.array(iceServerSchema).max(16).default([]),
+  signalingUrl: z.string().max(2048).default('wss://rms.metered.ca/v1').refine(value => { try { const url = new URL(value); return url.protocol === 'wss:' && !!url.hostname && !url.username && !url.password && !url.search && !url.hash && url.pathname === '/v1'; } catch { return false; } }, 'Use a secure signaling URL ending in /v1'),
+  channelPrefix: z.string().regex(/^[A-Za-z0-9_./-]{1,80}$/).default('peerphotos-'),
+  forceRelay: z.boolean().default(false),
+});
+export type IceServer = z.infer<typeof iceServerSchema>;
+export type ManagedConfig = z.infer<typeof managedSchema>;
+export function parseIceServers(input: string | unknown): IceServer[] {
+  if (input === undefined || input === null || input === '') return [];
+  let value: unknown = input;
+  if (typeof input === 'string') { if (input.length > 24000) throw new Error('ICE configuration is too large'); value = JSON.parse(input); }
+  if (value && typeof value === 'object' && 'iceServers' in value) value = (value as { iceServers: unknown }).iceServers;
+  const list = Array.isArray(value) ? value : [value];
+  return z.array(iceServerSchema).max(16).parse(list.map(server => {
+    if (!server || typeof server !== 'object') throw new Error('Paste the provider ICE object or array');
+    const data = server as Record<string, unknown>;
+    return { ...data, urls: typeof data.urls === 'string' ? [data.urls] : data.urls };
+  }));
+}
 export const photoInfoSchema = z.object({
   id: hashSchema, fileName: z.string().min(1).max(240),
   mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'image/gif', 'image/avif']),
@@ -33,7 +65,7 @@ export const inventorySchema = z.object({ device: deviceSchema, album: albumStat
     seen.add(photo.id);
   }
 });
-export const invitationSchema = z.object({ version: z.literal(1), album: albumStateSchema, secret: hashSchema, relay: relaySchema.nullish() }).refine(value => !Object.keys(value.album.entries).length, 'An invitation must not contain a photo inventory');
+export const invitationSchema = z.object({ version: z.union([z.literal(1), z.literal(2)]), album: albumStateSchema, secret: hashSchema, relay: relaySchema.nullish(), webrtc: managedSchema.nullish() }).refine(value => !Object.keys(value.album.entries).length && (value.version === 2) === !!value.webrtc && !(value.webrtc && value.relay), 'Invalid invitation connection settings');
 export const messageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('inventory'), inventory: inventorySchema }),
   ...(['get', 'start', 'end', 'ack'] as const).map(type => z.object({ type: z.literal(type), id: hashSchema })),
@@ -49,7 +81,7 @@ export type Inventory = z.infer<typeof inventorySchema>;
 export type Invitation = z.infer<typeof invitationSchema>;
 export type Message = z.infer<typeof messageSchema>;
 export type PeerCopy = { name: string; lastSeen: number };
-export type Album = { state: AlbumState; secret: string; peers: Record<string, PeerCopy>; relay?: RelayConfig | null };
+export type Album = { state: AlbumState; secret: string; peers: Record<string, PeerCopy>; relay?: RelayConfig | null; webrtc?: ManagedConfig | null };
 export type Photo = { info: PhotoInfo; importedAt: number; favorite: boolean; archived: boolean; trashedAt: number | null; copies: Record<string, PeerCopy> };
 export type Catalog = { version: 1; device: Device; albums: Record<string, Album>; photos: Record<string, Photo> };
 

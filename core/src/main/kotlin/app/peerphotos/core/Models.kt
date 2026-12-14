@@ -40,7 +40,7 @@ fun requireHash(value: String) = require(value.matches(Regex("[a-f0-9]{64}"))) {
         return (if (revision >= remote.revision) this else remote).copy(entries = result)
     }
 }
-@Serializable data class Album(val state: AlbumState, val secret: String, val peers: Map<String, PeerCopy> = emptyMap(), val relay: RelayConfig? = null)
+@Serializable data class Album(val state: AlbumState, val secret: String, val peers: Map<String, PeerCopy> = emptyMap(), val relay: RelayConfig? = null, val webrtc: ManagedConfig? = null)
 @Serializable data class PhotoInfo(
     val id: String, val fileName: String, val mimeType: String,
     val width: Int, val height: Int, val size: Int, val takenAt: Long, val caption: String = "",
@@ -59,7 +59,7 @@ fun requireHash(value: String) = require(value.matches(Regex("[a-f0-9]{64}"))) {
     val version: Int = 1, val device: Device = Device(),
     val albums: Map<String, Album> = emptyMap(), val photos: Map<String, Photo> = emptyMap(),
 )
-@Serializable data class Invitation(val version: Int = 1, val album: AlbumState, val secret: String, val relay: RelayConfig? = null)
+@Serializable data class Invitation(val version: Int = 1, val album: AlbumState, val secret: String, val relay: RelayConfig? = null, val webrtc: ManagedConfig? = null)
 @Serializable data class Inventory(val device: Device, val album: AlbumState, val photos: List<PhotoInfo>) {
     fun validate() {
         device.validate(); album.validate(); require(photos.size <= MAX_ALBUM_ITEMS)

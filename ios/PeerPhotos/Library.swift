@@ -71,14 +71,20 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         try edit { state in
             if var existing = state.albums[invite.album.id] {
                 try check(existing.secret == invite.secret, "Invitation does not match this album")
-                existing.relay = invite.relay ?? existing.relay; state.albums[invite.album.id] = existing
-            } else { state.albums[invite.album.id] = Album(state: invite.album, secret: invite.secret, relay: invite.relay) }
+                existing.relay = invite.webrtc != nil ? nil : invite.relay ?? existing.relay
+                existing.webrtc = invite.relay != nil ? nil : invite.webrtc ?? existing.webrtc
+                state.albums[invite.album.id] = existing
+            } else { state.albums[invite.album.id] = Album(state: invite.album, secret: invite.secret, relay: invite.relay, webrtc: invite.webrtc) }
         }
         return invite.album.id
     }
     func setRelay(_ albumID: String, relay: RelayConfig?) throws {
         try relay?.validate()
-        try edit { state in state.albums[albumID]?.relay = relay }
+        try edit { state in state.albums[albumID]?.relay = relay; state.albums[albumID]?.webrtc = nil }
+    }
+    func setManaged(_ albumID: String, config: ManagedConfig) throws {
+        try config.validate()
+        try edit { state in state.albums[albumID]?.webrtc = config; state.albums[albumID]?.relay = nil }
     }
     func changeMembership(_ albumID: String, ids: Set<String>, present: Bool) throws {
         try edit { state in

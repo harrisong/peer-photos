@@ -229,13 +229,14 @@ struct JoinAlbumView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Paste an album link to join. Sync with another member nearby, or over the internet using the album's relay.")
+                    Text("Paste an album link to join. Sync with another member nearby, or use the album's managed WebRTC or relay settings.")
                     TextField("Album link", text: $link, axis: .vertical).lineLimit(2...5).textInputAutocapitalization(.never).autocorrectionDisabled()
                     PasteButton(payloadType: String.self) { strings in link = strings.first ?? "" }
                 }
                 if let invitation { Section("You're invited") {
                     Label(invitation.album.title, systemImage: "rectangle.stack.badge.person.crop").font(.headline)
                     if let relay = invitation.relay { Text("Internet relay: \(URL(string: relay.url)?.host ?? relay.url)").font(.footnote) }
+                    if let managed = invitation.webrtc { Text("Managed WebRTC: \(URL(string: managed.signalingUrl)?.host ?? managed.signalingUrl)").font(.footnote) }
                 } }
                 Section { Text("Anyone with this link can join and contribute. Share it with people you trust.").font(.footnote).foregroundStyle(.secondary) }
                 if let error { Text(error).foregroundStyle(.red) }
@@ -267,7 +268,7 @@ struct NearbyView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Image(systemName: "wifi").font(.largeTitle).foregroundStyle(.tint)
                     Text("Your people. Connected.").font(.title2.bold())
-                    Text("Sync directly on the same Wi-Fi, or use an optional relay to reach friends over the internet. Keep both apps open.")
+                    Text("Use managed WebRTC across networks, with TURN fallback when needed. Nearby devices can also sync directly on Wi-Fi. Keep both apps open.")
                     Text("Photos are encrypted end to end. Stored only on your devices.").font(.footnote.weight(.semibold)).foregroundStyle(.teal)
                 }.padding(.vertical, 12)
             }
@@ -280,12 +281,15 @@ struct NearbyView: View {
             }
             if let album {
                 Section {
-                    if let relay = album.relay {
+                    if let managed = album.webrtc {
+                        LabeledContent("Managed WebRTC", value: URL(string: managed.signalingUrl)?.host ?? "Metered")
+                        Button("Internet sync", systemImage: "globe") { nearby.connectInternet(albumID: album.id) }.disabled(nearby.busy)
+                    } else if let relay = album.relay {
                         LabeledContent("Relay", value: URL(string: relay.url)?.host ?? relay.url)
                         Button("Internet sync", systemImage: "globe") { nearby.connectInternet(albumID: album.id) }.disabled(nearby.busy)
-                    } else { Text("Connect from different Wi-Fi networks or mobile data using a relay you or someone you trust hosts.") }
-                    Button(album.relay == nil ? "Set up relay" : "Edit relay") { configuring = true }.disabled(nearby.busy)
-                } header: { Text("Internet sharing") } footer: { Text("Both members tap Internet sync for this album. The relay forwards encrypted bytes; it never stores photos. Hosting and bandwidth are provided by its operator.") }
+                    } else { Text("Set up Metered signaling and TURN, or choose your own PeerPhotos relay.") }
+                    Button(album.relay == nil && album.webrtc == nil ? "Set up" : "Edit settings") { configuring = true }.disabled(nearby.busy)
+                } header: { Text("Internet sharing") } footer: { Text("Both members tap Internet sync for this album. Originals stay on your devices; provider connection and TURN usage limits apply.") }
             }
             Section("Nearby · direct Wi-Fi") {
                 if nearby.peers.isEmpty { HStack { ProgressView(); Text("Looking for nearby devices…").foregroundStyle(.secondary) } }
@@ -304,38 +308,7 @@ struct NearbyView: View {
         }
         .navigationTitle("Sync")
         .onAppear { if selection.isEmpty { selection = initialAlbumID ?? albums.first?.id ?? "" } }
-        .sheet(isPresented: $configuring) { if let album { RelaySettingsView(album: album) } }
-    }
-}
-
-struct RelaySettingsView: View {
-    @EnvironmentObject var library: Library
-    @Environment(\.dismiss) private var dismiss
-    let album: Album
-    @State private var url = ""
-    @State private var token = ""
-    @State private var error: String?
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("wss://relay.example.com/ws", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField("Relay access token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
-                } header: { Text("Relay connection") } footer: { Text("Get the address and access token from the operator of a PeerPhotos relay. New album links include these settings; share a fresh invitation after changing the relay.") }
-                Section { Text("A relay forwards encrypted transfers between online members. It provides no offline storage; both phones must have PeerPhotos open.") }
-                if album.relay != nil { Button("Disable internet sharing here", role: .destructive) { save(nil) } }
-            }
-            .navigationTitle("Internet relay").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { save(RelayConfig(url: url.trimmingCharacters(in: .whitespacesAndNewlines), accessToken: token.trimmingCharacters(in: .whitespacesAndNewlines))) } }
-            }
-            .onAppear { url = album.relay?.url ?? ""; token = album.relay?.accessToken ?? "" }
-            .errorAlert($error)
-        }
-    }
-    private func save(_ config: RelayConfig?) {
-        Task { do { try await Task.detached { try library.setRelay(album.id, relay: config) }.value; dismiss() } catch { self.error = error.localizedDescription } }
+        .sheet(isPresented: $configuring) { if let album { InternetSettingsView(album: album) } }
     }
 }
 

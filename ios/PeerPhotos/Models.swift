@@ -57,7 +57,7 @@ struct AlbumState: Codable, Equatable {
         return result
     }
 }
-struct Album: Codable, Identifiable { var state: AlbumState; var secret: String; var peers: [String: PeerCopy] = [:]; var relay: RelayConfig? = nil; var id: String { state.id } }
+struct Album: Codable, Identifiable { var state: AlbumState; var secret: String; var peers: [String: PeerCopy] = [:]; var relay: RelayConfig? = nil; var webrtc: ManagedConfig? = nil; var id: String { state.id } }
 struct PhotoInfo: Codable, Equatable {
     var id: String; var fileName: String; var mimeType: String
     var width: Int; var height: Int; var size: Int; var takenAt: Int64; var caption: String
@@ -72,7 +72,7 @@ struct Photo: Codable, Identifiable {
     var id: String { info.id }
 }
 struct Catalog: Codable { var version = 1; var device = Device(); var albums: [String: Album] = [:]; var photos: [String: Photo] = [:] }
-struct Invitation: Codable { var version = 1; var album: AlbumState; var secret: String; var relay: RelayConfig? = nil }
+struct Invitation: Codable { var version = 1; var album: AlbumState; var secret: String; var relay: RelayConfig? = nil; var webrtc: ManagedConfig? = nil }
 struct Inventory: Codable {
     var device: Device; var album: AlbumState; var photos: [PhotoInfo]
     func validate() throws {
@@ -86,11 +86,11 @@ struct Message: Codable { var type: String; var inventory: Inventory? = nil; var
 enum Invites {
     static func create(_ album: Album) throws -> URL {
         var header = album.state; header.entries = [:]
-        let encoded = try JSONEncoder().encode(Invitation(album: header, secret: album.secret, relay: album.relay)).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let encoded = try JSONEncoder().encode(Invitation(version: album.webrtc == nil ? 1 : 2, album: header, secret: album.secret, relay: album.relay, webrtc: album.webrtc)).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         return URL(string: "peerphotos://join?invite=\(encoded)")!
     }
     static func parse(_ text: String) throws -> Invitation {
-        try check(text.count <= 10000, "Invitation is too long")
+        try check(text.count <= 48000, "Invitation is too long")
         guard let url = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)) else { throw PeerPhotosError("Invalid album link") }
         try check((url.scheme == "peerphotos" && url.host == "join") || url.scheme == "https", "Not a PeerPhotos album link")
         let items = url.scheme == "https" ? URLComponents(string: "https://local/?\(url.fragment ?? "")")?.queryItems : url.queryItems
@@ -99,9 +99,11 @@ enum Invites {
         base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
         guard let data = Data(base64Encoded: base64) else { throw PeerPhotosError("Invalid album link") }
         let invitation = try JSONDecoder().decode(Invitation.self, from: data)
-        try check(invitation.version == 1, "Update PeerPhotos to open this invitation")
+        try check((1...2).contains(invitation.version) && (invitation.version == 2) == (invitation.webrtc != nil), "Update PeerPhotos to open this invitation")
         try invitation.album.validate(); try check(invitation.album.entries.isEmpty && validHash(invitation.secret))
         try invitation.relay?.validate()
+        try invitation.webrtc?.validate()
+        try check(invitation.webrtc == nil || invitation.relay == nil, "Choose one internet connection method per album")
         return invitation
     }
 }

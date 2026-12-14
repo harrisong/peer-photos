@@ -44,6 +44,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -197,6 +198,7 @@ class MainActivity : ComponentActivity() {
                 OutlinedTextField(linkText, { linkText = it; error = null }, label = { Text("Album link") }, maxLines = 3)
                 Text("Anyone with the link can join and contribute. Share it with people you trust.", style = MaterialTheme.typography.bodySmall)
                 invitation?.relay?.let { Text("Internet relay: ${java.net.URI(it.url).host}", style = MaterialTheme.typography.bodySmall) }
+                invitation?.webrtc?.let { Text("Managed WebRTC: ${java.net.URI(it.signalingUrl).host}", style = MaterialTheme.typography.bodySmall) }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         }, confirmButton = { TextButton(onClick = {
@@ -243,7 +245,7 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.Wifi, null, Modifier.size(32.dp))
                     Text("Your people. Connected.", style = MaterialTheme.typography.headlineSmall)
-                    Text("Sync directly on the same Wi-Fi, or use an optional relay to reach friends over the internet. Keep both apps open.")
+                    Text("Use managed WebRTC to connect across networks, with TURN fallback when needed. Nearby devices can also sync directly on Wi-Fi. Keep both apps open.")
                     Text("Photos are encrypted end to end. Stored only on your devices.", style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -258,12 +260,12 @@ class MainActivity : ComponentActivity() {
             Card {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Internet sharing", style = MaterialTheme.typography.titleMedium)
-                    Text(album.relay?.let { "Relay: ${java.net.URI(it.url).host}" } ?: "Connect from different Wi-Fi networks or mobile data. Set up your relay once, then share the album link.")
+                    Text(album.webrtc?.let { "Managed WebRTC · ${java.net.URI(it.signalingUrl).host}" } ?: album.relay?.let { "Relay: ${java.net.URI(it.url).host}" } ?: "Set up Metered signaling and TURN, or choose your own PeerPhotos relay.")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = album.relay != null && !busy, onClick = { nearby.connectInternet(album.state.id) }) { Text("Internet sync") }
-                        TextButton(enabled = !busy, onClick = { configuring = true }) { Text(if (album.relay == null) "Set up relay" else "Edit relay") }
+                        Button(enabled = (album.relay != null || album.webrtc != null) && !busy, onClick = { nearby.connectInternet(album.state.id) }) { Text("Internet sync") }
+                        TextButton(enabled = !busy, onClick = { configuring = true }) { Text(if (album.relay == null && album.webrtc == null) "Set up" else "Edit settings") }
                     }
-                    Text("Both members tap Internet sync for this album. The relay forwards encrypted bytes; it never stores photos. Hosting and bandwidth are provided by its operator.", style = MaterialTheme.typography.bodySmall)
+                    Text("Both members tap Internet sync for this album. Originals stay on your devices; provider connection and TURN usage limits apply.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -280,21 +282,64 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable private fun RelaySettingsDialog(album: Album, library: Library, dismiss: () -> Unit) {
+    val configured = album.webrtc
+    var managed by remember { mutableStateOf(configured != null || album.relay == null) }
+    var key by remember { mutableStateOf(configured?.publishableKey ?: "") }
+    var iceMode by remember { mutableIntStateOf(if (configured?.iceServers.isNullOrEmpty()) 0 else if (configured!!.iceServers.size > 1) 2 else 1) }
+    var urls by remember { mutableStateOf(configured?.iceServers?.flatMap { it.urls }?.joinToString("\n") ?: "") }
+    var username by remember { mutableStateOf(configured?.iceServers?.firstOrNull { it.username != null }?.username ?: "") }
+    var credential by remember { mutableStateOf(configured?.iceServers?.firstOrNull { it.credential != null }?.credential ?: "") }
+    var iceJson by remember { mutableStateOf(json.encodeToString(configured?.iceServers ?: emptyList<IceServer>())) }
+    var prefix by remember { mutableStateOf(configured?.channelPrefix ?: "peerphotos-") }
+    var signaling by remember { mutableStateOf(configured?.signalingUrl ?: "wss://rms.metered.ca/v1") }
+    var force by remember { mutableStateOf(configured?.forceRelay ?: false) }
+    var advanced by remember { mutableStateOf(false) }
     var url by remember { mutableStateOf(album.relay?.url ?: "") }
     var token by remember { mutableStateOf(album.relay?.accessToken ?: "") }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    fun save(value: RelayConfig?) { scope.launch { try { withContext(Dispatchers.IO) { library.setRelay(album.state.id, value) }; dismiss() } catch (e: Exception) { error = e.message } } }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("Internet relay") }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Use a PeerPhotos relay you or someone you trust hosts. Get its address and access token from the operator.")
-            OutlinedTextField(url, { url = it }, label = { Text("wss://relay.example.com/ws") }, singleLine = true)
-            OutlinedTextField(token, { token = it }, label = { Text("Relay access token") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-            Text("New album links include these settings, so your friends can connect too. Share a fresh invitation after changing the relay.", style = MaterialTheme.typography.bodySmall)
+    fun save(disable: Boolean = false) { scope.launch { try { withContext(Dispatchers.IO) {
+        if (disable) library.setRelay(album.state.id, null)
+        else if (managed) {
+            val servers = when (iceMode) { 0 -> emptyList(); 2 -> parseIceServers(iceJson); else -> listOf(IceServer(urls.trim().split(Regex("[\\s,]+")).filter { it.isNotEmpty() }, username.ifEmpty { null }, credential.ifEmpty { null })) }
+            library.setManaged(album.state.id, ManagedConfig(key.trim(), servers, signaling.trim(), prefix.trim(), force))
+        } else library.setRelay(album.state.id, RelayConfig(url.trim(), token.trim()))
+    }; dismiss() } catch (e: Exception) { error = e.message } } }
+    AlertDialog(onDismissRequest = dismiss, title = { Text("Internet connection") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(managed, { managed = true }, label = { Text("Managed WebRTC") })
+                FilterChip(!managed, { managed = false }, label = { Text("Self-hosted") })
+            }
+            if (managed) {
+                Text("Metered handles signaling and TURN fallback. No server of your own is needed.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(key, { key = it }, label = { Text("Signaling key: pk_live_…") }, singleLine = true)
+                Text("Create a Realtime Messaging publishable key. Allow peerphotos-* channels and enable Publish, Subscribe, Presence and Send.", style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Auto TURN", "TURN fields", "ICE JSON").forEachIndexed { index, name -> FilterChip(iceMode == index, { iceMode = index }, label = { Text(name) }) }
+                }
+                if (iceMode == 1) {
+                    OutlinedTextField(urls, { urls = it }, label = { Text("TURN / STUN URLs (one per line)") }, minLines = 2, maxLines = 4)
+                    OutlinedTextField(username, { username = it }, label = { Text("TURN username") }, singleLine = true)
+                    OutlinedTextField(credential, { credential = it }, label = { Text("TURN credential (password)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                } else if (iceMode == 2) OutlinedTextField(iceJson, { iceJson = it.take(24000) }, label = { Text("Provider ICE server JSON") }, minLines = 3, maxLines = 6)
+                Text("Auto uses ICE servers from Metered's welcome message. If none arrive, paste the provider's urls / username / credential values. These are separate from the signaling key.", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { advanced = !advanced }) { Text("Advanced options") }
+                if (advanced) {
+                    OutlinedTextField(prefix, { prefix = it }, label = { Text("Channel prefix") }, singleLine = true)
+                    OutlinedTextField(signaling, { signaling = it }, label = { Text("Signaling server") }, singleLine = true)
+                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(force, { force = it }); Text("Force TURN relay", style = MaterialTheme.typography.bodySmall) }
+                }
+            } else {
+                Text("Use the address and access token from your PeerPhotos relay operator.")
+                OutlinedTextField(url, { url = it }, label = { Text("wss://relay.example.com/ws") }, singleLine = true)
+                OutlinedTextField(token, { token = it }, label = { Text("Relay access token") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            }
+            Text("New album links share these settings. Send a fresh invitation after changes. Provider usage limits apply.", style = MaterialTheme.typography.bodySmall)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (album.relay != null) TextButton(onClick = { save(null) }) { Text("Disable internet sharing here") }
+            if (album.relay != null || album.webrtc != null) TextButton(onClick = { save(true) }) { Text("Disable internet sharing here") }
         }
-    }, confirmButton = { TextButton(onClick = { save(RelayConfig(url.trim(), token.trim())) }) { Text("Save") } }, dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+    }, confirmButton = { TextButton(onClick = { save() }) { Text("Save") } }, dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
 }
 
 @Composable private fun LibraryScreen(catalog: Catalog, onCollection: (String) -> Unit, onRename: (String) -> Unit) {

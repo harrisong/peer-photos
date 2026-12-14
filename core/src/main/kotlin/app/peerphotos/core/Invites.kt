@@ -7,11 +7,11 @@ import java.util.Base64
 
 object Invites {
     fun create(album: Album): String {
-        val invitation = Invitation(album = album.state.copy(entries = emptyMap()), secret = album.secret, relay = album.relay)
+        val invitation = Invitation(version = if (album.webrtc != null) 2 else 1, album = album.state.copy(entries = emptyMap()), secret = album.secret, relay = album.relay, webrtc = album.webrtc)
         return "peerphotos://join?invite=" + Base64.getUrlEncoder().withoutPadding().encodeToString(json.encodeToString(invitation).toByteArray(Charsets.UTF_8))
     }
     fun parse(text: String): Invitation {
-        require(text.length <= 10000) { "Invitation is too long" }
+        require(text.length <= 48000) { "Invitation is too long" }
         val uri = URI(text.trim())
         // HTTPS fragment links are supported for an optional static app-link page.
         require((uri.scheme == "peerphotos" && uri.host == "join") || uri.scheme == "https") { "Not a PeerPhotos album link" }
@@ -20,9 +20,11 @@ object Invites {
         val code = URLDecoder.decode(value, "UTF-8")
         require(code.matches(Regex("[A-Za-z0-9_-]+"))) { "Invalid invitation encoding" }
         val invite = json.decodeFromString<Invitation>(Base64.getUrlDecoder().decode(code).toString(Charsets.UTF_8))
-        require(invite.version == 1) { "Update PeerPhotos to open this invitation" }
+        require(invite.version in 1..2 && (invite.version == 2) == (invite.webrtc != null)) { "Update PeerPhotos to open this invitation" }
         invite.album.validate(); require(invite.album.entries.isEmpty()); requireHash(invite.secret)
         invite.relay?.validate()
+        invite.webrtc?.validate()
+        require(invite.webrtc == null || invite.relay == null) { "Choose one internet connection method per album" }
         return invite
     }
 }

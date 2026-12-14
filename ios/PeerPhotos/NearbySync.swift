@@ -14,6 +14,7 @@ struct NearbyPeer: Identifiable {
     private var browser: NWBrowser?
     private var transport: PeerTransport?
     private var internet: RelayTransport?
+    private var managed: ManagedWebRtc?
     private let queue = DispatchQueue(label: "peerphotos.discovery")
     init(library: Library) { self.library = library }
     func start() {
@@ -39,10 +40,28 @@ struct NearbyPeer: Identifiable {
             browser.start(queue: queue); self.browser = browser
         } catch { status = error.localizedDescription }
     }
-    func stop() { browser?.cancel(); browser = nil; listener?.cancel(); listener = nil; transport?.close(); internet?.close(); peers = [] }
-    func cancelSync() { transport?.close(); internet?.close() }
+    func stop() { browser?.cancel(); browser = nil; listener?.cancel(); listener = nil; transport?.close(); internet?.close(); managed?.close(); peers = [] }
+    func cancelSync() { transport?.close(); internet?.close(); managed?.close() }
     func connectInternet(albumID: String) {
-        guard !busy, let album = library.album(albumID), let config = album.relay else { return }
+        guard !busy, let album = library.album(albumID) else { return }
+        if album.webrtc != nil {
+            do {
+                let managed = try ManagedWebRtc(album: album, device: library.snapshot.device) { [weak self] text in self?.status = text }
+                self.managed = managed; busy = true; status = "Connecting with managed WebRTC…"
+                let library = self.library
+                Task.detached { [weak self] in
+                    do {
+                        let client = try await managed.connect()
+                        let session = PeerSession(transport: managed, library: library) { text in Task { @MainActor in self?.status = "\(managed.path) · \(text)" } }
+                        if client { try await session.connect(albumID: albumID) } else { try await session.accept(expectedAlbumID: albumID) }
+                        await managed.finish()
+                    } catch { let message = error.localizedDescription; await MainActor.run { self?.status = "\(message). Saved photos are kept; reconnect to finish." } }
+                    await MainActor.run { managed.close(); self?.managed = nil; self?.busy = false }
+                }
+            } catch { status = error.localizedDescription }
+            return
+        }
+        guard let config = album.relay else { status = "Set up internet sharing first"; return }
         do {
             let internet = try RelayTransport(config: config); self.internet = internet
             busy = true; status = "Connecting to the internet relay…"

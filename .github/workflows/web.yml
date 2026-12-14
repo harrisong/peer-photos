@@ -45,6 +45,8 @@ jobs:
       - run: npm --prefix web ci
       - run: npm --prefix relay ci
       - run: npm --prefix relay test
+      - name: Install local TURN server for forced-relay tests
+        run: sudo apt-get update && sudo apt-get install -y coturn
       - run: npm --prefix web test
       - name: Prepare production Android protocol for browser interoperability tests
         run: ./gradlew :core:test :core:prepareBrowserInterop

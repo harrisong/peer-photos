@@ -1,6 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import * as exifr from 'exifr';
-import { activeIds, deviceSchema, limited, MAX_ALBUM_ITEMS, MAX_PHOTO_BYTES, mergeAlbum, nextRevision, photoInfoSchema, relaySchema, type Album, type AlbumState, type Catalog, type Device, type Inventory, type Invitation, type Photo, type PhotoInfo, type RelayConfig } from '../core/models';
+import { activeIds, deviceSchema, limited, managedSchema, MAX_ALBUM_ITEMS, MAX_PHOTO_BYTES, mergeAlbum, nextRevision, photoInfoSchema, relaySchema, type Album, type AlbumState, type Catalog, type Device, type Inventory, type Invitation, type Photo, type PhotoInfo, type RelayConfig, type ManagedConfig } from '../core/models';
 import { hash, randomHex } from '../core/crypto';
 import type { Repository } from '../core/session';
 
@@ -133,7 +133,7 @@ export class BrowserLibrary implements Repository {
     await this.mutate(draft => {
       const old = draft.albums[invitation.album.id];
       if (old && old.secret !== invitation.secret) throw new Error('This invitation conflicts with your existing album');
-      draft.albums[invitation.album.id] = old ? { ...old, relay: invitation.relay ?? old.relay } : { state: invitation.album, secret: invitation.secret, peers: {}, relay: invitation.relay };
+      draft.albums[invitation.album.id] = old ? { ...old, relay: invitation.webrtc ? null : invitation.relay ?? old.relay, webrtc: invitation.relay ? null : invitation.webrtc ?? old.webrtc } : { state: invitation.album, secret: invitation.secret, peers: {}, relay: invitation.relay, webrtc: invitation.webrtc };
     });
     return invitation.album.id;
   }
@@ -145,7 +145,11 @@ export class BrowserLibrary implements Repository {
   }
   async setRelay(albumId: string, config: RelayConfig | null): Promise<void> {
     if (config) relaySchema.parse(config);
-    await this.mutate(draft => { const album = draft.albums[albumId]; if (!album) throw new Error('Album not found'); album.relay = config; });
+    await this.mutate(draft => { const album = draft.albums[albumId]; if (!album) throw new Error('Album not found'); album.relay = config; album.webrtc = null; });
+    }
+  async setManaged(albumId: string, value: ManagedConfig): Promise<void> {
+    const config = managedSchema.parse(value);
+    await this.mutate(draft => { const album = draft.albums[albumId]; if (!album) throw new Error('Album not found'); album.webrtc = config; album.relay = null; });
   }
   async changeMembership(albumId: string, ids: string[], present: boolean): Promise<void> { await this.mutate(draft => setMembership(draft, albumId, ids, present)); }
   async changePhotos(ids: string[], change: Partial<Pick<Photo, 'favorite' | 'archived' | 'trashedAt'>>): Promise<void> { await this.mutate(draft => { for (const id of ids) if (draft.photos[id]) Object.assign(draft.photos[id], change); }); }

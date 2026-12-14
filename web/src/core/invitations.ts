@@ -2,7 +2,7 @@ import { invitationSchema, type Album, type Invitation } from './models';
 import { decode, encode } from './crypto';
 
 export function invitationCode(album: Album): string {
-  const invitation: Invitation = { version: 1, album: { ...album.state, entries: {} }, secret: album.secret, relay: album.relay ?? null };
+  const invitation: Invitation = { version: album.webrtc ? 2 : 1, album: { ...album.state, entries: {} }, secret: album.secret, relay: album.relay ?? null, webrtc: album.webrtc ?? null };
   const bytes = encode(JSON.stringify(invitation));
   return btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
@@ -10,7 +10,7 @@ export function invitationLink(album: Album, webBase?: string): string {
   return webBase ? `${webBase.split('#')[0]}#invite=${invitationCode(album)}` : `peerphotos://join?invite=${invitationCode(album)}`;
 }
 export function parseInvitation(text: string): Invitation {
-  if (text.length > 10000) throw new Error('This invitation is too long');
+  if (text.length > 48000) throw new Error('This invitation is too long');
   let url: URL;
   try { url = new URL(text.trim()); } catch { throw new Error('Paste a complete PeerPhotos album link'); }
   const native = url.protocol === 'peerphotos:' && url.hostname === 'join';
