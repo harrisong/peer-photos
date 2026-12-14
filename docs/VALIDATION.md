@@ -28,8 +28,10 @@ against this version as the build and browser suites are run.
   recovery, edit-preserving backfill and disconnect. The auto-sync test also
   verifies three-device convergence and that received originals reach the
   configured directory without an export button.
-- Native emulator/simulator tests exercise automatic encrypted sessions and
-  Android MediaStore discovery/import. CI results are recorded after completion.
+- Native CI [49234992735](https://github.com/harrisong/peer-photos/actions/runs/49234992735)
+  passed automatic encrypted Android/iOS sessions without manual sync calls,
+  connection-profile inheritance, Android MediaStore discovery/import,
+  persisted pause settings, all Android build/lint variants and Swift tests.
 - The owner reported successful synchronization with the previous 0.4.0 build.
 
 ## Completed locally for 0.4.0
