@@ -175,7 +175,7 @@ import WebRTC
         dataChannel = channel; channel.delegate = self; channelState(channel)
     }
     private func channelState(_ channel: RTCDataChannel) {
-        guard !closed else { return }
+        guard !closed, dataChannel === channel else { return }
         if channel.readyState == .open && !dataOpen {
             dataOpen = true; path = config.forceRelay ? "TURN relay" : "WebRTC"
             readyResult = .success(initiator); ready?.resume(returning: initiator); ready = nil

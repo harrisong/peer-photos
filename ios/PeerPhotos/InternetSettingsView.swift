@@ -72,7 +72,8 @@ struct InternetSettingsView: View {
                 managedConfig = ManagedConfig(publishableKey: key.trimmingCharacters(in: .whitespacesAndNewlines), iceServers: servers, signalingUrl: signaling.trimmingCharacters(in: .whitespacesAndNewlines), channelPrefix: prefix.trimmingCharacters(in: .whitespacesAndNewlines), forceRelay: force)
             } else { managedConfig = nil }
             let relay = disable ? nil : RelayConfig(url: url.trimmingCharacters(in: .whitespacesAndNewlines), accessToken: token.trimmingCharacters(in: .whitespacesAndNewlines))
-            Task { do { try await Task.detached { if let config = managedConfig { try library.setManaged(album.id, config: config) } else { try library.setRelay(album.id, relay: relay) } }.value; dismiss() } catch { self.error = error.localizedDescription } }
+            let repository = library; let albumID = album.id
+            Task { do { try await Task.detached { if let config = managedConfig { try repository.setManaged(albumID, config: config) } else { try repository.setRelay(albumID, relay: relay) } }.value; dismiss() } catch { self.error = error.localizedDescription } }
         } catch { self.error = error.localizedDescription }
     }
 }
