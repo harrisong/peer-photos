@@ -28,11 +28,26 @@ against this version as the build and browser suites are run.
   recovery, edit-preserving backfill and disconnect. The auto-sync test also
   verifies three-device convergence and that received originals reach the
   configured directory without an export button.
-- Native CI [49234992735](https://github.com/harrisong/peer-photos/actions/runs/49234992735)
+- Final native CI [49237218859](https://github.com/harrisong/peer-photos/actions/runs/49237218859)
   passed automatic encrypted Android/iOS sessions without manual sync calls,
   connection-profile inheritance, Android MediaStore discovery/import,
   persisted pause settings, all Android build/lint variants and Swift tests.
 - The owner reported successful synchronization with the previous 0.4.0 build.
+
+## Published 0.5.0 verification
+
+- Source tag: `v0.5.0`, commit `3015dba01adfa8a7f7818b0817a4aec739ac6c2a`.
+- Web CI [49237218831](https://github.com/harrisong/peer-photos/actions/runs/49237218831)
+  passed and deployed https://harrisong.github.io/peer-photos/. A fresh Chromium
+  session verified HTTP 200, folder-saving and saved-connection controls,
+  automatic sync enabled by default, HTTPS invitations and QR rendering,
+  with no page errors.
+- [Android build 26](https://github.com/harrisong/peer-photos/releases/tag/android-build-26)
+  published regular and Sync Test APKs. Downloaded artifacts passed checksums
+  and signature checks. Packages report version code 5 and versions `0.5.0`
+  and `0.5.0-synctest`, with Android selected-photo permissions present.
+- Both APKs retain certificate SHA-256
+  `76fd722e5e7a7116e1bf70c32cbd54f1ca19f9e1b5c81ff2c15502bc7662a221`.
 
 ## Completed locally for 0.4.0
 
