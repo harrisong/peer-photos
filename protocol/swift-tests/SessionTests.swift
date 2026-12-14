@@ -76,17 +76,17 @@ private actor MemoryPipe {
     var closed = false
     func read(_ count: Int) async throws -> Data {
         if buffer.count >= count { let data = Data(buffer.prefix(count)); buffer = Data(buffer.dropFirst(count)); return data }
-        if closed { throw GatherError("Closed") }
+        if closed { throw PeerPhotosError("Closed") }
         return try await withCheckedThrowingContinuation { waiting = (count, $0) }
     }
     func write(_ bytes: Data) throws {
-        if closed { throw GatherError("Closed") }
+        if closed { throw PeerPhotosError("Closed") }
         buffer.append(bytes)
         if let (count, continuation) = waiting, buffer.count >= count {
             let data = Data(buffer.prefix(count)); buffer = Data(buffer.dropFirst(count)); waiting = nil; continuation.resume(returning: data)
         }
     }
-    func close() { closed = true; waiting?.1.resume(throwing: GatherError("Closed")); waiting = nil }
+    func close() { closed = true; waiting?.1.resume(throwing: PeerPhotosError("Closed")); waiting = nil }
 }
 private struct MemoryTransport: SyncTransport {
     let input: MemoryPipe; let output: MemoryPipe
@@ -109,7 +109,7 @@ private final class MemoryRepository: SyncRepository, @unchecked Sendable {
     var snapshot: Catalog { lock.lock(); defer { lock.unlock() }; return state }
     func add(_ bytes: Data, shared: Bool = true) throws -> String {
         lock.lock(); defer { lock.unlock() }
-        let id = GatherCrypto.hash(bytes)
+        let id = PeerPhotosCrypto.hash(bytes)
         files[id] = bytes; state.photos[id] = Photo(info: PhotoInfo(id: id, fileName: "photo.jpg", mimeType: "image/jpeg", width: 100, height: 100, size: bytes.count, takenAt: 1700000000000, caption: ""), importedAt: 1700000000000)
         if shared { let revision = state.albums["album-fixture-0001"]!.state.next(state.device.id); state.albums["album-fixture-0001"]!.state.entries[id] = AlbumEntry(present: true, revision: revision) }
         return id
@@ -127,7 +127,7 @@ private final class MemoryRepository: SyncRepository, @unchecked Sendable {
     func readPhoto(_ id: String) throws -> Data { lock.lock(); defer { lock.unlock() }; return files[id]! }
     func savePhoto(_ info: PhotoInfo, bytes: Data, peer: Device) throws {
         lock.lock(); defer { lock.unlock() }
-        try check(!failWrites, "Disk full"); try check(GatherCrypto.hash(bytes) == info.id)
+        try check(!failWrites, "Disk full"); try check(PeerPhotosCrypto.hash(bytes) == info.id)
         files[info.id] = bytes; state.photos[info.id] = Photo(info: info, importedAt: 1700000000000); receives += 1
     }
     func recordCopy(_ id: String, peer: Device) throws { lock.lock(); defer { lock.unlock() }; copies.insert(id) }

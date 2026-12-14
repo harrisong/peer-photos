@@ -1,0 +1,1 @@
+PeerPhotos 0.3.0 adds a laptop web app with encrypted photo synchronization, offline viewing and original-file export. All clients use PeerPhotos app, link, discovery and protocol identifiers. Use 0.3.0 on every device and the updated browser-capable relay for phone-to-laptop synchronization.

@@ -1,61 +1,89 @@
 # Validation record
 
-## Executed in the Linux development environment
+## Current 0.3.0 identity
 
-- PeerPhotos **0.2.0 (version code 2)** Android debug APK assembled with JDK 21, Gradle 8.11.1, AGP 8.9.1 and Android SDK 35. APK metadata confirms the PeerPhotos launcher label and the existing `app.gather.photos` application ID.
-- Android `lintDebug`: no errors. Dependency-update notices may remain; versions are pinned together for this build.
-- Android companion `syncTest` build and `lintSyncTest` passed. APK inspection confirms the label **PeerPhotos Sync Test**, the isolated `app.gather.photos.synctest` application ID, and distinct file-provider authorities. The regular debug APK also builds with its original application ID. Split-screen discovery/transfers on the Pixel have not yet been confirmed; see `SINGLE_PHONE_TESTING.md`.
-- Kotlin JVM tests: **11 passed**. These include real loopback sockets, the production Android secure-WebSocket adapter transferring encrypted originals through a local trusted TLS fixture, relay invitation/room validation, selected-album enforcement, multi-chunk bidirectional transfer, reconnect deduplication, authentication, frame bounds, merge/tombstone behavior and failed-disk-write handling.
-- Swift 6.1.2, Swift 5 language mode, portable package: **10 passed**. Tests compile the production models, cryptography, session, relay pairing and URLSession WebSocket adapter. Swift Crypto supplies the CryptoKit-compatible implementation on Linux. Tests include paired sessions over in-memory transports, relay pairing/settings, selected-album enforcement and independent cross-language crypto/room vectors. URLSession's real WebSocket transport on iOS is not exercised by these tests.
-- Node relay tests: **5 passed**, covering authenticated upgrades, malformed frames, two-peer pairing, opaque forwarding in both directions, album/device isolation, room expiry/reuse and byte/connection limits. Relay dependency audit reports zero vulnerabilities.
-- All iOS application and XCTest Swift files passed Swift parser validation. This is **not** an Apple SDK typecheck or an Xcode application build.
-- iOS Info.plist, XcodeGen/CI/Compose YAML and icon paths validated; the invitation page's JavaScript passed syntax validation.
-- F-Droid preparation: the regular unsigned release build and `lintRelease` passed. `fdroidserver` 2.4.6 metadata lint passed with official category definitions; its APK scanner reported no known non-free classes or extra signing blocks. Store text limits and the 512-pixel icon were validated. Official F-Droid build-server verification and review have not taken place.
-- The pinned `v0.2.0` recipe also passed a complete local-host `fdroid build --test --stop --scan-binary app.gather.photos:2`, with source checkout/scan, release compilation and APK/package/version checks. Apache-2.0 licensing, store metadata and the tagged source were pushed to GitHub. The user selected browser submission; no GitLab review request has been filed by this agent.
+- Android/iOS application ID: `app.peerphotos`.
+- Android companion ID: `app.peerphotos.synctest`.
+- Native invitation scheme: `peerphotos://`.
+- Local discovery: `_peerphotos._tcp`.
+- Cryptographic domain: `peerphotos-v1`.
+- Browser database: `peerphotos-browser-v1`.
 
-Android artifact:
+All three clients use the current protocol; compatibility aliases have been
+removed at the project owner's request. Verification results are recorded
+against this version as the build and browser suites are run.
 
-```text
-android/app/build/outputs/apk/debug/app-debug.apk
-android/app/build/outputs/apk/syncTest/app-syncTest.apk
+## Completed locally for 0.3.0
+
+- Kotlin protocol suite: **11 passed**.
+- Swift protocol suite: **10 passed**; all iOS source files also passed parser validation.
+- Browser protocol unit suite: **8 passed**.
+- Chromium end-to-end suite: **5 passed**, including real Kotlin-to-browser
+  original transfers, browser-to-browser retry/deduplication, persistence,
+  offline viewing, and preservation of existing edits during folder export.
+- Relay suite: **7 passed**, including browser/native authentication compatibility.
+- Web TypeScript checks and production builds passed for `/` and `/peer-photos/`.
+- Android debug, Sync Test and unsigned release builds/lint passed. A clean
+  unconstrained parallel packaging attempt failed transiently; rerunning with
+  two workers succeeded. Gradle now caps its workers at two.
+- APK inspection confirmed `app.peerphotos`, version 0.3.0, code 3.
+- Web and relay dependency audits reported zero vulnerabilities.
+- Both GitHub workflow files passed actionlint; current-source scans found no
+  removed branding/protocol identifiers.
+
+## Reproducible checks
+
+```sh
+./gradlew :core:test :core:prepareBrowserInterop \
+  :android:app:assembleDebug :android:app:lintDebug \
+  :android:app:assembleSyncTest :android:app:lintSyncTest \
+  :android:app:assembleRelease :android:app:lintRelease
+swift test --jobs 4
+npm --prefix relay ci
+npm --prefix relay test
+npm --prefix web ci
+npm --prefix web test
+npm --prefix web run build
+cd web
+npx playwright install chromium
+npm run test:e2e
 ```
 
-## User-reported Android validation
+The browser suite uses Chromium, a local TLS relay and the production Kotlin
+peer protocol/WSS adapter running in a JVM. It verifies original hashes in
+both directions, persisted browser copies, reconnect deduplication, local
+organization, offline viewing and preservation of existing files on export.
+The filesystem chooser is mocked for the export collision test; the app's
+export logic and original bytes run in the real browser.
 
-- Device: **Google Pixel 8 Pro, Android 17** (user-reported).
-- The initial **0.1.0** APK launches successfully, and the user confirms that an album persists after reopening the app. The user subsequently reports that the Android version is working; the exact installed version for that report was not specified.
-- Photo import/original-file persistence, invitation handling and device-to-device sync still need individual confirmation.
+Kotlin, Swift and browser crypto tests share independent Python-generated
+HKDF/HMAC/AES-GCM fixtures. Native tests also cover frame bounds, failed saves,
+album isolation, authentication and removal tombstones. Relay tests cover
+both native header authentication and browser first-frame authentication.
 
-## GitHub CI verification
+## Prior preview evidence
 
-Run [49172568265](https://github.com/harrisong/peer-photos/actions/runs/49172568265)
-completed successfully: Android builds/lint/tests, relay tests, the native
-iOS simulator build/XCTest target, portable Swift tests, and APK publication.
-Published APKs were downloaded and their checksums and signatures inspected.
-That inspection found the runner had used a different development signing
-certificate despite restoring the secret. An explicit Gradle keystore path
-and a pre-publication certificate check were added to correct this.
+- The developer reported app launch and album persistence on a Pixel 8 Pro
+  running Android 17 in an earlier preview.
+- GitHub run [49172568265](https://github.com/harrisong/peer-photos/actions/runs/49172568265)
+  passed Android, relay, native iOS simulator/XCTest and portable Swift jobs.
+- GitHub Android build 6 downloads were checksum-verified and used the same
+  development signing certificate as the locally built APKs. CI now verifies
+  certificate equality before publishing future development builds.
+- The earlier source release passed a local-host fdroidserver build with
+  source and APK scanning. The 0.3.0 recipe needs its own pinned-source check.
 
-## Required platform validation before release
+These are historical results, not a substitute for the current-version checks.
 
-The full iOS application and XCTest target passed on GitHub's macOS simulator runner. The local Linux environment cannot run those Apple SDK components. Android launch has been reported by the user; cross-platform Bonjour discovery, native photo pickers and Android↔iOS networking still require physical-device validation and are not proven by the portable/simulator tests.
+## Physical-device and distribution acceptance
 
-On a Mac, generate the Xcode project, build the PeerPhotos scheme, and run its XCTest target. Then use an Android phone and iPhone to validate:
+Use the current APKs for Pixel/iPhone smoke testing. Browser/native protocol
+tests do not replace physical cross-platform networking and photo-picker tests.
+Verify local discovery, phone-to-laptop synchronization through a publicly
+reachable updated relay, large photos, interruptions, low storage and native
+folder export in Chrome/Edge.
 
-1. Share Android-created and iOS-created album invitations in both directions; open and paste them, including when the app starts cold.
-2. Add different JPEG/PNG/HEIC originals on each device; sync; compare exported SHA-256 hashes and membership counts.
-3. Reconnect and verify no duplicate files; remove a membership while offline and confirm the tombstone wins over stale state.
-4. Background either app mid-transfer; return to the foreground and reconnect; verify only committed originals count as copies.
-5. Verify local favorites, captions, archive/trash, restore, export, pinch/swipe, dark mode, VoiceOver/TalkBack and large text.
-6. Deny/re-enable iOS Local Network permission; test client-isolated Wi-Fi and low storage; confirm the app reports the problem rather than claiming a backup.
-7. Inspect platform backup exclusions and production signing/build settings.
-8. Install 0.2.0 over the existing Android build and confirm the previous album/originals persist and legacy invitations still open.
-9. Deploy the relay with a valid public TLS certificate. Put phones on different Wi-Fi/mobile networks, share an invitation carrying relay settings, and tap Internet sync on both. Verify exported original hashes, wrong-token errors, waiting/cancel status and interrupted-transfer retry.
-
-The repository is a tested protocol/core and an initial native application implementation. Physical-device acceptance and store-release preparation remain outstanding.
-
-No public relay has been deployed, and the Docker/Caddy stack has not been run here. Node relay tests and the Kotlin local TLS fixture verify components; they are not a claim of a completed real-internet, physical-phone acceptance test. Follow `relay/README.md` to configure a reachable relay before using Internet sync.
-
-`.github/workflows/native.yml` defines Node relay tests, both Android APK builds/lint/tests and a macOS Xcode simulator build/XCTest job. Successful default-branch Android builds publish both APKs and checksums as a GitHub prerelease; other branches and pull requests retain Actions artifacts.
-
-The release workflow passed `actionlint`. Its publishing shell was exercised locally with a mocked GitHub CLI for first publication, rerun asset replacement and rejection of missing APKs. Actual GitHub publishing then succeeded in run 49172568265 as recorded above.
+F-Droid catalog inclusion requires maintainer review; no request was filed by
+this agent. The project owner selected browser submission. See `FDROID.md`.
+No public relay is preconfigured, and static web deployment does not itself
+deploy a relay or create server-side photo storage.

@@ -145,7 +145,7 @@ struct ImportPhotosButton: View {
                 defer { importing = false; items = [] }
                 do {
                     for item in selected {
-                        guard let file = try await item.loadTransferable(type: PickedPhoto.self) else { throw GatherError("Couldn't read this photo") }
+                        guard let file = try await item.loadTransferable(type: PickedPhoto.self) else { throw PeerPhotosError("Couldn't read this photo") }
                         defer { try? FileManager.default.removeItem(at: file.url) }
                         let library = library
                         try await Task.detached { let bytes = try Data(contentsOf: file.url); try library.importPhoto(bytes: bytes, fileName: file.name, albumID: albumID) }.value
@@ -291,7 +291,7 @@ struct NearbyView: View {
                 if nearby.peers.isEmpty { HStack { ProgressView(); Text("Looking for nearby devices…").foregroundStyle(.secondary) } }
                 ForEach(nearby.peers) { peer in
                     HStack {
-                        Label(peer.displayName, systemImage: "iphone.and.arrow.forward").font(.subheadline)
+                        Label(peer.id, systemImage: "iphone.and.arrow.forward").font(.subheadline)
                         Spacer()
                         Button("Sync") { if let album { nearby.connect(peer, albumID: album.id) } }.buttonStyle(.borderedProminent).disabled(album == nil || nearby.busy)
                     }

@@ -5,14 +5,14 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
-    namespace = "app.gather.photos"
+    namespace = "app.peerphotos"
     compileSdk = 35
     defaultConfig {
-        applicationId = "app.gather.photos"
+        applicationId = "app.peerphotos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         manifestPlaceholders["appLabel"] = "PeerPhotos"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

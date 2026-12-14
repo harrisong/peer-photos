@@ -6,7 +6,7 @@ import Security
 import Crypto
 #endif
 
-enum GatherCrypto {
+enum PeerPhotosCrypto {
     static func randomHex(bytes: Int = 32) throws -> String {
 #if canImport(Security)
         var data = Data(count: bytes)
@@ -22,10 +22,10 @@ enum GatherCrypto {
     static func hmac(key: Data, data: Data) -> Data { Data(HMAC<SHA256>.authenticationCode(for: data, using: SymmetricKey(data: key))) }
     static func sessionKey(secret: String, clientNonce: String, serverNonce: String, direction: String) throws -> Data {
         let prk = hmac(key: try Data(hex: clientNonce + serverNonce), data: try Data(hex: secret))
-        return hmac(key: prk, data: Data("gather-v1/\(direction)".utf8) + Data([1]))
+        return hmac(key: prk, data: Data("peerphotos-v1/\(direction)".utf8) + Data([1]))
     }
     static func proof(secret: String, role: String, albumID: String, clientNonce: String, serverNonce: String) throws -> String {
-        hmac(key: try Data(hex: secret), data: Data("gather-v1|\(role)|\(albumID)|\(clientNonce)|\(serverNonce)".utf8)).hex
+        hmac(key: try Data(hex: secret), data: Data("peerphotos-v1|\(role)|\(albumID)|\(clientNonce)|\(serverNonce)".utf8)).hex
     }
     static func equalHex(_ a: String, _ b: String) -> Bool {
         guard let left = try? Data(hex: a), let right = try? Data(hex: b), left.count == right.count else { return false }
@@ -39,7 +39,7 @@ enum GatherCrypto {
         return try AES.GCM.Nonce(data: data)
     }
     static func seal(key: Data, sequence: UInt64, plain: Data) throws -> Data {
-        let box = try AES.GCM.seal(plain, using: SymmetricKey(data: key), nonce: nonce(sequence), authenticating: Data("gather-v1".utf8))
+        let box = try AES.GCM.seal(plain, using: SymmetricKey(data: key), nonce: nonce(sequence), authenticating: Data("peerphotos-v1".utf8))
         // CryptoKit may return a Data slice whose startIndex is 12 (the nonce
         // offset in its combined buffer). Normalize the outgoing record.
         var record = Data()
@@ -50,7 +50,7 @@ enum GatherCrypto {
     static func open(key: Data, sequence: UInt64, sealed: Data) throws -> Data {
         try check(sealed.count >= 16)
         let box = try AES.GCM.SealedBox(nonce: nonce(sequence), ciphertext: sealed.dropLast(16), tag: sealed.suffix(16))
-        return try AES.GCM.open(box, using: SymmetricKey(data: key), authenticating: Data("gather-v1".utf8))
+        return try AES.GCM.open(box, using: SymmetricKey(data: key), authenticating: Data("peerphotos-v1".utf8))
     }
 }
 extension Data {

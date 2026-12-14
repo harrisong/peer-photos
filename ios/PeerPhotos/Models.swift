@@ -4,12 +4,12 @@ let maxPhotoBytes = 50 * 1024 * 1024
 let maxAlbumItems = 2000
 func newID() -> String { UUID().uuidString.lowercased() }
 func nowMillis() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
-struct GatherError: LocalizedError {
+struct PeerPhotosError: LocalizedError {
     let message: String
     init(_ message: String) { self.message = message }
     var errorDescription: String? { message }
 }
-func check(_ condition: Bool, _ message: String = "Invalid peer data") throws { if !condition { throw GatherError(message) } }
+func check(_ condition: Bool, _ message: String = "Invalid peer data") throws { if !condition { throw PeerPhotosError(message) } }
 func validID(_ value: String) -> Bool { value.range(of: "^[a-zA-Z0-9_-]{8,80}$", options: .regularExpression) != nil }
 func validHash(_ value: String) -> Bool { value.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil }
 extension String {
@@ -91,13 +91,13 @@ enum Invites {
     }
     static func parse(_ text: String) throws -> Invitation {
         try check(text.count <= 10000, "Invitation is too long")
-        guard let url = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)) else { throw GatherError("Invalid album link") }
-        try check((["peerphotos", "gatherphotos"].contains(url.scheme ?? "") && url.host == "join") || url.scheme == "https", "Not a PeerPhotos album link")
+        guard let url = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)) else { throw PeerPhotosError("Invalid album link") }
+        try check((url.scheme == "peerphotos" && url.host == "join") || url.scheme == "https", "Not a PeerPhotos album link")
         let items = url.scheme == "https" ? URLComponents(string: "https://local/?\(url.fragment ?? "")")?.queryItems : url.queryItems
-        guard let code = items?.first(where: { $0.name == "invite" })?.value, code.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil else { throw GatherError("Missing album invitation") }
+        guard let code = items?.first(where: { $0.name == "invite" })?.value, code.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil else { throw PeerPhotosError("Missing album invitation") }
         var base64 = code.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
-        guard let data = Data(base64Encoded: base64) else { throw GatherError("Invalid album link") }
+        guard let data = Data(base64Encoded: base64) else { throw PeerPhotosError("Invalid album link") }
         let invitation = try JSONDecoder().decode(Invitation.self, from: data)
         try check(invitation.version == 1, "Update PeerPhotos to open this invitation")
         try invitation.album.validate(); try check(invitation.album.entries.isEmpty && validHash(invitation.secret))

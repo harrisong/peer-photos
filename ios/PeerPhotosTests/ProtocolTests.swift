@@ -3,9 +3,9 @@ import XCTest
 
 final class ProtocolTests: XCTestCase {
     func testCryptoKitMatchesAndroidVector() throws {
-        let key = try GatherCrypto.sessionKey(secret: String(repeating: "00", count: 31) + "01", clientNonce: String(repeating: "11", count: 16), serverNonce: String(repeating: "22", count: 16), direction: "client-to-server")
-        XCTAssertEqual(key.hex, "4c8dd32c03807c540286dd8543dc0f540dd1a513519d103d9aa7bf3f3f368633")
-        XCTAssertEqual(try GatherCrypto.seal(key: key, sequence: 0, plain: Data(hex: "017b2274797065223a22646f6e65227d")).hex, "cdaac190d843eeee51255e3287733ef69def0442090d76fc1f972b13bcaff0df")
+        let key = try PeerPhotosCrypto.sessionKey(secret: String(repeating: "00", count: 31) + "01", clientNonce: String(repeating: "11", count: 16), serverNonce: String(repeating: "22", count: 16), direction: "client-to-server")
+        XCTAssertEqual(key.hex, "c02de53c7789f62c198191d469e3d54d6bae92ff630f4c26608b784e933b8ddb")
+        XCTAssertEqual(try PeerPhotosCrypto.seal(key: key, sequence: 0, plain: Data(hex: "017b2274797065223a22646f6e65227d")).hex, "8c6df8b3e9d512b5a7d9ba9311f62bffe8371b6909e08784ae10f205514b8b74")
     }
     func testVaultExcludedFromBackupAndPersisted() throws {
         let library = try Library()

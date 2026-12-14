@@ -44,7 +44,7 @@ final class RelayTransport: SyncTransport, @unchecked Sendable {
             let timeout = Task { try await Task.sleep(nanoseconds: seconds * 1_000_000_000); socket.cancel(with: .goingAway, reason: nil) }
             let message: URLSessionWebSocketTask.Message
             do { message = try await socket.receive(); timeout.cancel() } catch { timeout.cancel(); throw error }
-            guard case .data(let data) = message, !data.isEmpty, pending.count + data.count <= 10 * 1024 * 1024 else { throw GatherError("Invalid relay message") }
+            guard case .data(let data) = message, !data.isEmpty, pending.count + data.count <= 10 * 1024 * 1024 else { throw PeerPhotosError("Invalid relay message") }
             pending.append(data)
         }
         let result = Data(pending.prefix(count)); pending = Data(pending.dropFirst(count)); return result

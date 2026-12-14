@@ -14,8 +14,8 @@ async function setup(t, options = {}) {
   t.after(() => relay.close());
   return `ws://127.0.0.1:${relay.server.address().port}/ws`;
 }
-async function connect(url, accessToken = token) {
-  const ws = new WebSocket(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+async function connect(url, accessToken = token, browser = false) {
+  const ws = browser ? new WebSocket(url, 'peerphotos.browser.v1') : new WebSocket(url, { headers: { Authorization: `Bearer ${accessToken}` } });
   const queue = []; let waiting;
   ws.on('message', data => { if (waiting) { const resolve = waiting; waiting = null; resolve(data); } else queue.push(data); });
   const next = () => queue.length ? Promise.resolve(queue.shift()) : new Promise((resolve, reject) => {
@@ -23,7 +23,7 @@ async function connect(url, accessToken = token) {
     waiting = data => { clearTimeout(timeout); resolve(data); };
   });
   await once(ws, 'open');
-  return { ws, next, json: async () => JSON.parse((await next()).subarray(4)), join: (deviceId, id = room) => ws.send(frame({ type: 'join', version: 1, room: id, deviceId })) };
+  return { ws, next, json: async () => JSON.parse((await next()).subarray(4)), join: (deviceId, id = room) => ws.send(frame({ type: 'join', version: 1, room: id, deviceId, ...(browser ? { accessToken } : {}) })) };
 }
 
 test('authenticates upgrade and rejects malformed room envelopes', async t => {
@@ -77,4 +77,25 @@ test('enforces a session byte budget and connection limits', async t => {
   await assert.rejects(connect(url), /503/);
   const closed = once(a.ws, 'close'); a.ws.send(randomBytes(64));
   assert.equal((await closed)[0], 1008);
+});
+
+test('browser first-frame auth interoperates with existing native header auth', async t => {
+  const url = await setup(t);
+  const browser = await connect(url, token, true); browser.join('browser-aaaaaaaa');
+  assert.equal((await browser.json()).type, 'waiting');
+  const native = await connect(url); native.join('android-bbbbbbbb');
+  assert.equal((await browser.json()).role, 'server'); assert.equal((await native.json()).role, 'client');
+  const ciphertext = randomBytes(65553); native.ws.send(ciphertext); assert.deepEqual(await browser.next(), ciphertext);
+  browser.ws.send(ciphertext); assert.deepEqual(await native.next(), ciphertext);
+});
+
+test('unauthenticated browsers cannot enter rooms and pending auth is bounded', async t => {
+  const url = await setup(t, { maxPendingAuth: 1 });
+  const bad = await connect(url, 'wrong-token', true);
+  await assert.rejects(connect(url, token, true), /503/);
+  const rejected = once(bad.ws, 'close'); bad.join('browser-aaaaaaaa'); assert.equal((await rejected)[0], 1008);
+  const good = await connect(url, token, true); good.join('browser-bbbbbbbb');
+  assert.equal((await good.json()).type, 'waiting');
+  const native = await connect(url); native.join('android-cccccccc');
+  assert.equal((await good.json()).type, 'paired'); assert.equal((await native.json()).type, 'paired');
 });

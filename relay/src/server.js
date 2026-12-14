@@ -18,38 +18,56 @@ export function decodeJoin(data) {
 
 // The relay never receives an album secret or parses the encrypted photo
 // protocol. It pairs two outbound connections and forwards bounded frames.
-export function createRelay({ accessToken, maxConnections = 64, maxPerIP = 8, waitingMs = 300000, idleMs = 90000, sessionMs = 1800000, maxSessionBytes = 2 * 1024 ** 3 } = {}) {
+export function createRelay({ accessToken, maxConnections = 64, maxPerIP = 8, maxPendingAuth = 8, waitingMs = 300000, idleMs = 90000, sessionMs = 1800000, maxSessionBytes = 2 * 1024 ** 3 } = {}) {
   if (typeof accessToken !== 'string' || accessToken.length < 16) throw new Error('Set RELAY_ACCESS_TOKEN to at least 16 characters');
   const rooms = new Map();
   const addresses = new Map();
+  let pendingAuth = 0;
+  const matches = (supplied, expected) => {
+    if (typeof supplied !== 'string') return false;
+    const a = Buffer.from(supplied); const b = Buffer.from(expected);
+    return a.length === b.length && timingSafeEqual(a, b);
+  };
   const server = http.createServer((request, response) => {
     if (request.url === '/health') { response.writeHead(200, { 'Content-Type': 'application/json' }); response.end('{"status":"ok"}'); }
     else { response.writeHead(404); response.end(); }
   });
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME, perMessageDeflate: false });
   server.on('upgrade', (request, socket, head) => {
-    const supplied = Buffer.from(request.headers.authorization ?? '');
-    const expected = Buffer.from(`Bearer ${accessToken}`);
+    const authenticated = matches(request.headers.authorization, `Bearer ${accessToken}`);
+    // Browsers cannot set Authorization on a WebSocket. An explicit subprotocol
+    // opts into first-frame token authentication; no cookie auth is accepted.
+    const browser = !request.headers.authorization && request.headers['sec-websocket-protocol'] === 'peerphotos.browser.v1';
     const address = request.socket.remoteAddress ?? 'unknown';
     // Caddy uses one upstream IP. Set a generous maxPerIP behind a proxy; do not
     // trust arbitrary X-Forwarded-For headers for access control.
-    const allowed = request.url === '/ws' && supplied.length === expected.length && timingSafeEqual(supplied, expected);
-    if (!allowed || wss.clients.size >= maxConnections || (addresses.get(address) ?? 0) >= maxPerIP) {
+    const allowed = request.url === '/ws' && (authenticated || browser);
+    if (!allowed || (browser && pendingAuth >= maxPendingAuth) || wss.clients.size >= maxConnections || (addresses.get(address) ?? 0) >= maxPerIP) {
       socket.end(`HTTP/1.1 ${allowed ? '503 Service Unavailable' : '401 Unauthorized'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); return;
     }
     wss.handleUpgrade(request, socket, head, ws => {
       addresses.set(address, (addresses.get(address) ?? 0) + 1);
-      wss.emit('connection', ws, address);
+      if (!authenticated) pendingAuth++;
+      wss.emit('connection', ws, address, authenticated);
     });
   });
-  wss.on('connection', (socket, address) => {
+  wss.on('connection', (socket, address, authenticated) => {
     let room;
     let timer;
     let disconnected = false;
+    let alive = true;
+    const heartbeat = setInterval(() => {
+      if (!alive) { socket.terminate(); return; }
+      alive = false;
+      if (socket.readyState === WebSocket.OPEN) socket.ping();
+    }, 25000);
+    heartbeat.unref();
+    socket.on('pong', () => { alive = true; });
     const expire = ms => { clearTimeout(timer); timer = setTimeout(() => socket.close(1008, 'Session timed out'), ms); timer.unref(); };
     const closeRoom = () => {
       if (disconnected) return;
-      disconnected = true; clearTimeout(timer);
+      disconnected = true; clearTimeout(timer); clearInterval(heartbeat);
+      if (!authenticated) pendingAuth--;
       const count = (addresses.get(address) ?? 1) - 1;
       if (count > 0) addresses.set(address, count); else addresses.delete(address);
       if (room) {
@@ -66,6 +84,10 @@ export function createRelay({ accessToken, maxConnections = 64, maxPerIP = 8, wa
       if (!room) {
         let join;
         try { join = decodeJoin(data); } catch { socket.close(1008, 'Invalid join'); return; }
+        if (!authenticated) {
+          if (!matches(join.accessToken, accessToken)) { socket.close(1008, 'Relay access token rejected'); return; }
+          authenticated = true; pendingAuth--;
+        }
         const existing = rooms.get(join.room);
         if (existing && (existing.members.length !== 1 || existing.device === join.deviceId)) { socket.close(1013, 'Room already in use'); return; }
         if (!existing) {

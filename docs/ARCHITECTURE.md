@@ -8,9 +8,9 @@ The Kotlin JVM core holds Android's serializable models, validators, invitations
 
 ## Local storage
 
-Android stores the vault in `Context.noBackupFilesDir/gather`; manifest cloud/device backup is disabled. iOS uses Application Support/Gather with the directory's `isExcludedFromBackup` flag set and `completeUntilFirstUserAuthentication` data protection. Original filenames are content hashes, preventing path traversal from peer-provided filenames.
+Android stores the vault in `Context.noBackupFilesDir/peerphotos`; manifest cloud/device backup is disabled. iOS uses Application Support/PeerPhotos with the directory's `isExcludedFromBackup` flag set and `completeUntilFirstUserAuthentication` data protection. Original filenames are content hashes, preventing path traversal from peer-provided filenames.
 
-The historical `app.gather.photos` application/bundle ID and vault folder names are intentional compatibility identifiers. PeerPhotos updates reuse the earlier installation and local library. The v1 DNS-SD service and cryptographic domain strings are also retained so the branding change does not change the existing protocol. New invitations use `peerphotos://`; both clients continue accepting `gatherphotos://` links.
+Release 0.3.0 uses `app.peerphotos` for the native application/bundle ID, `_peerphotos._tcp` for discovery, `peerphotos://` invitations, and `peerphotos-v1` cryptographic domains. There are no compatibility aliases. The browser stores originals and metadata in the origin-scoped `peerphotos-browser-v1` IndexedDB database.
 
 Each vault contains:
 

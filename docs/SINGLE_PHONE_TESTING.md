@@ -20,7 +20,7 @@ The APK is:
 android/app/build/outputs/apk/syncTest/app-syncTest.apk
 ```
 
-Transfer it to the phone and install it like the first APK. The normal installation uses `app.gather.photos`; the companion uses `app.gather.photos.synctest`, so both can be installed together. Keep the normal app installed.
+Install both current 0.3.0 APKs. The normal installation uses `app.peerphotos`; the companion uses `app.peerphotos.synctest`, so both can be installed together.
 
 With USB debugging, installation is:
 

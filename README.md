@@ -4,6 +4,7 @@
 
 - **iOS:** SwiftUI, PhotosPicker, Network.framework/Bonjour, URLSession WebSockets, CryptoKit.
 - **Android:** Kotlin, Jetpack Compose/Material 3, Android Photo Picker, NSD, OkHttp WebSockets, platform cryptography.
+- **Laptop/web:** local-first browser library, IndexedDB original storage, WebCrypto, offline viewing and native-compatible encrypted synchronization.
 - **Local-first:** native interfaces, no accounts, and no server-side photo storage. Nearby sync needs no service. Internet sharing uses an optional self-hostable encrypted relay.
 
 This repository is an initial native implementation, not a complete Google Photos replacement or a store-ready release. It supports **foreground direct LAN syncing** and **internet syncing through a configured WSS relay**. Both members must keep the app open; the relay cannot supply photos from offline devices. No public relay is preconfigured or deployed by this repository.
@@ -16,9 +17,9 @@ This repository is an initial native implementation, not a complete Google Photo
 | Timeline | Date grouping, lazy photo grids, local thumbnails, full-screen swipe/pinch viewer |
 | Organization | Shared albums, album rename, add/remove existing photos, favorites, archive, recoverable local trash |
 | Search | Filename, caption, date, and album name; entirely local |
-| Album links | Persistent `peerphotos://join?invite=…` invitations with optional relay settings; native deep linking and paste-to-join fallback; legacy invitations still open |
+| Album links | Persistent `peerphotos://join?invite=…` invitations with optional relay settings; native deep linking and paste-to-join fallback |
 | Shared contributions | Each member can add photos, share the invitation onward, and contribute offline |
-| Peer discovery | Android NSD and iOS Bonjour use the same `_gather._tcp` service |
+| Peer discovery | Android NSD and iOS Bonjour use the same `_peerphotos._tcp` service |
 | Direct sync | Encrypted, bidirectional, missing-original transfers over local TCP |
 | Internet sync | Both devices connect outbound to a WSS relay; the existing end-to-end encrypted peer protocol runs through it without opening router ports on phones |
 | Integrity and retry | SHA-256 content IDs, duplicate avoidance, bounded chunk transfers, acknowledgement after durable save; reconnect skips completed photos |
@@ -28,6 +29,21 @@ This repository is an initial native implementation, not a complete Google Photo
 | Storage privacy | Android `noBackupFilesDir` and disabled backup; iOS Application Support directory excluded from iCloud backup |
 
 JPEG, PNG, WebP, HEIC/HEIF, GIF and AVIF metadata are accepted. Viewing/thumbnail availability depends on the device's image codecs. Motion/Live Photo pairs, RAW and videos are not implemented. Limits are **50 MB per photo**, **50 selections per import**, and **2,000 membership entries per album**, including removal tombstones.
+
+## Open on your laptop
+
+The web app provides a local photo timeline, shared albums, favorites, archive/trash, search, original downloads and encrypted synchronization with the phone apps. It stores originals in your browser profile using IndexedDB and can open offline after the first visit. Chrome and Edge also support exporting originals to a regular laptop folder.
+
+```sh
+npm --prefix web ci
+npm --prefix web run dev
+```
+
+Open the localhost address printed by Vite. To receive a phone album, paste its invitation into **Join album**, open **Sync devices**, and click **Sync now** while the phone has **Internet sync** open for the same album.
+
+Use **PeerPhotos 0.3.0 on all devices** and the browser-capable relay from this repository. This release uses the canonical `app.peerphotos` app ID, `peerphotos://` links and `peerphotos-v1` encryption protocol. Browsers cannot use the native apps' raw TCP/Bonjour discovery, so a configured relay is required even on the same Wi-Fi. No public relay or managed TURN integration is preconfigured. The web hosting itself serves only static application files, never your photo library.
+
+See [web/README.md](web/README.md) for storage protection, folder export, PWA installation, deployment and testing. The `Web app` CI workflow builds/tests the site and deploys main-branch builds to GitHub Pages when Pages uses GitHub Actions as its source.
 
 ## Run Android
 
@@ -44,7 +60,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 Debug APKs are locally signed by Gradle. Production signing and store credentials are intentionally project-owner configuration.
 
-**Updating the earlier Gather build:** install this APK over the existing app, without uninstalling it. Version 0.2.0 retains the application ID and vault path so existing local albums and originals can be reused. The launcher name is now **PeerPhotos**. Upgrade all members before using new invitation links or internet syncing.
+The regular app uses application ID **`app.peerphotos`**; its development companion uses **`app.peerphotos.synctest`**. Both implement the same PeerPhotos protocol. Install the 0.3.0 APKs when testing synchronization with the web app.
 
 **Only have one phone?** Build `:android:app:assembleSyncTest` to install an isolated **PeerPhotos Sync Test** companion app. Run it beside PeerPhotos in split screen to exercise synchronization. See [the single-phone test guide](docs/SINGLE_PHONE_TESTING.md).
 
@@ -160,6 +176,7 @@ See [`docs/VALIDATION.md`](docs/VALIDATION.md) for the recorded checks and remai
 ```text
 android/app/             Native Android UI, local vault, and NSD lifecycle
 core/                    Kotlin models, invitations, encryption, TCP/WSS sync, tests
+web/                     Local-first laptop web app, offline shell, browser tests
 ios/PeerPhotos/          Native iOS app, vault, Bonjour, and matching sync protocol
 ios/PeerPhotosTests/     iOS-specific tests
 protocol/swift-tests/    Portable tests of the production Swift models/crypto
@@ -170,7 +187,7 @@ docs/                   Architecture, protocol, and validation notes
 
 ## F-Droid
 
-The upstream project welcomes inclusion in F-Droid. Store text and the icon are in `fastlane/metadata/android/en-US/`; the initial release has source tag `v0.2.0`. F-Droid should build the regular, non-debuggable `release` variant from source. The companion Sync Test variant is a development aid, not a separate catalog submission.
+The upstream project welcomes inclusion in F-Droid. Store text and the icon are in `fastlane/metadata/android/en-US/`; the current source release is `v0.3.0`. F-Droid should build the regular, non-debuggable `release` variant from source. The companion Sync Test variant is a development aid, not a separate catalog submission.
 
 ```sh
 ./gradlew :android:app:assembleRelease :android:app:lintRelease

@@ -7,9 +7,11 @@ local.properties
 **/xcuserdata/
 DerivedData/
 *.xcuserstate
-ios/Gather.xcodeproj/
 ios/PeerPhotos.xcodeproj/
 node_modules/
 .DS_Store
 coverage/
+web/dist/
+web/test-results/
+web/playwright-report/
 .env*

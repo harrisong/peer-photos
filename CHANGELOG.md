@@ -1,10 +1,19 @@
 # Changelog
 
+## 0.3.0
+
+- Added a local-first laptop web app with a photo timeline, albums, favorites, archive/trash, captions, search, original downloads and safe folder export.
+- Added IndexedDB original storage, storage-persistence controls and an offline PWA app shell.
+- Implemented the native encrypted peer protocol in WebCrypto, including bidirectional synchronization, integrity verification, durable-save acknowledgements and reconnect deduplication.
+- Added browser-compatible first-frame relay authentication and connection limits while preserving native header-auth compatibility.
+- Added real-browser tests, including original-file transfers through the production Kotlin Android protocol and WSS transport.
+- Standardized app IDs, storage, discovery, links and cryptographic domains on PeerPhotos. All clients use `peerphotos-v1`; compatibility aliases were removed.
+- Native APKs, the web app and relay are version 0.3.0.
+
 ## 0.2.0
 
 - Renamed the project, launcher, native UI, iOS scheme and invitation page to **PeerPhotos**.
-- New `peerphotos://` album links; existing `gatherphotos://` links still open.
-- Retained the installed application identity and local storage paths for updating the earlier build.
+- Added `peerphotos://` album invitations.
 - Added optional internet syncing through an authenticated secure-WebSocket relay, with end-to-end encrypted peer transfers and no server-side photo storage.
 - Added per-album relay settings, invitation-carried connection details, waiting/cancel status and the Sync tab.
 - Included a self-hostable relay, Docker/Caddy HTTPS deployment, bounds/timeouts and integration tests.

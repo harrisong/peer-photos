@@ -13,13 +13,13 @@ final class PeerSession {
     private var sent = 0; private var received = 0
     init(transport: any SyncTransport, library: any SyncRepository, progress: @escaping (String) -> Void) { self.transport = transport; self.library = library; self.progress = progress }
     func connect(albumID: String) async throws {
-        guard let album = library.album(albumID) else { throw GatherError("Join this album first") }
-        let clientNonce = try GatherCrypto.randomHex(bytes: 16)
+        guard let album = library.album(albumID) else { throw PeerPhotosError("Join this album first") }
+        let clientNonce = try PeerPhotosCrypto.randomHex(bytes: 16)
         try await writeJSON(Hello(albumId: albumID, nonce: clientNonce))
         let challenge: Challenge = try await readJSON()
         try validateNonce(challenge.nonce)
-        try check(GatherCrypto.equalHex(challenge.proof, try GatherCrypto.proof(secret: album.secret, role: "server", albumID: albumID, clientNonce: clientNonce, serverNonce: challenge.nonce)), "This device has a different album invitation")
-        try await writeJSON(Proof(proof: GatherCrypto.proof(secret: album.secret, role: "client", albumID: albumID, clientNonce: clientNonce, serverNonce: challenge.nonce)))
+        try check(PeerPhotosCrypto.equalHex(challenge.proof, try PeerPhotosCrypto.proof(secret: album.secret, role: "server", albumID: albumID, clientNonce: clientNonce, serverNonce: challenge.nonce)), "This device has a different album invitation")
+        try await writeJSON(Proof(proof: PeerPhotosCrypto.proof(secret: album.secret, role: "client", albumID: albumID, clientNonce: clientNonce, serverNonce: challenge.nonce)))
         try keys(secret: album.secret, clientNonce: clientNonce, serverNonce: challenge.nonce, client: true)
         let local = try library.inventory(albumID)
         try await send(Message(type: "inventory", inventory: local))
@@ -35,11 +35,11 @@ final class PeerSession {
         let hello: Hello = try await readJSON()
         try check(hello.version == 1 && validID(hello.albumId)); try validateNonce(hello.nonce)
         try check(expectedAlbumID == nil || hello.albumId == expectedAlbumID, "Relay connected a different album")
-        guard let album = library.album(hello.albumId) else { throw GatherError("This device has not joined that album") }
-        let serverNonce = try GatherCrypto.randomHex(bytes: 16)
-        try await writeJSON(Challenge(nonce: serverNonce, proof: GatherCrypto.proof(secret: album.secret, role: "server", albumID: hello.albumId, clientNonce: hello.nonce, serverNonce: serverNonce)))
+        guard let album = library.album(hello.albumId) else { throw PeerPhotosError("This device has not joined that album") }
+        let serverNonce = try PeerPhotosCrypto.randomHex(bytes: 16)
+        try await writeJSON(Challenge(nonce: serverNonce, proof: PeerPhotosCrypto.proof(secret: album.secret, role: "server", albumID: hello.albumId, clientNonce: hello.nonce, serverNonce: serverNonce)))
         let proof: Proof = try await readJSON()
-        try check(GatherCrypto.equalHex(proof.proof, try GatherCrypto.proof(secret: album.secret, role: "client", albumID: hello.albumId, clientNonce: hello.nonce, serverNonce: serverNonce)), "Album authentication failed")
+        try check(PeerPhotosCrypto.equalHex(proof.proof, try PeerPhotosCrypto.proof(secret: album.secret, role: "client", albumID: hello.albumId, clientNonce: hello.nonce, serverNonce: serverNonce)), "Album authentication failed")
         try keys(secret: album.secret, clientNonce: hello.nonce, serverNonce: serverNonce, client: false)
         let remote = try await expectInventory(hello.albumId)
         let merged = try library.mergeInventory(remote)
@@ -52,12 +52,12 @@ final class PeerSession {
         progress("Up to date with \(remote.device.name) · \(sent) sent, \(received) received")
     }
     private func keys(secret: String, clientNonce: String, serverNonce: String, client: Bool) throws {
-        sendKey = try GatherCrypto.sessionKey(secret: secret, clientNonce: clientNonce, serverNonce: serverNonce, direction: client ? "client-to-server" : "server-to-client")
-        receiveKey = try GatherCrypto.sessionKey(secret: secret, clientNonce: clientNonce, serverNonce: serverNonce, direction: client ? "server-to-client" : "client-to-server")
+        sendKey = try PeerPhotosCrypto.sessionKey(secret: secret, clientNonce: clientNonce, serverNonce: serverNonce, direction: client ? "client-to-server" : "server-to-client")
+        receiveKey = try PeerPhotosCrypto.sessionKey(secret: secret, clientNonce: clientNonce, serverNonce: serverNonce, direction: client ? "server-to-client" : "client-to-server")
     }
     private func expectInventory(_ albumID: String) async throws -> Inventory {
         let message = try await readMessage()
-        guard message.type == "inventory", let inventory = message.inventory else { throw GatherError("Expected an album inventory") }
+        guard message.type == "inventory", let inventory = message.inventory else { throw PeerPhotosError("Expected an album inventory") }
         try inventory.validate(); try check(inventory.album.id == albumID && inventory.device.id != library.snapshot.device.id)
         return inventory
     }
@@ -74,7 +74,7 @@ final class PeerSession {
                 bytes.append(chunk.dropFirst())
             }
             let end = try await readMessage(); try check(end.type == "end" && end.id == info.id)
-            try check(GatherCrypto.hash(bytes) == info.id, "Photo integrity check failed")
+            try check(PeerPhotosCrypto.hash(bytes) == info.id, "Photo integrity check failed")
             try library.savePhoto(info, bytes: bytes, peer: remote.device)
             received += 1; try await send(Message(type: "ack", id: info.id))
         }
@@ -85,10 +85,10 @@ final class PeerSession {
         while true {
             let request = try await readMessage()
             if request.type == terminal { return }
-            guard request.type == "get", let id = request.id, let info = available[id], !served.contains(id), library.album(local.album.id)?.state.entries[id]?.present == true else { throw GatherError("Photo outside shared album") }
+            guard request.type == "get", let id = request.id, let info = available[id], !served.contains(id), library.album(local.album.id)?.state.entries[id]?.present == true else { throw PeerPhotosError("Photo outside shared album") }
             served.insert(id)
             let bytes = try library.readPhoto(id)
-            try check(bytes.count == info.size && GatherCrypto.hash(bytes) == id, "A local original is damaged")
+            try check(bytes.count == info.size && PeerPhotosCrypto.hash(bytes) == id, "A local original is damaged")
             progress("Sending \(info.fileName) · \(sent) sent, \(received) received")
             try await send(Message(type: "start", id: id))
             var offset = 0
@@ -104,8 +104,8 @@ final class PeerSession {
         try check(data.first == 1, "Expected a control message")
         return try JSONDecoder().decode(Message.self, from: data.dropFirst())
     }
-    private func writeEncrypted(_ plain: Data) async throws { try check(sendSequence < UInt64.max); let sealed = try GatherCrypto.seal(key: sendKey, sequence: sendSequence, plain: plain); sendSequence += 1; try await writeRaw(sealed) }
-    private func readEncrypted(max: Int) async throws -> Data { try check(receiveSequence < UInt64.max); let data = try await readRaw(max: max); let plain = try GatherCrypto.open(key: receiveKey, sequence: receiveSequence, sealed: data); receiveSequence += 1; return plain }
+    private func writeEncrypted(_ plain: Data) async throws { try check(sendSequence < UInt64.max); let sealed = try PeerPhotosCrypto.seal(key: sendKey, sequence: sendSequence, plain: plain); sendSequence += 1; try await writeRaw(sealed) }
+    private func readEncrypted(max: Int) async throws -> Data { try check(receiveSequence < UInt64.max); let data = try await readRaw(max: max); let plain = try PeerPhotosCrypto.open(key: receiveKey, sequence: receiveSequence, sealed: data); receiveSequence += 1; return plain }
     private func writeJSON<T: Encodable>(_ value: T) async throws { try await writeRaw(JSONEncoder().encode(value)) }
     private func readJSON<T: Decodable>() async throws -> T { let data = try await readRaw(max: 4096); return try JSONDecoder().decode(T.self, from: data) }
     private func writeRaw(_ data: Data) async throws {

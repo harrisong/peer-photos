@@ -14,7 +14,6 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="gatherphotos" android:host="join" />
                 <data android:scheme="peerphotos" android:host="join" />
             </intent-filter>
         </activity>

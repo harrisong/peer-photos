@@ -1,0 +1,38 @@
+Categories:
+  - File Transfer
+  - Gallery
+License: Apache-2.0
+AuthorName: PeerPhotos contributors
+SourceCode: https://github.com/harrisong/peer-photos
+IssueTracker: https://github.com/harrisong/peer-photos/issues
+Changelog: https://github.com/harrisong/peer-photos/blob/HEAD/CHANGELOG.md
+
+AutoName: PeerPhotos
+
+RepoType: git
+Repo: https://github.com/harrisong/peer-photos.git
+
+Builds:
+  - versionName: 0.3.0
+    versionCode: 3
+    commit: v0.3.0
+    subdir: android/app
+    gradle:
+      - yes
+
+MaintainerNotes: |-
+  The Android application ID is app.peerphotos.
+  The root Gradle settings include android/app and the Kotlin JVM core.
+  Build the regular release variant; syncTest is a separate development aid.
+  No signing keys, API keys or relay credentials are required to build.
+  Internet relaying is optional and user-configurable; the relay source is
+  included in the same repository. Local-network sync needs no service.
+  The iOS application and Node relay are not Android build dependencies.
+  This is a new public project (2026-12-13). Inclusion-policy maturity and
+  physical-device synchronization validation still require review.
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
+UpdateCheckData: android/app/build.gradle.kts|versionCode\s*=\s*(\d+)|.|versionName\s*=\s*"([^"]+)"
+CurrentVersion: 0.3.0
+CurrentVersionCode: 3

@@ -1,0 +1,47 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Check, ImageOff, Star, X } from 'lucide-react';
+import type { Photo } from '../core/models';
+import type { BrowserLibrary } from '../storage/library';
+
+export function Modal({ title, children, close, wide = false, className = '' }: { title: string; children: ReactNode; close: () => void; wide?: boolean; className?: string }) {
+  const dialog = useRef<HTMLDialogElement>(null); const id = useId();
+  useEffect(() => { const element = dialog.current; element?.showModal(); return () => element?.close(); }, []);
+  return <dialog ref={dialog} aria-labelledby={id} className={`modal ${wide ? 'wide' : ''} ${className}`} onCancel={event => { event.preventDefault(); close(); }} onClick={event => {
+    if (event.target !== dialog.current) return;
+    const bounds = dialog.current.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) close();
+  }}>
+    <div className="modal-heading"><h2 id={id}>{title}</h2><button className="icon-button" aria-label="Close dialog" onClick={close}><X size={21} /></button></div>
+    {children}
+  </dialog>;
+}
+
+export function PhotoImage({ photo, library, full = false }: { photo: Photo; library: BrowserLibrary; full?: boolean }) {
+  const [source, setSource] = useState<string>(); const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let current = true; setSource(undefined); setFailed(false);
+    void library.uri(photo.info.id, full).then(uri => { if (current) { setSource(uri); if (!uri) setFailed(true); } }).catch(() => { if (current) setFailed(true); });
+    return () => { current = false; };
+  }, [photo.info.id, library, full]);
+  if (failed) return <div className="image-fallback"><ImageOff size={25} /><span>Preview unavailable</span><small>Original can still be downloaded</small></div>;
+  return source ? <img src={source} alt={photo.info.caption || photo.info.fileName} loading={full ? 'eager' : 'lazy'} decoding="async" draggable={false} onError={() => setFailed(true)} /> : <div className="image-skeleton" />;
+}
+
+export function PhotoTile({ photo, library, selected, choosing = false, open, toggle }: { photo: Photo; library: BrowserLibrary; selected: boolean; choosing?: boolean; open: () => void; toggle: () => void }) {
+  return <div className={`photo-tile ${selected ? 'selected' : ''}`}>
+    <button className="photo-open" onClick={choosing ? toggle : open} aria-label={`View ${photo.info.fileName}`}><PhotoImage photo={photo} library={library} /></button>
+    <button className={`photo-check ${choosing || selected ? 'shown' : ''}`} aria-label={`Select ${photo.info.fileName}`} aria-pressed={selected} onClick={toggle}>{selected ? <Check size={15} strokeWidth={3} /> : <span />}</button>
+    {photo.favorite && <Star className="photo-favorite" size={17} fill="currentColor" aria-label="Favorite" />}
+  </div>;
+}
+
+export function Empty({ icon, title, children, action }: { icon: ReactNode; title: string; children: ReactNode; action?: ReactNode }) {
+  return <div className="empty"><div className="empty-art"><span className="orbit one" /><span className="orbit two" /><div className="empty-icon">{icon}</div></div><h2>{title}</h2><p>{children}</p>{action}</div>;
+}
+
+export function dateLabel(timestamp: number): string {
+  const date = new Date(timestamp); const today = new Date(); const yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return 'Today';
+  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
+  return date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', ...(date.getFullYear() !== today.getFullYear() ? { year: 'numeric' as const } : {}) });
+}

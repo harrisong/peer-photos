@@ -4,7 +4,6 @@ import Combine
 
 struct NearbyPeer: Identifiable {
     var id: String; var endpoint: NWEndpoint
-    var displayName: String { id.replacingOccurrences(of: "Gather-", with: "PeerPhotos-") }
 }
 @MainActor final class NearbySync: ObservableObject {
     @Published private(set) var peers: [NearbyPeer] = []
@@ -15,7 +14,7 @@ struct NearbyPeer: Identifiable {
     private var browser: NWBrowser?
     private var transport: PeerTransport?
     private var internet: RelayTransport?
-    private let queue = DispatchQueue(label: "gather.discovery")
+    private let queue = DispatchQueue(label: "peerphotos.discovery")
     init(library: Library) { self.library = library }
     func start() {
         guard listener == nil else { return }
@@ -23,15 +22,15 @@ struct NearbyPeer: Identifiable {
             let parameters = NWParameters.tcp
             parameters.includePeerToPeer = true
             let listener = try NWListener(using: parameters, on: .any)
-            let ownName = "Gather-\(library.snapshot.device.id.prefix(8))"
-            listener.service = NWListener.Service(name: ownName, type: "_gather._tcp")
+            let ownName = "PeerPhotos-\(library.snapshot.device.id.prefix(8))"
+            listener.service = NWListener.Service(name: ownName, type: "_peerphotos._tcp")
             listener.newConnectionHandler = { [weak self] connection in Task { @MainActor in self?.run(connection: connection, albumID: nil) } }
             listener.stateUpdateHandler = { [weak self] state in if case .failed(let error) = state { Task { @MainActor in self?.status = "Local discovery: \(error.localizedDescription)" } } }
             listener.start(queue: queue); self.listener = listener
-            let browser = NWBrowser(for: .bonjour(type: "_gather._tcp", domain: nil), using: parameters)
+            let browser = NWBrowser(for: .bonjour(type: "_peerphotos._tcp", domain: nil), using: parameters)
             browser.browseResultsChangedHandler = { [weak self] results, _ in
                 let peers = results.compactMap { result -> NearbyPeer? in
-                    if case .service(let name, _, _, _) = result.endpoint, name.hasPrefix("Gather-"), !name.hasPrefix(ownName) { return NearbyPeer(id: name, endpoint: result.endpoint) }
+                    if case .service(let name, _, _, _) = result.endpoint, name.hasPrefix("PeerPhotos-"), !name.hasPrefix(ownName) { return NearbyPeer(id: name, endpoint: result.endpoint) }
                     return nil
                 }
                 Task { @MainActor in self?.peers = peers.sorted { $0.id < $1.id } }

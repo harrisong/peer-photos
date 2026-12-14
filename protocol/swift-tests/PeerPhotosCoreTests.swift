@@ -7,25 +7,25 @@ final class PeerPhotosCoreTests: XCTestCase {
 
     func testCryptoMatchesPythonAndAndroid() throws {
         let client = String(repeating: "11", count: 16); let server = String(repeating: "22", count: 16)
-        let key = try GatherCrypto.sessionKey(secret: secret, clientNonce: client, serverNonce: server, direction: "client-to-server")
-        XCTAssertEqual(key.hex, "4c8dd32c03807c540286dd8543dc0f540dd1a513519d103d9aa7bf3f3f368633")
-        XCTAssertEqual(try GatherCrypto.proof(secret: secret, role: "server", albumID: album.id, clientNonce: client, serverNonce: server), "aa0d157c54d6d3bb2cd99daf8decaeb1100483e68fefad2b79719c3f0d384792")
+        let key = try PeerPhotosCrypto.sessionKey(secret: secret, clientNonce: client, serverNonce: server, direction: "client-to-server")
+        XCTAssertEqual(key.hex, "c02de53c7789f62c198191d469e3d54d6bae92ff630f4c26608b784e933b8ddb")
+        XCTAssertEqual(try PeerPhotosCrypto.proof(secret: secret, role: "server", albumID: album.id, clientNonce: client, serverNonce: server), "426dab36ded0c6bdaab93d0ee987431df895f5cfcc2ed920b52b8f8142fd9eb1")
         let plain = try Data(hex: "017b2274797065223a22646f6e65227d")
-        let sealed = try GatherCrypto.seal(key: key, sequence: 0, plain: plain)
-        XCTAssertEqual(sealed.hex, "cdaac190d843eeee51255e3287733ef69def0442090d76fc1f972b13bcaff0df")
-        XCTAssertEqual(try GatherCrypto.open(key: key, sequence: 0, sealed: sealed), plain)
-        XCTAssertThrowsError(try GatherCrypto.open(key: key, sequence: 1, sealed: sealed))
+        let sealed = try PeerPhotosCrypto.seal(key: key, sequence: 0, plain: plain)
+        XCTAssertEqual(sealed.hex, "8c6df8b3e9d512b5a7d9ba9311f62bffe8371b6909e08784ae10f205514b8b74")
+        XCTAssertEqual(try PeerPhotosCrypto.open(key: key, sequence: 0, sealed: sealed), plain)
+        XCTAssertThrowsError(try PeerPhotosCrypto.open(key: key, sequence: 1, sealed: sealed))
         var corrupted = sealed; corrupted[3] ^= 1
-        XCTAssertThrowsError(try GatherCrypto.open(key: key, sequence: 0, sealed: corrupted))
+        XCTAssertThrowsError(try PeerPhotosCrypto.open(key: key, sequence: 0, sealed: corrupted))
     }
     func testInvitationRoundtripAndValidation() throws {
         let url = try Invites.create(Album(state: album, secret: secret))
         XCTAssertEqual(url.scheme, "peerphotos")
         let decoded = try Invites.parse(url.absoluteString)
         XCTAssertEqual(decoded.album, album); XCTAssertEqual(decoded.secret, secret)
-        XCTAssertEqual(try Invites.parse(url.absoluteString.replacingOccurrences(of: "peerphotos://", with: "gatherphotos://")).album, album)
-        XCTAssertThrowsError(try Invites.parse("gatherphotos://join?invite=invalid"))
-        XCTAssertThrowsError(try Invites.parse("gatherphotos://join?invite=" + String(repeating: "A", count: 10000)))
+        XCTAssertThrowsError(try Invites.parse(url.absoluteString.replacingOccurrences(of: "peerphotos://", with: "unknownphotos://")))
+        XCTAssertThrowsError(try Invites.parse("peerphotos://join?invite=invalid"))
+        XCTAssertThrowsError(try Invites.parse("peerphotos://join?invite=" + String(repeating: "A", count: 10000)))
         let web = "https://photos.example/#" + url.absoluteString.components(separatedBy: "?")[1]
         XCTAssertEqual(try Invites.parse(web).album, album)
     }

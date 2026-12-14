@@ -3,7 +3,7 @@ import Network
 
 final class PeerTransport: SyncTransport, @unchecked Sendable {
     let connection: NWConnection
-    private let queue = DispatchQueue(label: "gather.connection.\(UUID())")
+    private let queue = DispatchQueue(label: "peerphotos.connection.\(UUID())")
     init(_ connection: NWConnection) { self.connection = connection }
     func start() async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -14,7 +14,7 @@ final class PeerTransport: SyncTransport, @unchecked Sendable {
                 switch state {
                 case .ready: completed = true; timeout.cancel(); continuation.resume()
                 case .failed(let error): completed = true; timeout.cancel(); continuation.resume(throwing: error)
-                case .cancelled: completed = true; timeout.cancel(); continuation.resume(throwing: GatherError("Connection cancelled or timed out"))
+                case .cancelled: completed = true; timeout.cancel(); continuation.resume(throwing: PeerPhotosError("Connection cancelled or timed out"))
                 default: break
                 }
             }
@@ -39,7 +39,7 @@ final class PeerTransport: SyncTransport, @unchecked Sendable {
                     timeout.cancel()
                     if let error { continuation.resume(throwing: error) }
                     else if let data, !data.isEmpty { continuation.resume(returning: data) }
-                    else { continuation.resume(throwing: GatherError(complete ? "Peer disconnected" : "No data received")) }
+                    else { continuation.resume(throwing: PeerPhotosError(complete ? "Peer disconnected" : "No data received")) }
                 }
             }
             buffer.append(part)

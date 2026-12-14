@@ -10,3 +10,13 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 tasks.test { useJUnitPlatform() }
+
+tasks.register("prepareBrowserInterop") {
+    description = "Compile the test-only Android peer used by browser interoperability tests"
+    dependsOn(tasks.testClasses)
+    val classpath = sourceSets.test.get().runtimeClasspath
+    val output = layout.buildDirectory.file("browser-interop-classpath.txt")
+    inputs.files(classpath)
+    outputs.file(output)
+    doLast { output.get().asFile.writeText(classpath.asPath) }
+}

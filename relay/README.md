@@ -30,7 +30,7 @@ Expected: `{"status":"ok"}`.
 
 ### Connect the phones
 
-1. Install PeerPhotos 0.2.0 or newer on both devices.
+1. Install PeerPhotos 0.3.0 on both devices.
 2. On the first phone, open **Sync**, select the album, and tap **Set up relay**.
 3. Enter **`wss://relay.your-domain.example/ws`** and the access token.
 4. Save and share a fresh album invitation. Joining it installs the same relay settings on the recipient's phone.
@@ -38,6 +38,21 @@ Expected: `{"status":"ok"}`.
 6. Keep both apps open until they report **Up to date**. The first phone waits for up to five minutes; use **Cancel sync** to stop.
 
 Any member with an original can supply it to another member. The creator is not required after replication. Only one pair can use an album's relay room at a time; sync additional members in later sessions.
+
+### Connect a laptop browser
+
+Update the relay to **0.3.0** (this repository's browser-capable server) and rebuild its container:
+
+```sh
+git pull
+docker compose -f relay/compose.yml up -d --build
+```
+
+Keep the relay domain and access token in the environment used for Compose. Native PeerPhotos 0.3.0 APKs use an Authorization header. The browser uses the `peerphotos.browser.v1` WebSocket subprotocol and supplies the token in its first length-prefixed join message over WSS, because browsers cannot set a custom Authorization header. Tokens are not placed in URLs or cookies.
+
+Open PeerPhotos Web on the laptop, join the phone's album invitation, then start **Sync now** on the laptop and **Internet sync** on the phone. Both use the same relay and end-to-end encrypted peer protocol. Public app hosting stores only HTML/JavaScript/icons; received originals are stored in the laptop's browser database.
+
+Up to eight unauthenticated browser upgrades can wait for first-frame authentication, subject also to the normal global/per-address limits and 15-second join timeout. A browser cannot create or join a room before authenticating. Server ping/pong maintains waiting connections. No cross-site cookie authentication is accepted; a caller must explicitly possess the access token.
 
 ## Configuration and limits
 

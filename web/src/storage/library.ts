@@ -1,0 +1,255 @@
+import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
+import * as exifr from 'exifr';
+import { activeIds, deviceSchema, limited, MAX_ALBUM_ITEMS, MAX_PHOTO_BYTES, mergeAlbum, nextRevision, photoInfoSchema, relaySchema, type Album, type AlbumState, type Catalog, type Device, type Inventory, type Invitation, type Photo, type PhotoInfo, type RelayConfig } from '../core/models';
+import { hash, randomHex } from '../core/crypto';
+import type { Repository } from '../core/session';
+
+interface VaultDB extends DBSchema {
+  state: { key: string; value: Catalog | number };
+  originals: { key: string; value: Blob };
+  thumbnails: { key: string; value: Blob };
+}
+type WriteTransaction = IDBPTransaction<VaultDB, ['state', 'originals', 'thumbnails'], 'readwrite'>;
+export type LibrarySnapshot = { catalog: Catalog; revision: number };
+
+export class BrowserLibrary implements Repository {
+  private state: LibrarySnapshot;
+  private pending = Promise.resolve();
+  private listeners = new Set<() => void>();
+  private urls = new Map<string, string>();
+  private channel?: BroadcastChannel;
+  private constructor(private db: IDBPDatabase<VaultDB>, catalog: Catalog, revision: number) {
+    this.state = { catalog, revision };
+    if ('BroadcastChannel' in globalThis) {
+      this.channel = new BroadcastChannel('peerphotos-library-changes');
+      this.channel.onmessage = () => { void this.refresh(); };
+    }
+  }
+  static async open(): Promise<BrowserLibrary> {
+    if (!globalThis.isSecureContext || !crypto?.subtle) throw new Error('Open PeerPhotos over HTTPS or localhost to use local storage and encrypted sync.');
+    const db = await openDB<VaultDB>('peerphotos-browser-v1', 1, { upgrade(db) { db.createObjectStore('state'); db.createObjectStore('originals'); db.createObjectStore('thumbnails'); } });
+    const tx = db.transaction('state', 'readwrite');
+    let catalog = await tx.store.get('catalog') as Catalog | undefined;
+    if (!catalog) {
+      catalog = { version: 1, device: { id: crypto.randomUUID(), name: 'My laptop' }, albums: {}, photos: {} };
+      await tx.store.put(catalog, 'catalog'); await tx.store.put(0, 'revision');
+    }
+    if (catalog.version !== 1) { tx.abort(); throw new Error('This library needs a newer PeerPhotos version.'); }
+    deviceSchema.parse(catalog.device);
+    const revision = (await tx.store.get('revision') as number | undefined) ?? 0;
+    await tx.done;
+    return new BrowserLibrary(db, catalog, revision);
+  }
+  get device(): Device { return this.state.catalog.device; }
+  get catalog(): Catalog { return this.state.catalog; }
+  getSnapshot = (): LibrarySnapshot => this.state;
+  subscribe = (callback: () => void): (() => void) => { this.listeners.add(callback); return () => { this.listeners.delete(callback); }; };
+  private publish(catalog: Catalog, revision: number): void {
+    if (revision < this.state.revision) return;
+    this.state = { catalog, revision }; this.listeners.forEach(callback => callback());
+  }
+  private async refresh(): Promise<void> {
+    const tx = this.db.transaction('state');
+    const [catalog, revision] = await Promise.all([tx.store.get('catalog'), tx.store.get('revision')]);
+    await tx.done;
+    if (catalog && typeof catalog !== 'number') this.publish(catalog, typeof revision === 'number' ? revision : 0);
+  }
+  // Read the latest catalog inside the same transaction as every mutation.
+  // IndexedDB serializes it across tabs, so stale UI snapshots cannot overwrite
+  // another tab's albums, files, or preferences.
+  private mutate(edit: (draft: Catalog) => void, write?: (tx: WriteTransaction) => Promise<unknown>): Promise<void> {
+    const task = this.pending.then(async () => {
+      const tx = this.db.transaction(['state', 'originals', 'thumbnails'], 'readwrite', { durability: 'strict' });
+      void tx.done.catch(() => {});
+      try {
+        const draft = await tx.objectStore('state').get('catalog') as Catalog;
+        const revision = Number(await tx.objectStore('state').get('revision') ?? 0) + 1;
+        edit(draft);
+        if (write) await write(tx);
+        await tx.objectStore('state').put(draft, 'catalog'); await tx.objectStore('state').put(revision, 'revision');
+        await tx.done;
+        this.publish(draft, revision); this.channel?.postMessage({ revision });
+      } catch (error) {
+        try { tx.abort(); } catch { /* Already aborted/committed. */ }
+        if (error instanceof DOMException && error.name === 'QuotaExceededError') throw new Error('Browser storage is full. Free space before retrying this transfer.');
+        throw error;
+      }
+    });
+    this.pending = task.catch(() => {});
+    return task;
+  }
+  album(id: string): Album | undefined { return this.catalog.albums[id]; }
+  async inventory(albumId: string): Promise<Inventory> {
+    await this.refresh();
+    const album = this.album(albumId); if (!album) throw new Error('Join this album first');
+    const photos: PhotoInfo[] = [];
+    for (const id of activeIds(album.state)) {
+      const photo = this.catalog.photos[id];
+      if (photo && photo.trashedAt === null && await this.db.count('originals', id)) photos.push(photo.info);
+    }
+    return { device: this.device, album: album.state, photos };
+  }
+  async mergeInventory(inventory: Inventory): Promise<AlbumState> {
+    let merged!: AlbumState;
+    await this.mutate(draft => {
+      const local = draft.albums[inventory.album.id]; if (!local) throw new Error('Join this album first');
+      merged = mergeAlbum(local.state, inventory.album); local.state = merged;
+      local.peers[inventory.device.id] = { name: inventory.device.name, lastSeen: Date.now() };
+    });
+    return merged;
+  }
+  async hasPhoto(id: string): Promise<boolean> { return !!this.catalog.photos[id] && !!await this.db.count('originals', id); }
+  async readPhoto(id: string): Promise<Uint8Array> { const blob = await this.db.get('originals', id); if (!blob) throw new Error('An original is missing. Sync with another member to restore it.'); return new Uint8Array(await blob.arrayBuffer()); }
+  async savePhoto(info: PhotoInfo, bytes: Uint8Array, peer: Device): Promise<void> {
+    photoInfoSchema.parse(info); deviceSchema.parse(peer);
+    if (bytes.length !== info.size || await hash(bytes) !== info.id) throw new Error('Photo integrity check failed');
+    const blob = new Blob([Uint8Array.from(bytes)], { type: info.mimeType });
+    const thumb = await makeThumbnail(blob, info.width, info.height);
+    await this.mutate(draft => {
+      const photo = draft.photos[info.id] ?? freshPhoto(info);
+      if (peer.id !== draft.device.id) photo.copies[peer.id] = { name: peer.name, lastSeen: Date.now() };
+      draft.photos[info.id] = photo;
+    }, async tx => {
+      await tx.objectStore('originals').put(blob, info.id);
+      if (thumb) await tx.objectStore('thumbnails').put(thumb, info.id);
+    });
+  }
+  async recordCopy(id: string, peer: Device): Promise<void> {
+    await this.recordCopies([id], peer);
+  }
+  async recordCopies(ids: string[], peer: Device): Promise<void> {
+    if (!ids.length) return;
+    await this.mutate(draft => { for (const id of ids) { const photo = draft.photos[id]; if (photo) photo.copies[peer.id] = { name: peer.name, lastSeen: Date.now() }; } });
+  }
+  async createAlbum(title: string): Promise<string> {
+    const id = crypto.randomUUID(); const secret = randomHex();
+    await this.mutate(draft => {
+      if (!title.trim()) throw new Error('Give the album a name');
+      draft.albums[id] = { state: { id, title: limited(title.trim(), 120), description: '', createdAt: Date.now(), revision: { counter: 1, actor: draft.device.id }, entries: {} }, secret, peers: {} };
+    });
+    return id;
+  }
+  async join(invitation: Invitation): Promise<string> {
+    await this.mutate(draft => {
+      const old = draft.albums[invitation.album.id];
+      if (old && old.secret !== invitation.secret) throw new Error('This invitation conflicts with your existing album');
+      draft.albums[invitation.album.id] = old ? { ...old, relay: invitation.relay ?? old.relay } : { state: invitation.album, secret: invitation.secret, peers: {}, relay: invitation.relay };
+    });
+    return invitation.album.id;
+  }
+  async editAlbum(id: string, title: string, description: string): Promise<void> {
+    await this.mutate(draft => {
+      const album = draft.albums[id]; if (!album || !title.trim()) throw new Error('Give the album a name');
+      album.state = { ...album.state, title: limited(title.trim(), 120), description: limited(description, 1000), revision: nextRevision(album.state, draft.device.id) };
+    });
+  }
+  async setRelay(albumId: string, config: RelayConfig | null): Promise<void> {
+    if (config) relaySchema.parse(config);
+    await this.mutate(draft => { const album = draft.albums[albumId]; if (!album) throw new Error('Album not found'); album.relay = config; });
+  }
+  async changeMembership(albumId: string, ids: string[], present: boolean): Promise<void> { await this.mutate(draft => setMembership(draft, albumId, ids, present)); }
+  async changePhotos(ids: string[], change: Partial<Pick<Photo, 'favorite' | 'archived' | 'trashedAt'>>): Promise<void> { await this.mutate(draft => { for (const id of ids) if (draft.photos[id]) Object.assign(draft.photos[id], change); }); }
+  async caption(id: string, caption: string): Promise<void> { await this.mutate(draft => { if (draft.photos[id]) draft.photos[id].info.caption = limited(caption, 1000); }); }
+  async renameDevice(name: string): Promise<void> { await this.mutate(draft => { draft.device.name = limited(name.trim(), 80) || 'My laptop'; }); }
+  async deletePhotos(ids: string[]): Promise<void> {
+    await this.mutate(draft => { for (const id of ids) delete draft.photos[id]; }, async tx => {
+      for (const id of ids) { await tx.objectStore('originals').delete(id); await tx.objectStore('thumbnails').delete(id); }
+    });
+    for (const id of ids) for (const key of [`thumb:${id}`, `original:${id}`]) { const url = this.urls.get(key); if (url) URL.revokeObjectURL(url); this.urls.delete(key); }
+  }
+  async uri(id: string, full = false): Promise<string | undefined> {
+    const key = `${full ? 'original' : 'thumb'}:${id}`;
+    if (!this.urls.has(key)) {
+      const blob = (!full ? await this.db.get('thumbnails', id) : undefined) ?? await this.db.get('originals', id);
+      if (blob) { if (!this.urls.has(key)) this.urls.set(key, URL.createObjectURL(blob)); }
+    }
+    return this.urls.get(key);
+  }
+  async importFiles(files: File[], albumId: string | undefined, progress: (message: string) => void): Promise<{ count: number; failed: string[] }> {
+    if (files.length > 50) throw new Error('Choose up to 50 photos at a time');
+    let count = 0; const failed: string[] = [];
+    for (const [index, file] of files.entries()) {
+      progress(`Saving photo ${index + 1} of ${files.length}…`);
+      try {
+        if (!file.size || file.size > MAX_PHOTO_BYTES) throw new Error('Photo must be under 50 MB');
+        const bytes = new Uint8Array(await file.arrayBuffer()); const id = await hash(bytes);
+        const metadata = await exifr.parse(file, { pick: ['DateTimeOriginal', 'ExifImageWidth', 'ExifImageHeight', 'ImageWidth', 'ImageHeight'] }).catch(() => null) as Record<string, unknown> | null;
+        let width = Number(metadata?.ExifImageWidth ?? metadata?.ImageWidth ?? 0); let height = Number(metadata?.ExifImageHeight ?? metadata?.ImageHeight ?? 0);
+        try { const image = await createImageBitmap(file); width = image.width; height = image.height; image.close(); } catch { /* HEIC can be stored even when this browser cannot decode it. */ }
+        if (!width || !height) throw new Error('This browser could not read the image dimensions');
+        const mimeType = mimeFor(file);
+        const captured = metadata?.DateTimeOriginal instanceof Date ? metadata.DateTimeOriginal.getTime() : file.lastModified;
+        const info = photoInfoSchema.parse({ id, fileName: limited(file.name, 240), mimeType, width, height, size: bytes.length, takenAt: Number.isFinite(captured) && captured >= 0 ? captured : Date.now(), caption: '' });
+        const blob = new Blob([Uint8Array.from(bytes)], { type: mimeType }); const thumb = await makeThumbnail(blob, width, height);
+        await this.mutate(draft => {
+          draft.photos[id] = { ...(draft.photos[id] ?? freshPhoto(info)), trashedAt: null };
+          if (albumId) setMembership(draft, albumId, [id], true);
+        }, async tx => { await tx.objectStore('originals').put(blob, id); if (thumb) await tx.objectStore('thumbnails').put(thumb, id); });
+        count++;
+      } catch (error) { failed.push(`${file.name}: ${error instanceof Error ? error.message : 'Could not import'}`); }
+    }
+    return { count, failed };
+  }
+  async download(id: string): Promise<void> {
+    const photo = this.catalog.photos[id]; const url = await this.uri(id, true);
+    if (!photo || !url) throw new Error('Original not found');
+    const anchor = document.createElement('a'); anchor.href = url; anchor.download = exportName(photo.info); document.body.append(anchor); anchor.click(); anchor.remove();
+  }
+  async exportFolder(ids: string[], progress: (message: string) => void): Promise<string> {
+    const picker = (window as Window & { showDirectoryPicker?: (options: { mode: 'readwrite' }) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker;
+    if (!picker) throw new Error('Folder export is supported by Chrome and Edge. You can download individual originals in this browser.');
+    const folder = await picker.call(window, { mode: 'readwrite' });
+    for (const [index, id] of ids.entries()) {
+      const photo = this.catalog.photos[id]; if (!photo) throw new Error('A selected photo was removed. Already exported files are kept.');
+      progress(`Exporting original ${index + 1} of ${ids.length}…`);
+      const blob = await this.db.get('originals', id); if (!blob) throw new Error(`${photo.info.fileName} is missing`);
+      await exportWithoutOverwriting(folder, photo.info, blob);
+    }
+    return folder.name;
+  }
+}
+
+function freshPhoto(info: PhotoInfo): Photo { return { info, importedAt: Date.now(), favorite: false, archived: false, trashedAt: null, copies: {} }; }
+function setMembership(catalog: Catalog, albumId: string, ids: string[], present: boolean): void {
+  const album = catalog.albums[albumId]; if (!album) throw new Error('Album not found');
+  if (new Set([...Object.keys(album.state.entries), ...ids]).size > MAX_ALBUM_ITEMS) throw new Error('This album reached the 2,000-entry limit');
+  const revision = nextRevision(album.state, catalog.device.id);
+  for (const id of ids) album.state.entries[id] = { present, revision };
+}
+function mimeFor(file: File): string {
+  if (file.type && file.type !== 'application/octet-stream') return file.type;
+  return ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif', gif: 'image/gif', avif: 'image/avif' } as Record<string, string>)[file.name.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
+}
+function exportName(info: PhotoInfo): string {
+  const base = info.fileName.replace(/\.[^.]*$/, '').replace(/[^a-zA-Z0-9 _-]/g, '_').slice(0, 100) || 'Photo';
+  const extension = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'image/gif': 'gif', 'image/avif': 'avif' } as Record<string, string>)[info.mimeType] ?? 'jpg';
+  return `${base}-${info.id.slice(0, 16)}.${extension}`;
+}
+async function exportWithoutOverwriting(folder: FileSystemDirectoryHandle, info: PhotoInfo, blob: Blob): Promise<void> {
+  const originalName = exportName(info);
+  for (let suffix = 0; suffix < 1000; suffix++) {
+    const name = suffix ? originalName.replace(/\.(\w+)$/, ` (${suffix}).$1`) : originalName;
+    try {
+      const existing = await (await folder.getFileHandle(name)).getFile();
+      if (existing.size === info.size && await hash(new Uint8Array(await existing.arrayBuffer())) === info.id) return;
+      // Preserve edits and unrelated files already in the chosen folder.
+      continue;
+    } catch (error) { if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error; }
+    const file = await folder.getFileHandle(name, { create: true });
+    const writable = await file.createWritable();
+    try { await writable.write(blob); await writable.close(); } catch (error) { await writable.abort().catch(() => {}); throw error; }
+    return;
+  }
+  throw new Error('Too many files with this name. Choose a different export folder.');
+}
+async function makeThumbnail(blob: Blob, width: number, height: number): Promise<Blob | undefined> {
+  let image: ImageBitmap | undefined;
+  try {
+    const scale = Math.min(1, 480 / Math.max(width, height));
+    image = await createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(width * scale)), resizeHeight: Math.max(1, Math.round(height * scale)) });
+    const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+    const context = canvas.getContext('2d'); if (!context) return;
+    context.drawImage(image, 0, 0);
+    return await new Promise(resolve => canvas.toBlob(blob => resolve(blob ?? undefined), 'image/jpeg', 0.78));
+  } catch { return; } finally { image?.close(); }
+}

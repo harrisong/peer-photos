@@ -1,0 +1,156 @@
+import { test, expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { hash, nativeFixture, png, startRelay } from './helpers.mjs';
+
+async function importPhoto(page: Page, name: string, bytes: Buffer) {
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Add photos', exact: true }).click();
+  await (await chooser).setFiles({ name, mimeType: 'image/png', buffer: bytes });
+  await expect(page.getByRole('button', { name: `View ${name}` })).toBeVisible();
+}
+async function join(page: Page, invitation: string) {
+  await page.getByRole('button', { name: 'Join album', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Join a shared album' });
+  await dialog.getByLabel('Album invitation').fill(invitation);
+  await dialog.getByRole('button', { name: 'Join album', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+}
+async function storedHash(page: Page, id: string): Promise<string | null> {
+  return page.evaluate(async id => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('peerphotos-browser-v1'); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+    const blob = await new Promise<Blob | undefined>((resolve, reject) => { const request = db.transaction('originals').objectStore('originals').get(id); request.onsuccess = () => resolve(request.result as Blob | undefined); request.onerror = () => reject(request.error); });
+    db.close();
+    if (!blob) return null;
+    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())), byte => byte.toString(16).padStart(2, '0')).join('');
+  }, id);
+}
+
+test('local import, album persistence, favorites, search, and original download', async ({ page }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Your photos' })).toBeVisible();
+  const original = png(22); await importPhoto(page, 'Laptop-memory.png', original);
+  await page.getByRole('button', { name: 'View Laptop-memory.png' }).click();
+  await page.getByRole('button', { name: 'Favorite photo', exact: true }).click();
+  const download = page.waitForEvent('download'); await page.getByRole('button', { name: 'Download original', exact: true }).click();
+  const downloaded = await download; expect(hash(readFileSync((await downloaded.path())!))).toBe(hash(original));
+  await page.getByRole('button', { name: 'Close dialog' }).click();
+  await page.getByRole('button', { name: 'Albums', exact: true }).click();
+  await page.getByRole('button', { name: 'New album', exact: true }).click();
+  await page.getByRole('dialog').getByLabel('Album name').fill('Laptop memories');
+  await page.getByRole('dialog').getByRole('button', { name: 'Create album', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Laptop memories' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add from library', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Select Laptop-memory.png' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Add 1 photos' }).click();
+  await expect(page.getByRole('dialog')).not.toBeVisible();
+  await expect(page.getByRole('button', { name: 'View Laptop-memory.png' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'View Laptop-memory.png' })).toBeVisible();
+  await page.getByRole('button', { name: /^Favorites/ }).click();
+  await expect(page.getByRole('button', { name: 'View Laptop-memory.png' })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Search photos' }).fill('Laptop memories');
+  await expect(page.getByRole('button', { name: 'View Laptop-memory.png' })).toBeVisible();
+  expect(await storedHash(page, hash(original))).toBe(hash(original));
+  expect(errors).toEqual([]);
+});
+
+test('the real Android WSS protocol exchanges originals with the browser', async ({ page }) => {
+  const relay = await startRelay(); const fixture = nativeFixture(relay);
+  const classpath = readFileSync(resolve('../core/build/browser-interop-classpath.txt'), 'utf8');
+  const child = spawn('java', ['-cp', classpath, 'app.peerphotos.core.BrowserInteropPeer', fixture.path], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = ''; let failures = ''; child.stdout.on('data', bytes => { output += bytes.toString(); }); child.stderr.on('data', bytes => { failures += bytes.toString(); });
+  const completed = once(child, 'exit');
+  try {
+    await page.goto('/');
+    await join(page, fixture.invitation);
+    const laptop = png(77); await importPhoto(page, 'Laptop-original.png', laptop);
+    await page.getByRole('button', { name: 'Sync album', exact: true }).click();
+    await page.getByRole('button', { name: 'Sync now', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Up to date with Android test peer' })).toBeVisible({ timeout: 30_000 });
+    const [code] = await completed; expect(code, `${output}\n${failures}`).toBe(0);
+    const result = JSON.parse(readFileSync(fixture.output, 'utf8')) as { hashes: Record<string, string>; received: number };
+    expect(result.hashes[hash(laptop)]).toBe(hash(laptop)); expect(result.received).toBe(1);
+    expect(await storedHash(page, fixture.id)).toBe(fixture.id);
+    await page.getByRole('button', { name: 'Photos', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'View Phone-original.png' })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'View Phone-original.png' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'View Phone-original.png' }).locator('img')).toBeVisible();
+  } finally { child.kill(); await relay.close(); }
+});
+
+test('two browser libraries sync and reconnect without duplicating files', async ({ browser }) => {
+  const relay = await startRelay(); const fixture = nativeFixture(relay);
+  const a = await browser.newContext({ ignoreHTTPSErrors: true }); const b = await browser.newContext({ ignoreHTTPSErrors: true });
+  const first = await a.newPage(); const second = await b.newPage();
+  try {
+    await first.goto('/'); await second.goto('/');
+    await join(first, fixture.invitation); await join(second, fixture.invitation);
+    const one = png(4); const two = png(5);
+    await importPhoto(first, 'First.png', one); await importPhoto(second, 'Second.png', two);
+    await first.getByRole('button', { name: 'Sync album', exact: true }).click(); await second.getByRole('button', { name: 'Sync album', exact: true }).click();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await first.getByRole('button', { name: 'Sync now', exact: true }).click();
+      await expect(first.getByRole('status').filter({ hasText: 'Waiting for your other device' })).toBeVisible();
+      await second.getByRole('button', { name: 'Sync now', exact: true }).click();
+      await expect(first.getByRole('status').filter({ hasText: 'Up to date with My laptop' })).toBeVisible();
+      await expect(second.getByRole('status').filter({ hasText: 'Up to date with My laptop' })).toBeVisible();
+      if (attempt === 1) { await expect(first.getByRole('status').filter({ hasText: 'Up to date' })).toContainText('0 sent · 0 received'); }
+    }
+    expect(await storedHash(first, hash(two))).toBe(hash(two)); expect(await storedHash(second, hash(one))).toBe(hash(one));
+  } finally { await a.close(); await b.close(); await relay.close(); }
+});
+
+test('installed app shell and saved originals remain usable offline', async ({ page, context }) => {
+  await page.goto('/'); const original = png(99); await importPhoto(page, 'Offline.png', original);
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await page.reload();
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Your photos' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'View Offline.png' }).locator('img')).toBeVisible();
+  expect(await storedHash(page, hash(original))).toBe(hash(original));
+  await context.setOffline(false);
+});
+
+test('folder export preserves existing edits and skips identical exported originals', async ({ page }) => {
+  await page.goto('/'); const original = png(46); await importPhoto(page, 'Landscape.png', original);
+  const existingName = `Landscape-${hash(original).slice(0, 16)}.png`;
+  await page.evaluate(name => {
+    const files = new Map<string, File>([[name, new File([new Uint8Array([1, 2, 3])], name)]]);
+    Object.defineProperty(window, 'testExportFiles', { value: files });
+    Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: async () => ({
+      name: 'My photos',
+      async getFileHandle(name: string, options?: { create?: boolean }) {
+        if (!files.has(name)) {
+          if (!options?.create) throw new DOMException('Not found', 'NotFoundError');
+          files.set(name, new File([], name));
+        }
+        return {
+          async getFile() { return files.get(name); },
+          async createWritable() {
+            let data: Blob;
+            return { async write(value: Blob) { data = value; }, async close() { files.set(name, new File([data], name)); }, async abort() {} };
+          },
+        };
+      },
+    }) });
+  }, existingName);
+  await page.getByRole('button', { name: 'Laptop storage settings' }).click();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.getByRole('button', { name: 'Export originals to a folder', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Saved 1 originals to My photos' })).toBeVisible();
+    await page.getByRole('button', { name: 'Dismiss message' }).click();
+  }
+  const exported = await page.evaluate(async () => {
+    const files = (window as unknown as { testExportFiles: Map<string, File> }).testExportFiles;
+    return Promise.all([...files].map(async ([name, file]) => ({ name, hash: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())), byte => byte.toString(16).padStart(2, '0')).join('') })));
+  });
+  expect(exported).toHaveLength(2);
+  expect(exported.find(file => file.name === existingName)?.hash).toBe(hash(new Uint8Array([1, 2, 3])));
+  expect(exported.find(file => file.name !== existingName)?.hash).toBe(hash(original));
+});

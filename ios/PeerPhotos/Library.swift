@@ -11,7 +11,7 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
     let directory: URL
     private let catalogURL: URL
     init() throws {
-        var folder = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("Gather", isDirectory: true)
+        var folder = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("PeerPhotos", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
         var values = URLResourceValues(); values.isExcludedFromBackup = true; try folder.setResourceValues(values)
         directory = folder; catalogURL = folder.appendingPathComponent("catalog.json")
@@ -35,14 +35,14 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
     func readPhoto(_ id: String) throws -> Data { try Data(contentsOf: original(id)) }
     func inventory(_ albumID: String) throws -> Inventory {
         let state = snapshot
-        guard let album = state.albums[albumID] else { throw GatherError("Join this album first") }
+        guard let album = state.albums[albumID] else { throw PeerPhotosError("Join this album first") }
         return Inventory(device: state.device, album: album.state, photos: album.state.activeIDs.compactMap { state.photos[$0] }.filter { $0.trashedAt == nil && FileManager.default.fileExists(atPath: original($0.id).path) }.map(\.info))
     }
     func mergeInventory(_ inventory: Inventory) throws -> AlbumState {
         try inventory.validate()
         var merged = inventory.album
         try edit { state in
-            guard var local = state.albums[inventory.album.id] else { throw GatherError("Join this album first") }
+            guard var local = state.albums[inventory.album.id] else { throw PeerPhotosError("Join this album first") }
             merged = try local.state.merging(inventory.album); local.state = merged
             local.peers[inventory.device.id] = PeerCopy(name: inventory.device.name, lastSeen: nowMillis())
             state.albums[local.id] = local
@@ -52,7 +52,7 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
     func recordCopy(_ id: String, peer: Device) throws { try edit { state in state.photos[id]?.copies[peer.id] = PeerCopy(name: peer.name, lastSeen: nowMillis()) } }
     func savePhoto(_ info: PhotoInfo, bytes: Data, peer: Device) throws {
         lock.lock(); defer { lock.unlock() }
-        try info.validate(); try check(bytes.count == info.size && GatherCrypto.hash(bytes) == info.id, "Photo integrity check failed")
+        try info.validate(); try check(bytes.count == info.size && PeerPhotosCrypto.hash(bytes) == info.id, "Photo integrity check failed")
         if !FileManager.default.fileExists(atPath: original(info.id).path) { try bytes.write(to: original(info.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
         makeThumbnail(info.id, bytes: bytes)
         try edit { state in
@@ -62,7 +62,7 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         }
     }
     func createAlbum(_ title: String) throws -> String {
-        let id = newID(); let secret = try GatherCrypto.randomHex()
+        let id = newID(); let secret = try PeerPhotosCrypto.randomHex()
         try check(!title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "Give your album a name")
         try edit { state in state.albums[id] = Album(state: AlbumState(id: id, title: title.limited(120), description: "", createdAt: nowMillis(), revision: Revision(counter: 1, actor: state.device.id), entries: [:]), secret: secret) }
         return id
@@ -82,7 +82,7 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
     }
     func changeMembership(_ albumID: String, ids: Set<String>, present: Bool) throws {
         try edit { state in
-            guard var album = state.albums[albumID] else { throw GatherError("Album not found") }
+            guard var album = state.albums[albumID] else { throw PeerPhotosError("Album not found") }
             let revision = album.state.next(state.device.id)
             for id in ids { album.state.entries[id] = AlbumEntry(present: present, revision: revision) }
             try check(album.state.entries.count <= maxAlbumItems, "An album can hold 2,000 photo entries in this release")
@@ -102,13 +102,13 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
     }
     func importPhoto(bytes: Data, fileName: String, albumID: String?) throws {
         try check(bytes.count <= maxPhotoBytes, "This photo exceeds 50 MB")
-        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil), let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any], let type = CGImageSourceGetType(source) as String? else { throw GatherError("This image format is not supported") }
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil), let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any], let type = CGImageSourceGetType(source) as String? else { throw PeerPhotosError("This image format is not supported") }
         let width = properties[kCGImagePropertyPixelWidth] as? Int ?? 0; let height = properties[kCGImagePropertyPixelHeight] as? Int ?? 0
         let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
         let formatter = DateFormatter(); formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"; formatter.locale = Locale(identifier: "en_US_POSIX")
         let date = (exif?[kCGImagePropertyExifDateTimeOriginal] as? String).flatMap { formatter.date(from: $0) } ?? Date()
         let mime = UTType(type)?.preferredMIMEType ?? "image/jpeg"
-        let info = PhotoInfo(id: GatherCrypto.hash(bytes), fileName: fileName.limited(240), mimeType: mime, width: width, height: height, size: bytes.count, takenAt: Int64(date.timeIntervalSince1970 * 1000), caption: "")
+        let info = PhotoInfo(id: PeerPhotosCrypto.hash(bytes), fileName: fileName.limited(240), mimeType: mime, width: width, height: height, size: bytes.count, takenAt: Int64(date.timeIntervalSince1970 * 1000), caption: "")
         try savePhoto(info, bytes: bytes, peer: snapshot.device)
         try changePhoto(info.id) { $0.trashedAt = nil }
         if let albumID { try changeMembership(albumID, ids: [info.id], present: true) }
@@ -119,7 +119,7 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
     func export(_ photo: Photo) throws -> URL {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("GatherExports", isDirectory: true)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("PeerPhotosExports", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let ext = UTType(mimeType: photo.info.mimeType)?.preferredFilenameExtension ?? "jpg"
         let url = folder.appendingPathComponent("\(photo.id.prefix(12)).\(ext)")

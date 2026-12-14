@@ -11,11 +11,11 @@
   <key>LSRequiresIPhoneOS</key><true/>
   <key>UILaunchScreen</key><dict/>
   <key>NSLocalNetworkUsageDescription</key><string>Find album members on your Wi-Fi and transfer photos directly, without a cloud server.</string>
-  <key>NSBonjourServices</key><array><string>_gather._tcp</string></array>
+  <key>NSBonjourServices</key><array><string>_peerphotos._tcp</string></array>
   <key>NSPhotoLibraryAddUsageDescription</key><string>Save a copy of a PeerPhotos photo to your photo library.</string>
   <key>CFBundleURLTypes</key><array><dict>
-    <key>CFBundleURLName</key><string>app.gather.photos</string>
-    <key>CFBundleURLSchemes</key><array><string>peerphotos</string><string>gatherphotos</string></array>
+    <key>CFBundleURLName</key><string>app.peerphotos</string>
+    <key>CFBundleURLSchemes</key><array><string>peerphotos</string></array>
   </dict></array>
   <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
 </dict></plist>

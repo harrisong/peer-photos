@@ -19,3 +19,9 @@ store_icon = Path(__file__).resolve().parents[1] / "fastlane/metadata/android/en
 store_icon.parent.mkdir(parents=True, exist_ok=True)
 image.resize((512, 512), Image.Resampling.LANCZOS).save(store_icon, optimize=True)
 print(store_icon)
+web_icons = Path(__file__).resolve().parents[1] / "web/public"
+web_icons.mkdir(parents=True, exist_ok=True)
+for size in (192, 512):
+    target = web_icons / f"icon-{size}.png"
+    image.resize((size, size), Image.Resampling.LANCZOS).save(target, optimize=True)
+    print(target)

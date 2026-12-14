@@ -1,10 +1,10 @@
 # PeerPhotos peer protocol v1
 
-Android and iOS implement the same protocol independently, using native networking and cryptography. The Kotlin `PeerSession` and Swift `PeerSession` are the reference implementations. Sessions use a direct TCP stream or an optional internet relay carrying the same framed records. Historical `gather-v1` crypto strings and DNS-SD identifiers remain stable across the PeerPhotos rename.
+Android, iOS and web implement the same PeerPhotos protocol independently, using native networking or browser WebSockets and cryptography. Sessions use a direct TCP stream or an optional internet relay carrying the same framed records. All current clients use `peerphotos-v1` cryptographic domains.
 
 ## Discovery and invitation
 
-Bonjour/DNS-SD service type: `_gather._tcp` (Android API spelling: `_gather._tcp.`). A foreground app advertises `Gather-<first 8 chars of device UUID>` on an ephemeral TCP port. Advertising contains no album name, photo metadata, or invitation secret. Members select a nearby device and album.
+Bonjour/DNS-SD service type: `_peerphotos._tcp` (Android API spelling: `_peerphotos._tcp.`). A foreground native app advertises `PeerPhotos-<first 8 chars of device UUID>` on an ephemeral TCP port. Advertising contains no album name, photo metadata, or invitation secret. Members select a nearby device and album.
 
 Invitations are UTF-8 JSON encoded as unpadded URL-safe Base64:
 
@@ -23,7 +23,7 @@ Invitations are UTF-8 JSON encoded as unpadded URL-safe Base64:
 }
 ```
 
-The native link is `peerphotos://join?invite=<base64url>`; legacy `gatherphotos://` links are also accepted. Invitations may include an optional `relay` object with `url` and `accessToken` string fields. Absent/null means local-network mode only. Opening an invitation creates a local album shell; it cannot retrieve photos from an offline device. A shared album secret is a bearer capability, not a user identity.
+The native link is `peerphotos://join?invite=<base64url>`. Invitations may include an optional `relay` object with `url` and `accessToken` string fields. Absent/null means local-network mode only. Opening an invitation creates a local album shell; it cannot retrieve photos from an offline device. A shared album secret is a bearer capability, not a user identity.
 
 ## Internet relay envelope
 
@@ -34,6 +34,8 @@ WebSocket messages are binary and contain the same length-prefixed records as TC
 ```json
 {"type":"join","version":1,"room":"<64 lowercase hex>","deviceId":"<local device ID>"}
 ```
+
+Browser clients negotiate the WebSocket subprotocol `peerphotos.browser.v1` without an Authorization header and add `"accessToken":"<relay token>"` to this first join message. Relay 0.3.0 verifies it before room lookup or admission. The token never appears in the URL, and cookie authentication is not used. Non-browser clients continue using header authentication and the original join payload. Anonymous browser upgrades are capped (eight pending by default) and expire after 15 seconds; server ping/pong keeps established waiting connections alive.
 
 `room = hex(HMAC-SHA256(rawAlbumSecret, UTF8("peerphotos-relay-v1|" + albumId)))`.
 
@@ -54,21 +56,21 @@ All peer frames: **4-byte unsigned big-endian length, followed by exactly that m
 HMAC-SHA256 uses the raw 32-byte album secret. Input is UTF-8, with literal pipes:
 
 ```text
-gather-v1|<server or client>|<albumId>|<clientNonceHex>|<serverNonceHex>
+peerphotos-v1|<server or client>|<albumId>|<clientNonceHex>|<serverNonceHex>
 ```
 
 Session directional AES-256 keys are RFC 5869 HKDF-SHA256:
 
 - IKM: raw album secret.
 - Salt: raw client nonce concatenated with raw server nonce (32 bytes).
-- Info: UTF-8 `gather-v1/client-to-server` or `gather-v1/server-to-client`.
+- Info: UTF-8 `peerphotos-v1/client-to-server` or `peerphotos-v1/server-to-client`.
 - Output length: 32 bytes.
 
 This is PSK authentication and does not provide forward secrecy if the album secret is later compromised. Use trusted invitation delivery. No cryptographic audit is claimed.
 
 ## Encrypted records
 
-After authentication, all framed payloads are AES-256-GCM ciphertext plus its 16-byte tag. Nonces are implicit: four zero bytes followed by the **8-byte big-endian sequence counter**. Each direction starts at zero and increments once per record. Separate directional keys prevent nonce reuse across directions. Associated authenticated data is UTF-8 `gather-v1`. Altered, replayed, out-of-order, or cross-direction records fail authentication.
+After authentication, all framed payloads are AES-256-GCM ciphertext plus its 16-byte tag. Nonces are implicit: four zero bytes followed by the **8-byte big-endian sequence counter**. Each direction starts at zero and increments once per record. Separate directional keys prevent nonce reuse across directions. Associated authenticated data is UTF-8 `peerphotos-v1`. Altered, replayed, out-of-order, or cross-direction records fail authentication.
 
 Decrypted record types:
 
@@ -114,9 +116,9 @@ secret       = 0000000000000000000000000000000000000000000000000000000000000001
 clientNonce  = 11111111111111111111111111111111
 serverNonce  = 22222222222222222222222222222222
 albumId      = album-fixture-0001
-clientKey    = 4c8dd32c03807c540286dd8543dc0f540dd1a513519d103d9aa7bf3f3f368633
-serverProof  = aa0d157c54d6d3bb2cd99daf8decaeb1100483e68fefad2b79719c3f0d384792
+clientKey    = c02de53c7789f62c198191d469e3d54d6bae92ff630f4c26608b784e933b8ddb
+serverProof  = 426dab36ded0c6bdaab93d0ee987431df895f5cfcc2ed920b52b8f8142fd9eb1
 plaintext    = 017b2274797065223a22646f6e65227d
 sequence     = 0
-cipher + tag = cdaac190d843eeee51255e3287733ef69def0442090d76fc1f972b13bcaff0df
+cipher + tag = 8c6df8b3e9d512b5a7d9ba9311f62bffe8371b6909e08784ae10f205514b8b74
 ```
