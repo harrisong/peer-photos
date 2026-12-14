@@ -149,7 +149,9 @@ class Library(private val context: Context, storageDirectory: File = File(contex
                     metadata.setDataSource(temporary.absolutePath)
                     val width = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
                     val height = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-                    val captured = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)?.let { value -> runCatching { SimpleDateFormat("yyyyMMdd'T'HHmmss.SSSX", Locale.US).parse(value)?.time }.getOrNull() } ?: System.currentTimeMillis()
+                    // An unset MP4 creation time may be exposed as the 1904
+                    // container epoch. Use import time for dates outside our wire range.
+                    val captured = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)?.let { value -> runCatching { SimpleDateFormat("yyyyMMdd'T'HHmmss.SSSX", Locale.US).apply { isLenient = false }.parse(value)?.time }.getOrNull() }?.takeIf { it in 0..8_640_000_000_000_000 } ?: System.currentTimeMillis()
                     val info = PhotoInfo(Crypto.hash(bytes), name.limited(240), mime, width, height, bytes.size, captured)
                     savePhoto(info, bytes, state.value.device); changePhoto(info.id) { it.copy(trashedAt = null) }
                     if (albumId != null) changeMembership(albumId, setOf(info.id), true)
@@ -160,7 +162,7 @@ class Library(private val context: Context, storageDirectory: File = File(contex
         val dimensions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, dimensions)
         val exif = runCatching { ExifInterface(bytes.inputStream()) }.getOrNull()
-        val date = exif?.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)?.let { runCatching { SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).parse(it)?.time }.getOrNull() } ?: System.currentTimeMillis()
+        val date = exif?.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)?.let { runCatching { SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).parse(it)?.time }.getOrNull() }?.takeIf { it in 0..8_640_000_000_000_000 } ?: System.currentTimeMillis()
         val info = PhotoInfo(Crypto.hash(bytes), name.limited(240), context.contentResolver.getType(uri) ?: dimensions.outMimeType ?: "image/jpeg", dimensions.outWidth, dimensions.outHeight, bytes.size, date)
         savePhoto(info, bytes, state.value.device)
         changePhoto(info.id) { it.copy(trashedAt = null) }

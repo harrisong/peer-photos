@@ -50,7 +50,9 @@ fun requireHash(value: String) = require(value.matches(Regex("[a-f0-9]{64}"))) {
     fun validate() {
         requireHash(id); require(fileName.length in 1..240 && caption.length <= 1000)
         require(mimeType in setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/gif", "image/avif", "video/mp4", "video/quicktime", "video/webm", "video/3gpp", "video/x-matroska", "video/x-m4v"))
-        require(width in 1..100000 && height in 1..100000 && size in 1..MAX_PHOTO_BYTES && takenAt in 0..8_640_000_000_000_000)
+        require(width in 1..100000 && height in 1..100000) { "This device could not read valid media dimensions" }
+        require(size in 1..MAX_PHOTO_BYTES) { "Invalid original size (maximum 50 MB)" }
+        require(takenAt in 0..8_640_000_000_000_000) { "Invalid capture date" }
     }
 }
 @Serializable data class Photo(

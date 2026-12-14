@@ -133,8 +133,9 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
             guard let track = asset.tracks(withMediaType: .video).first else { throw PeerPhotosError("This device could not read the video") }
             let size = track.naturalSize.applying(track.preferredTransform)
             try check(size.width.isFinite && size.height.isFinite && (1...100000).contains(abs(size.width)) && (1...100000).contains(abs(size.height)), "Invalid video dimensions")
-            let captured = asset.creationDate?.dateValue ?? Date()
-            let info = PhotoInfo(id: PeerPhotosCrypto.hash(bytes), fileName: fileName.limited(240), mimeType: mime, width: Int(abs(size.width)), height: Int(abs(size.height)), size: bytes.count, takenAt: Int64(captured.timeIntervalSince1970 * 1000), caption: "")
+            let captured = (asset.creationDate?.dateValue ?? Date()).timeIntervalSince1970 * 1000
+            let takenAt = captured.isFinite && (0...8_640_000_000_000_000).contains(captured) ? Int64(captured) : nowMillis()
+            let info = PhotoInfo(id: PeerPhotosCrypto.hash(bytes), fileName: fileName.limited(240), mimeType: mime, width: Int(abs(size.width)), height: Int(abs(size.height)), size: bytes.count, takenAt: takenAt, caption: "")
             try savePhoto(info, bytes: bytes, peer: snapshot.device); try changePhoto(info.id) { $0.trashedAt = nil }
             if let albumID { try changeMembership(albumID, ids: [info.id], present: true) }
             return
@@ -145,7 +146,9 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         let formatter = DateFormatter(); formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"; formatter.locale = Locale(identifier: "en_US_POSIX")
         let date = (exif?[kCGImagePropertyExifDateTimeOriginal] as? String).flatMap { formatter.date(from: $0) } ?? Date()
         let mime = UTType(type)?.preferredMIMEType ?? "image/jpeg"
-        let info = PhotoInfo(id: PeerPhotosCrypto.hash(bytes), fileName: fileName.limited(240), mimeType: mime, width: width, height: height, size: bytes.count, takenAt: Int64(date.timeIntervalSince1970 * 1000), caption: "")
+        let captured = date.timeIntervalSince1970 * 1000
+        let takenAt = captured.isFinite && (0...8_640_000_000_000_000).contains(captured) ? Int64(captured) : nowMillis()
+        let info = PhotoInfo(id: PeerPhotosCrypto.hash(bytes), fileName: fileName.limited(240), mimeType: mime, width: width, height: height, size: bytes.count, takenAt: takenAt, caption: "")
         try savePhoto(info, bytes: bytes, peer: snapshot.device)
         try changePhoto(info.id) { $0.trashedAt = nil }
         if let albumID { try changeMembership(albumID, ids: [info.id], present: true) }
