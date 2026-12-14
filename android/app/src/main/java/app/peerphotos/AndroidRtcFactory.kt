@@ -24,6 +24,7 @@ class AndroidRtcFactory(context: Context) : RtcFactory {
         private val factory = PeerConnectionFactory.builder().createPeerConnectionFactory()
         @Volatile private var channel: DataChannel? = null
         @Volatile private var closed = false
+        private val ioLock = Any()
         private val peer: PeerConnection
         init {
             val configuration = PeerConnection.RTCConfiguration(servers.map { server -> PeerConnection.IceServer.builder(server.urls).setUsername(server.username ?: "").setPassword(server.credential ?: "").createIceServer() }).apply {
@@ -49,8 +50,8 @@ class AndroidRtcFactory(context: Context) : RtcFactory {
             if (closed || channel != null || value.label() != "peerphotos-v1") { value.close(); value.dispose(); return }
             channel = value
             var reportedOpen = false
-            fun state() {
-                if (closed) return
+            fun state() = synchronized(ioLock) {
+                if (closed) return@synchronized
                 if (value.state() == DataChannel.State.OPEN && !reportedOpen) {
                     reportedOpen = true
                     peer.getStats { report ->
@@ -103,12 +104,24 @@ class AndroidRtcFactory(context: Context) : RtcFactory {
         override fun remoteDescription(kind: String, sdp: String) = setDescription(SessionDescription(if (kind == "offer") SessionDescription.Type.OFFER else SessionDescription.Type.ANSWER, sdp), false)
         override fun candidate(value: RtcCandidate) { if (!peer.addIceCandidate(IceCandidate(value.sdpMid, value.sdpMLineIndex, value.candidate))) throw IOException("WebRTC rejected an ICE candidate") }
         override fun send(bytes: ByteArray) {
-            val channel = channel ?: throw IOException("WebRTC is not connected")
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
-            while (channel.bufferedAmount() > 256 * 1024 && !closed) { if (System.nanoTime() > deadline) throw IOException("Peer stopped receiving WebRTC data"); Thread.sleep(10) }
-            if (closed || channel.state() != DataChannel.State.OPEN || !channel.send(DataChannel.Buffer(ByteBuffer.wrap(bytes), true))) throw IOException("WebRTC data channel is closed")
+            while (true) {
+                val sent = synchronized(ioLock) {
+                    if (closed) throw IOException("WebRTC data channel is closed")
+                    val current = channel ?: throw IOException("WebRTC is not connected")
+                    if (current.state() != DataChannel.State.OPEN) throw IOException("WebRTC data channel is closed")
+                    if (current.bufferedAmount() > 256 * 1024) false
+                    else { if (!current.send(DataChannel.Buffer(ByteBuffer.wrap(bytes), true))) throw IOException("WebRTC data channel is closed"); true }
+                }
+                if (sent) return
+                if (System.nanoTime() > deadline) throw IOException("Peer stopped receiving WebRTC data")
+                Thread.sleep(10)
+            }
         }
-        override fun text(value: String) { if (!closed) channel?.send(DataChannel.Buffer(ByteBuffer.wrap(value.toByteArray(Charsets.UTF_8)), false)) }
-        override fun close() { if (closed) return; closed = true; channel?.unregisterObserver(); channel?.close(); channel?.dispose(); channel = null; peer.close(); peer.dispose(); factory.dispose() }
+        override fun text(value: String) { synchronized(ioLock) { if (!closed) channel?.send(DataChannel.Buffer(ByteBuffer.wrap(value.toByteArray(Charsets.UTF_8)), false)) } }
+        override fun close() {
+            val current = synchronized(ioLock) { if (closed) return; closed = true; channel.also { channel = null } }
+            current?.unregisterObserver(); current?.close(); current?.dispose(); peer.close(); peer.dispose(); factory.dispose()
+        }
     }
 }

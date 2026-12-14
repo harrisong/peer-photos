@@ -31,7 +31,7 @@ export class WebRtcTransport implements Transport {
   private failure?: Error; private closed = false; private dataOpen = false;
   private timers = new Set<ReturnType<typeof setTimeout>>();
   path = 'WebRTC';
-  constructor(private album: Album, private device: Device, private progress: (message: string) => void) { this.config = managedSchema.parse(album.webrtc); }
+  constructor(private album: Album, private device: Device, private progress: (message: string) => void, private reserve: () => boolean = () => true) { this.config = managedSchema.parse(album.webrtc); }
   async connect(): Promise<boolean> {
     this.channel = await managedChannel(this.album, this.config.channelPrefix);
     if (this.closed) throw new Error('Sync cancelled');
@@ -128,6 +128,7 @@ export class WebRtcTransport implements Transport {
   }
   private async flushRemoteIce(): Promise<void> { for (const candidate of this.remoteIce) await this.pc!.addIceCandidate(candidate); this.remoteIce = []; }
   private setup(remote: string, session: string, initiator: boolean): void {
+    if (!this.reserve()) throw new Error('Another album is syncing; queued for retry');
     this.remoteId = remote; this.session = session; this.initiator = initiator;
     this.progress(this.config.forceRelay ? 'Connecting through TURN…' : 'Finding a direct WebRTC path, with TURN fallback…');
     this.pc = new RTCPeerConnection({ iceServers: this.servers, iceTransportPolicy: this.config.forceRelay ? 'relay' : 'all' });

@@ -1,0 +1,132 @@
+package app.peerphotos
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.Context
+import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+data class PhonePhoto(val uri: Uri, val name: String)
+data class PhoneFolder(val id: String, val name: String)
+object PhonePhotos {
+    private val collection get() = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+    fun permissions(): Array<String> = when {
+        Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+        else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+    fun canRead(context: Context) = permissions().any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
+    fun limited(context: Context) = Build.VERSION.SDK_INT >= 34 && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED
+    fun folders(context: Context): List<PhoneFolder> {
+        val result = linkedMapOf<String, String>()
+        context.contentResolver.query(collection, arrayOf(MediaStore.Images.Media.BUCKET_ID, MediaStore.Images.Media.BUCKET_DISPLAY_NAME), null, null, null)?.use { cursor ->
+            while (cursor.moveToNext()) result[cursor.getString(0) ?: ""] = cursor.getString(1) ?: "Photos"
+        }
+        return result.map { PhoneFolder(it.key, it.value) }.sortedBy { it.name.lowercase() }
+    }
+    fun page(context: Context, folder: String?, offset: Int, limit: Int = 200): List<PhonePhoto> {
+        val result = mutableListOf<PhonePhoto>()
+        context.contentResolver.query(collection, arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME),
+            folder?.let { "${MediaStore.Images.Media.BUCKET_ID} = ?" }, folder?.let { arrayOf(it) }, "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC")?.use { cursor ->
+            if (offset > 0 && !cursor.moveToPosition(offset - 1)) return result
+            while (result.size < limit && cursor.moveToNext()) result.add(PhonePhoto(ContentUris.withAppendedId(collection, cursor.getLong(0)), cursor.getString(1) ?: "Photo"))
+        }
+        return result
+    }
+}
+
+/** Browses MediaStore thumbnails only. Originals are copied only after selection. */
+@Composable fun PhonePhotoBrowser(add: (List<Uri>) -> Unit, systemPicker: () -> Unit) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current
+    var revision by remember { mutableIntStateOf(0) }
+    var granted by remember { mutableStateOf(PhonePhotos.canRead(context)) }
+    var photos by remember { mutableStateOf(emptyList<PhonePhoto>()) }
+    var folders by remember { mutableStateOf(emptyList<PhoneFolder>()) }
+    var folder by remember { mutableStateOf<String?>(null) }
+    var pages by remember { mutableIntStateOf(1) }
+    var more by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var selected by remember { mutableStateOf(emptySet<Uri>()) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted = PhonePhotos.canRead(context); revision++ }
+    DisposableEffect(context, lifecycle) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) { override fun onChange(selfChange: Boolean) { revision++ } }
+        context.contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
+        val listener = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) { granted = PhonePhotos.canRead(context); revision++ } }
+        lifecycle.lifecycle.addObserver(listener)
+        onDispose { context.contentResolver.unregisterContentObserver(observer); lifecycle.lifecycle.removeObserver(listener) }
+    }
+    LaunchedEffect(granted, revision, folder, pages) {
+        if (!granted) { photos = emptyList(); selected = emptySet(); return@LaunchedEffect }
+        loading = true; error = null
+        try {
+            val result = withContext(Dispatchers.IO) { PhonePhotos.folders(context) to PhonePhotos.page(context, folder, 0, pages * 200 + 1) }
+            folders = result.first; more = result.second.size > pages * 200; photos = result.second.take(pages * 200)
+            selected = selected.intersect(photos.map { it.uri }.toSet())
+        } catch (_: SecurityException) { granted = PhonePhotos.canRead(context); photos = emptyList(); selected = emptySet(); error = "Photo access changed. Choose which photos PeerPhotos can see." }
+        catch (failure: Exception) { error = failure.message ?: "Could not read phone photos" }
+        finally { loading = false }
+    }
+    Column(Modifier.fillMaxSize()) {
+        Text("On this phone", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+        if (!granted) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Browse your Camera, Screenshots and other photo folders. Choose photos to add; browsing does not share them.")
+                Button(onClick = { permission.launch(PhonePhotos.permissions()) }) { Text("Allow photo access") }
+                OutlinedButton(onClick = systemPicker) { Text("Choose with Android photo picker") }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${selected.size} selected · up to 50", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                Button(enabled = selected.isNotEmpty(), onClick = { add(selected.toList()); selected = emptySet() }) { Text("Add photos") }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
+                if (PhonePhotos.limited(context)) TextButton(onClick = { permission.launch(PhonePhotos.permissions()) }) { Text("Manage selected-photo access") }
+                TextButton(onClick = systemPicker) { Text("Android picker / cloud photos") }
+            }
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { FilterChip(folder == null, { folder = null; pages = 1; selected = emptySet() }, label = { Text("All folders") }) }
+                items(folders, key = { it.id }) { item -> FilterChip(folder == item.id, { folder = item.id; pages = 1; selected = emptySet() }, label = { Text(item.name) }) }
+            }
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (photos.isEmpty() && !loading) Text("No accessible photos in this folder. Try the Android photo picker or allow more photos.", Modifier.padding(20.dp))
+            LazyVerticalGrid(GridCells.Adaptive(105.dp), Modifier.weight(1f), contentPadding = PaddingValues(bottom = 96.dp)) {
+                items(photos, key = { it.uri.toString() }) { photo ->
+                    Box(Modifier.padding(2.dp).aspectRatio(1f).clickable { selected = if (photo.uri in selected) selected - photo.uri else if (selected.size < 50) selected + photo.uri else selected }) {
+                        AsyncImage(photo.uri, photo.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        Checkbox(photo.uri in selected, null, Modifier.align(Alignment.TopEnd))
+                    }
+                }
+                if (more) item(span = { GridItemSpan(maxLineSpan) }) { TextButton(enabled = !loading, onClick = { pages++ }) { Text("Load more photos") } }
+            }
+        }
+        error?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
+    }
+}

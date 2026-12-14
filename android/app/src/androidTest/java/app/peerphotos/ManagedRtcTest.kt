@@ -15,10 +15,12 @@ import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class ManagedRtcTest {
-    @Test fun nativeWebRtcTransfersOriginalsBothWays() {
+    @Test fun automaticSyncTransfersOriginalsAndReusesConnectionProfile() {
         val certificate = HeldCertificate.Builder().commonName("localhost").addSubjectAlternativeName("localhost").build()
         val serverTLS = HandshakeCertificates.Builder().heldCertificate(certificate).build()
         val clientTLS = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
@@ -51,32 +53,34 @@ class ManagedRtcTest {
         // test deliberately verifies the direct ICE path; browser tests force
         // traffic through a real coturn server separately.
         val config = ManagedConfig("pk_live_peerphotos_instrumentation", listOf(IceServer(listOf("turn:127.0.0.1:9"), "test", "test")), server.url("/v1").toString().replace("https://", "wss://"))
-        val album = Album(AlbumState("album-native-rtc", "Native RTC", createdAt = 1700000000000, revision = Revision(1, "device-aaaaaaaa")), "00".repeat(31) + "01", webrtc = config)
-        val a = Repository(Device("device-aaaaaaaa", "Native A"), album); val b = Repository(Device("device-bbbbbbbb", "Native B"), album)
-        val first = a.add(ByteArray(190001) { (it % 251).toByte() }); val second = b.add(ByteArray(160033) { (it % 197).toByte() })
-        val factory = AndroidRtcFactory(InstrumentationRegistry.getInstrumentation().targetContext)
-        val executor = Executors.newFixedThreadPool(2); val waiting = CountDownLatch(1)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = File(context.cacheDir, "automatic-test-${newId()}")
+        val a = Library(context, File(directory, "a")); val b = Library(context, File(directory, "b"))
+        a.setManaged(null, config)
+        val id = a.createAlbum("Native automatic album")
+        assertEquals(config, a.album(id)?.webrtc)
+        b.join(Invites.parse(Invites.webLink(requireNotNull(a.album(id)))))
+        assertNull(b.state.value.internet)
+        fun add(library: Library, bytes: ByteArray): String {
+            val hash = Crypto.hash(bytes); library.savePhoto(PhotoInfo(hash, "test.jpg", "image/jpeg", 100, 100, bytes.size, 1700000000000), bytes, library.state.value.device); library.changeMembership(id, setOf(hash), true); return hash
+        }
+        val first = add(a, ByteArray(190001) { (it % 251).toByte() }); val second = add(b, ByteArray(160033) { (it % 197).toByte() })
+        val factory = AndroidRtcFactory(context)
+        val completed = CountDownLatch(2)
         fun client() = OkHttpClient.Builder().sslSocketFactory(clientTLS.sslSocketFactory(), clientTLS.trustManager).build()
-        val connectionA = ManagedSignaling(a.value, a.device, factory, { if (it.startsWith("Waiting")) waiting.countDown() }, client())
-        var connectionB: ManagedSignaling? = null
+        fun automatic(library: Library): AutomaticSync {
+            val gate = AtomicBoolean(false); val finished = AtomicBoolean(false)
+            return AutomaticSync(library, factory, { gate.compareAndSet(false, true) }, { gate.set(false) }, { if (it.contains("Up to date") && finished.compareAndSet(false, true)) completed.countDown() }, ::client)
+        }
+        val connectionA = automatic(a); val connectionB = automatic(b)
         try {
-            val futureA = executor.submit {
-                val initiator = connectionA.awaitConnection(); val session = PeerSession(connectionA.stream.input, connectionA.stream.output, a)
-                if (initiator) session.connect(album.state.id) else session.accept(album.state.id)
-                connectionA.finish()
-            }
-            assertTrue(waiting.await(10, TimeUnit.SECONDS))
-            val other = ManagedSignaling(b.value, b.device, factory, {}, client()); connectionB = other
-            val futureB = executor.submit {
-                val initiator = other.awaitConnection(); val session = PeerSession(other.stream.input, other.stream.output, b)
-                if (initiator) session.connect(album.state.id) else session.accept(album.state.id)
-                other.finish()
-            }
-            futureA.get(75, TimeUnit.SECONDS); futureB.get(75, TimeUnit.SECONDS)
-            assertArrayEquals(a.files.getValue(first), b.files.getValue(first)); assertArrayEquals(a.files.getValue(second), b.files.getValue(second))
-            assertEquals("Direct WebRTC", connectionA.path)
-            assertEquals(1, a.received); assertEquals(1, b.received)
-        } finally { connectionA.close(); connectionB?.close(); executor.shutdownNow(); server.close() }
+            connectionA.start(); connectionB.start()
+            assertTrue("${connectionA.states.value} / ${connectionB.states.value}", completed.await(75, TimeUnit.SECONDS))
+            assertArrayEquals(a.readPhoto(first), b.readPhoto(first)); assertArrayEquals(a.readPhoto(second), b.readPhoto(second))
+            assertEquals(2, a.state.value.photos.size); assertEquals(2, b.state.value.photos.size)
+            a.setAutoSync(id, false)
+            assertEquals(false, Library(context, File(directory, "a")).album(id)?.autoSync)
+        } finally { connectionA.stop(); connectionB.stop(); server.close(); directory.deleteRecursively() }
     }
     private class Repository(val device: Device, var value: Album) : SyncRepository {
         val files = mutableMapOf<String, ByteArray>(); val infos = mutableMapOf<String, PhotoInfo>(); var received = 0

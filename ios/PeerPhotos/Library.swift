@@ -10,8 +10,8 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
     private let lock = NSRecursiveLock()
     let directory: URL
     private let catalogURL: URL
-    init() throws {
-        var folder = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("PeerPhotos", isDirectory: true)
+    init(storageDirectory: URL? = nil) throws {
+        var folder = try storageDirectory ?? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("PeerPhotos", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
         var values = URLResourceValues(); values.isExcludedFromBackup = true; try folder.setResourceValues(values)
         directory = folder; catalogURL = folder.appendingPathComponent("catalog.json")
@@ -64,28 +64,36 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
     func createAlbum(_ title: String) throws -> String {
         let id = newID(); let secret = try PeerPhotosCrypto.randomHex()
         try check(!title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "Give your album a name")
-        try edit { state in state.albums[id] = Album(state: AlbumState(id: id, title: title.limited(120), description: "", createdAt: nowMillis(), revision: Revision(counter: 1, actor: state.device.id), entries: [:]), secret: secret) }
+        try edit { state in state.albums[id] = Album(state: AlbumState(id: id, title: title.limited(120), description: "", createdAt: nowMillis(), revision: Revision(counter: 1, actor: state.device.id), entries: [:]), secret: secret, relay: state.internet?.relay, webrtc: state.internet?.webrtc) }
         return id
     }
-    func join(_ invite: Invitation) throws -> String {
+    func join(_ invite: Invitation, autoSync: Bool = true) throws -> String {
         try edit { state in
             if var existing = state.albums[invite.album.id] {
                 try check(existing.secret == invite.secret, "Invitation does not match this album")
                 existing.relay = invite.webrtc != nil ? nil : invite.relay ?? existing.relay
                 existing.webrtc = invite.relay != nil ? nil : invite.webrtc ?? existing.webrtc
+                existing.autoSync = autoSync
                 state.albums[invite.album.id] = existing
-            } else { state.albums[invite.album.id] = Album(state: invite.album, secret: invite.secret, relay: invite.relay, webrtc: invite.webrtc) }
+            } else { state.albums[invite.album.id] = Album(state: invite.album, secret: invite.secret, relay: invite.relay, webrtc: invite.webrtc, autoSync: autoSync) }
         }
         return invite.album.id
     }
-    func setRelay(_ albumID: String, relay: RelayConfig?) throws {
+    func setRelay(_ albumID: String?, relay: RelayConfig?, useForNewAlbums: Bool = false) throws {
         try relay?.validate()
-        try edit { state in state.albums[albumID]?.relay = relay; state.albums[albumID]?.webrtc = nil }
+        try edit { state in
+            if let albumID { state.albums[albumID]?.relay = relay; state.albums[albumID]?.webrtc = nil }
+            if albumID == nil || useForNewAlbums { state.internet = relay.map { ConnectionProfile(relay: $0) } }
+        }
     }
-    func setManaged(_ albumID: String, config: ManagedConfig) throws {
+    func setManaged(_ albumID: String?, config: ManagedConfig, useForNewAlbums: Bool = false) throws {
         try config.validate()
-        try edit { state in state.albums[albumID]?.webrtc = config; state.albums[albumID]?.relay = nil }
+        try edit { state in
+            if let albumID { state.albums[albumID]?.webrtc = config; state.albums[albumID]?.relay = nil }
+            if albumID == nil || useForNewAlbums { state.internet = ConnectionProfile(webrtc: config) }
+        }
     }
+    func setAutoSync(_ albumID: String, enabled: Bool) throws { try edit { $0.albums[albumID]?.autoSync = enabled } }
     func changeMembership(_ albumID: String, ids: Set<String>, present: Bool) throws {
         try edit { state in
             guard var album = state.albums[albumID] else { throw PeerPhotosError("Album not found") }

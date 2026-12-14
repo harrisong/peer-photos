@@ -2,9 +2,11 @@ import { test, expect, type Page } from '@playwright/test';
 import { png, hash } from './helpers.mjs';
 import { publishableKey, startManagedFixture } from './managed-helper.mjs';
 
-async function join(page: Page, link: string) {
+async function join(page: Page, link: string, automatic = false) {
   await page.goto('/'); await page.getByRole('button', { name: 'Join album', exact: true }).click();
-  await page.getByLabel('Album invitation').fill(link); await page.getByRole('dialog').getByRole('button', { name: 'Join album', exact: true }).click();
+  await page.getByLabel('Album invitation').fill(link);
+  if (!automatic) await page.getByRole('dialog').getByRole('checkbox', { name: 'Sync automatically while open' }).uncheck();
+  await page.getByRole('dialog').getByRole('button', { name: 'Join album', exact: true }).click();
   await expect(page.getByRole('dialog')).not.toBeVisible();
 }
 async function add(page: Page, name: string, bytes: Buffer) {
@@ -42,6 +44,8 @@ for (const forceRelay of [false, true]) test(`managed WebRTC transfers originals
 });
 
 test('managed settings accept the provider URLs username and credential fields', async ({ page }) => {
+  const fixture = await startManagedFixture({ useTurn: false });
+  try {
   await page.goto('/'); await page.getByRole('button', { name: 'Albums', exact: true }).click(); await page.getByRole('button', { name: 'New album' }).click();
   await page.getByLabel('Album name', { exact: true }).fill('Connection settings'); await page.getByRole('dialog').getByRole('button', { name: 'Create album', exact: true }).click();
   await expect(page.getByRole('dialog')).not.toBeVisible(); await page.getByRole('button', { name: 'Sync album' }).click();
@@ -50,11 +54,60 @@ test('managed settings accept the provider URLs username and credential fields',
   await dialog.getByRole('combobox', { name: 'TURN configuration', exact: true }).selectOption('fields');
   await dialog.getByLabel('TURN / STUN URLs').fill('stun:stun.example.com:3478\nturn:turn.example.com:3478');
   await dialog.getByLabel('TURN username', { exact: true }).fill('my-username'); await dialog.getByLabel('TURN credential (password)').fill('my-password');
+  await dialog.getByText('Advanced connection options').click(); await dialog.getByLabel('Signaling server', { exact: true }).fill(fixture.url);
   await dialog.getByRole('button', { name: 'Save connection settings' }).click(); await expect(dialog).not.toBeVisible();
   await page.getByRole('button', { name: 'Share invitation', exact: true }).click();
   const link = await page.getByRole('dialog').getByRole('textbox', { name: 'Invitation link', exact: true }).inputValue();
-  const code = new URL(link).searchParams.get('invite')!; const invitation = JSON.parse(Buffer.from(code, 'base64url').toString());
+  const code = new URLSearchParams(new URL(link).hash.slice(1)).get('invite')!; const invitation = JSON.parse(Buffer.from(code, 'base64url').toString());
   expect(invitation.version).toBe(2); expect(invitation.webrtc.iceServers[0].username).toBe('my-username'); expect(invitation.webrtc.iceServers[0].credential).toBe('my-password');
+  expect(new URL(link).protocol).toBe('https:');
+  await page.getByRole('button', { name: 'Show QR code' }).click(); await expect(page.getByAltText('Album invitation QR code')).toBeVisible();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('button', { name: /^Albums\b/ }).click(); await page.getByRole('button', { name: 'New album' }).click();
+  await page.getByLabel('Album name', { exact: true }).fill('Reuses connection'); await page.getByRole('dialog').getByRole('button', { name: 'Create album', exact: true }).click();
+  await page.getByRole('button', { name: 'Add people', exact: true }).click();
+  const inherited = await page.getByRole('dialog').getByRole('textbox', { name: 'Invitation link' }).inputValue();
+  const inheritedCode = new URLSearchParams(new URL(inherited).hash.slice(1)).get('invite')!;
+  expect(JSON.parse(Buffer.from(inheritedCode, 'base64url').toString()).webrtc).toEqual(invitation.webrtc);
+  } finally { await fixture.close(); }
+});
+
+test('joining automatically syncs through TURN, follows new photos, and respects pause', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const fixture = await startManagedFixture();
+  const a = await browser.newContext(); const b = await browser.newContext();
+  const one = await a.newPage(); const two = await b.newPage();
+  await two.addInitScript(() => { Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('Received-photos', { create: true }) }); });
+  const invitation = (id: string) => 'peerphotos://join?invite=' + Buffer.from(JSON.stringify({ version: 2, album: { id, title: id, description: '', createdAt: 1700000000000, revision: { counter: 1, actor: 'device-fixture-0001' }, entries: {} }, secret: '00'.repeat(31) + '01', webrtc: { publishableKey, signalingUrl: fixture.url, forceRelay: true, iceServers: fixture.servers } })).toString('base64url');
+  try {
+    await join(one, invitation('automatic-album-001'), true);
+    const original = png(88); await add(one, 'Automatic.png', original);
+    await two.goto('/'); await two.getByRole('button', { name: 'Laptop storage settings' }).click();
+    await two.getByRole('button', { name: 'Choose Pictures or another folder' }).click();
+    await expect(two.getByRole('status').filter({ hasText: 'Folder up to date' })).toBeVisible();
+    // The owner is already listening; the invited device only joins the album.
+    await join(two, invitation('automatic-album-001'), true);
+    await expect(two.getByRole('button', { name: 'View Automatic.png' })).toBeVisible({ timeout: 45000 });
+    await expect.poll(() => two.evaluate(async name => {
+      try { const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle('Received-photos'); const file = await (await directory.getFileHandle(name)).getFile(); return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())), byte => byte.toString(16).padStart(2, '0')).join(''); } catch { return ''; }
+    }, `Automatic-${hash(original).slice(0, 16)}.png`)).toBe(hash(original));
+    await expect(one.getByRole('status').filter({ hasText: 'Up to date' }).first()).toBeVisible();
+    await two.getByRole('checkbox', { name: 'Sync automatically while open' }).uncheck();
+    await expect(two.getByRole('status').filter({ hasText: 'Automatic sync paused' })).toBeVisible();
+    await add(one, 'Later.png', png(89));
+    await expect(two.getByRole('button', { name: 'View Later.png' })).not.toBeVisible();
+    await two.getByRole('checkbox', { name: 'Sync automatically while open' }).check();
+    await expect(two.getByRole('button', { name: 'View Later.png' })).toBeVisible({ timeout: 45000 });
+    await two.getByRole('button', { name: 'View Automatic.png' }).click();
+    const download = two.waitForEvent('download'); await two.getByRole('button', { name: 'Download original' }).click();
+    const fs = await import('node:fs'); expect(hash(fs.readFileSync((await (await download).path())!))).toBe(hash(original));
+    expect(JSON.stringify(fixture.messages)).toContain('typ relay');
+    await two.getByRole('button', { name: 'Close dialog' }).click();
+    // Another album must also rendezvous; it cannot be stuck behind an idle album.
+    await join(one, invitation('automatic-album-002'), true); await add(one, 'Other-album.png', png(90));
+    await join(two, invitation('automatic-album-002'), true);
+    await expect(two.getByRole('button', { name: 'View Other-album.png' })).toBeVisible({ timeout: 45000 });
+  } finally { await a.close(); await b.close(); await fixture.close(); }
 });
 
 test('cancelling during screen wake-up prevents a managed connection from starting', async ({ page }) => {

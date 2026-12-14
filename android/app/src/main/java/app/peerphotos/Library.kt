@@ -16,8 +16,8 @@ import java.nio.file.StandardCopyOption
 import java.text.SimpleDateFormat
 import java.util.Locale
 
-class Library(private val context: Context) : SyncRepository {
-    private val directory = File(context.noBackupFilesDir, "peerphotos").apply { mkdirs() }
+class Library(private val context: Context, storageDirectory: File = File(context.noBackupFilesDir, "peerphotos")) : SyncRepository {
+    private val directory = storageDirectory.apply { mkdirs() }
     private val catalogFile = File(directory, "catalog.json")
     private val mutable = MutableStateFlow(if (catalogFile.exists()) json.decodeFromString<Catalog>(catalogFile.readText()) else Catalog())
     val state = mutable.asStateFlow()
@@ -74,28 +74,32 @@ class Library(private val context: Context) : SyncRepository {
     fun createAlbum(title: String): String {
         require(title.isNotBlank())
         val id = newId()
-        edit { catalog -> catalog.copy(albums = catalog.albums + (id to Album(AlbumState(id, title.trim().limited(120), createdAt = System.currentTimeMillis(), revision = Revision(1, catalog.device.id)), Crypto.randomHex()))) }
+        edit { catalog -> catalog.copy(albums = catalog.albums + (id to Album(AlbumState(id, title.trim().limited(120), createdAt = System.currentTimeMillis(), revision = Revision(1, catalog.device.id)), Crypto.randomHex(), relay = catalog.internet?.relay, webrtc = catalog.internet?.webrtc))) }
         return id
     }
-    fun join(invite: Invitation): String {
+    fun join(invite: Invitation, autoSync: Boolean = true): String {
         edit { catalog ->
             val existing = catalog.albums[invite.album.id]
             require(existing == null || existing.secret == invite.secret) { "Invitation does not match this album" }
             if (existing != null) catalog.copy(albums = catalog.albums + (invite.album.id to existing.copy(
                 relay = if (invite.webrtc != null) null else invite.relay ?: existing.relay,
                 webrtc = if (invite.relay != null) null else invite.webrtc ?: existing.webrtc,
-            ))) else catalog.copy(albums = catalog.albums + (invite.album.id to Album(invite.album, invite.secret, relay = invite.relay, webrtc = invite.webrtc)))
+                autoSync = autoSync,
+            ))) else catalog.copy(albums = catalog.albums + (invite.album.id to Album(invite.album, invite.secret, relay = invite.relay, webrtc = invite.webrtc, autoSync = autoSync)))
         }
         return invite.album.id
     }
-    fun setRelay(albumId: String, relay: RelayConfig?) {
+    fun setRelay(albumId: String?, relay: RelayConfig?, useForNewAlbums: Boolean = false) {
         relay?.validate()
-        edit { catalog -> val album = requireNotNull(catalog.albums[albumId]); catalog.copy(albums = catalog.albums + (albumId to album.copy(relay = relay, webrtc = null))) }
+        edit { catalog -> catalog.copy(internet = if (albumId == null || useForNewAlbums) relay?.let { ConnectionProfile(relay = it) } else catalog.internet,
+            albums = if (albumId == null) catalog.albums else catalog.albums + (albumId to requireNotNull(catalog.albums[albumId]).copy(relay = relay, webrtc = null))) }
     }
-    fun setManaged(albumId: String, config: ManagedConfig) {
+    fun setManaged(albumId: String?, config: ManagedConfig, useForNewAlbums: Boolean = false) {
         config.validate()
-        edit { catalog -> val album = requireNotNull(catalog.albums[albumId]); catalog.copy(albums = catalog.albums + (albumId to album.copy(webrtc = config, relay = null))) }
+        edit { catalog -> catalog.copy(internet = if (albumId == null || useForNewAlbums) ConnectionProfile(webrtc = config) else catalog.internet,
+            albums = if (albumId == null) catalog.albums else catalog.albums + (albumId to requireNotNull(catalog.albums[albumId]).copy(webrtc = config, relay = null))) }
     }
+    fun setAutoSync(albumId: String, enabled: Boolean) = edit { catalog -> catalog.copy(albums = catalog.albums + (albumId to requireNotNull(catalog.albums[albumId]).copy(autoSync = enabled))) }
     fun changeMembership(albumId: String, ids: Set<String>, present: Boolean) = edit { catalog ->
         val album = requireNotNull(catalog.albums[albumId])
         val revision = album.state.next(catalog.device.id)

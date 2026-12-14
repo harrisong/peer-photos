@@ -4,9 +4,11 @@ import { errorMessage, parseIceServers, type Album, type IceServer } from '../co
 import type { BrowserLibrary } from '../storage/library';
 import { Modal } from './components';
 
-export function InternetSettings({ album, library, close }: { album: Album; library: BrowserLibrary; close: () => void }) {
-  const configured = album.webrtc;
-  const [mode, setMode] = useState(configured || !album.relay ? 'managed' : 'relay');
+export function InternetSettings({ album, library, close }: { album?: Album; library: BrowserLibrary; close: () => void }) {
+  const profile = album && (album.webrtc || album.relay) ? album : library.catalog.internet;
+  const configured = profile?.webrtc;
+  const [useDefault, setUseDefault] = useState(true);
+  const [mode, setMode] = useState(configured || !profile?.relay ? 'managed' : 'relay');
   const [key, setKey] = useState(configured?.publishableKey ?? '');
   const [iceMode, setIceMode] = useState(configured?.iceServers.length ? (configured.iceServers.length > 1 ? 'json' : 'fields') : 'auto');
   const [urls, setUrls] = useState(configured?.iceServers.flatMap(server => server.urls).join('\n') ?? '');
@@ -16,20 +18,22 @@ export function InternetSettings({ album, library, close }: { album: Album; libr
   const [prefix, setPrefix] = useState(configured?.channelPrefix ?? 'peerphotos-');
   const [signaling, setSignaling] = useState(configured?.signalingUrl ?? 'wss://rms.metered.ca/v1');
   const [force, setForce] = useState(configured?.forceRelay ?? false);
-  const [url, setUrl] = useState(album.relay?.url ?? ''); const [token, setToken] = useState(album.relay?.accessToken ?? '');
+  const [url, setUrl] = useState(profile?.relay?.url ?? ''); const [token, setToken] = useState(profile?.relay?.accessToken ?? '');
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   async function save(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError('');
     try {
-      if (mode === 'relay') await library.setRelay(album.state.id, { url: url.trim(), accessToken: token.trim() });
+      if (mode === 'relay') await library.setRelay(album?.state.id, { url: url.trim(), accessToken: token.trim() }, useDefault);
       else {
         const iceServers: IceServer[] = iceMode === 'auto' ? [] : iceMode === 'json' ? parseIceServers(iceJson) : parseIceServers([{ urls: urls.trim().split(/[\s,]+/).filter(Boolean), username: username || undefined, credential: credential || undefined }]);
-        await library.setManaged(album.state.id, { publishableKey: key.trim(), iceServers, channelPrefix: prefix.trim(), signalingUrl: signaling.trim(), forceRelay: force });
+        await library.setManaged(album?.state.id, { publishableKey: key.trim(), iceServers, channelPrefix: prefix.trim(), signalingUrl: signaling.trim(), forceRelay: force }, useDefault);
       }
       close();
     } catch (error) { setError(errorMessage(error)); } finally { setBusy(false); }
   }
   return <Modal title="Internet connection settings" close={close}><form onSubmit={event => void save(event)}>
+    <p className="dialog-copy">Set up once. New albums reuse your saved connection; invited people receive the settings automatically.</p>
+    {!album && !library.catalog.internet && Object.values(library.catalog.albums).filter(item => item.webrtc || item.relay).map(item => <button type="button" className="button secondary" key={item.state.id} onClick={() => { void (item.webrtc ? library.setManaged(undefined, item.webrtc) : library.setRelay(undefined, item.relay!)).then(close).catch(error => setError(errorMessage(error))); }}>Use connection from {item.state.title}</button>)}
     <label className="field">Connection method<select value={mode} onChange={event => setMode(event.target.value)}><option value="managed">Managed WebRTC — Metered</option><option value="relay">Self-hosted PeerPhotos relay</option></select></label>
     {mode === 'managed' ? <>
       <p className="dialog-copy"><Globe2 size={16} /> Connect directly when possible, with TURN fallback. No server of your own is required.</p>
@@ -42,6 +46,8 @@ export function InternetSettings({ album, library, close }: { album: Album; libr
       <details className="connection-advanced"><summary>Advanced connection options</summary><label className="field">Channel prefix<input value={prefix} onChange={event => setPrefix(event.target.value)} /></label><label className="field">Signaling server<input type="url" value={signaling} onChange={event => setSignaling(event.target.value)} /></label><label className="checkbox-field"><input type="checkbox" checked={force} onChange={event => setForce(event.target.checked)} />Force TURN relay (for testing or restrictive networks)</label></details>
     </> : <><p className="dialog-copy">Use the address and access token from your PeerPhotos relay operator.</p><label className="field">Relay address<input required type="url" value={url} onChange={event => setUrl(event.target.value)} placeholder="wss://relay.example.com/ws" /></label><label className="field">Relay access token<input required type="password" value={token} onChange={event => setToken(event.target.value)} autoComplete="off" /></label></>}
     <p className="form-note"><LockKeyhole size={15} />These settings are shared in album invitations. Share a fresh link after changing them. Provider usage limits apply; originals remain on your devices.</p>
+    {album && <label className="checkbox-field"><input type="checkbox" checked={useDefault} onChange={event => setUseDefault(event.target.checked)} />Use this connection for new albums</label>}
+    {profile && <button type="button" className="button subtle" onClick={() => { void library.setRelay(album?.state.id, null).then(close).catch(error => setError(errorMessage(error))); }}>{album ? 'Disable internet sharing here' : 'Remove saved default'}</button>}
     {error && <p className="form-error" role="alert">{error}</p>}<div className="modal-actions"><button type="button" className="button secondary" onClick={close}>Cancel</button><button className="button primary" disabled={busy}>Save connection settings</button></div>
   </form></Modal>;
 }

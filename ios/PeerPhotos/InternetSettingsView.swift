@@ -3,7 +3,9 @@ import SwiftUI
 struct InternetSettingsView: View {
     @EnvironmentObject var library: Library
     @Environment(\.dismiss) private var dismiss
-    let album: Album
+    var album: Album? = nil
+    private var profile: ConnectionProfile? { if let album, album.relay != nil || album.webrtc != nil { return ConnectionProfile(relay: album.relay, webrtc: album.webrtc) }; return library.catalog.internet }
+    @State private var useDefault = true
     @State private var managed = true
     @State private var key = ""
     @State private var iceMode = 0
@@ -20,6 +22,12 @@ struct InternetSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section { Text("Set up once. New albums reuse your saved connection; invited people receive the settings automatically.") }
+                if album == nil && library.catalog.internet == nil {
+                    Section("Use a working connection") { ForEach(library.catalog.albums.values.filter { $0.webrtc != nil || $0.relay != nil }.sorted { $0.state.title < $1.state.title }) { existing in
+                        Button(existing.state.title) { do { if let config = existing.webrtc { try library.setManaged(nil, config: config) } else { try library.setRelay(nil, relay: existing.relay) }; dismiss() } catch { self.error = error.localizedDescription } }
+                    } }
+                }
                 Section { Picker("Connection method", selection: $managed) { Text("Managed WebRTC — Metered").tag(true); Text("Self-hosted PeerPhotos relay").tag(false) } }
                 if managed {
                     Section {
@@ -45,19 +53,20 @@ struct InternetSettingsView: View {
                     } header: { Text("Self-hosted relay") } footer: { Text("Get these settings from your PeerPhotos relay operator.") }
                 }
                 Section { Text("New invitations include these connection settings. Share a fresh invitation after changes. Photos stay on your devices, encrypted end to end.") }
-                if album.relay != nil || album.webrtc != nil { Button("Disable internet sharing here", role: .destructive) { save(disable: true) } }
+                if album != nil { Toggle("Use this connection for new albums", isOn: $useDefault) }
+                if profile != nil { Button(album == nil ? "Remove saved default" : "Disable internet sharing here", role: .destructive) { save(disable: true) } }
             }
             .navigationTitle("Internet connection").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Save") { save() } } }
             .onAppear {
-                managed = album.webrtc != nil || album.relay == nil
-                if let config = album.webrtc {
+                managed = profile?.webrtc != nil || profile?.relay == nil
+                if let config = profile?.webrtc {
                     key = config.publishableKey; iceMode = config.iceServers.isEmpty ? 0 : config.iceServers.count > 1 ? 2 : 1
                     urls = config.iceServers.flatMap(\.urls).joined(separator: "\n"); username = config.iceServers.compactMap(\.username).first ?? ""; credential = config.iceServers.compactMap(\.credential).first ?? ""
                     let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]; iceJSON = (try? encoder.encode(config.iceServers)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
                     prefix = config.channelPrefix; signaling = config.signalingUrl; force = config.forceRelay
                 }
-                url = album.relay?.url ?? ""; token = album.relay?.accessToken ?? ""
+                url = profile?.relay?.url ?? ""; token = profile?.relay?.accessToken ?? ""
             }
             .errorAlert($error)
         }
@@ -72,8 +81,8 @@ struct InternetSettingsView: View {
                 managedConfig = ManagedConfig(publishableKey: key.trimmingCharacters(in: .whitespacesAndNewlines), iceServers: servers, signalingUrl: signaling.trimmingCharacters(in: .whitespacesAndNewlines), channelPrefix: prefix.trimmingCharacters(in: .whitespacesAndNewlines), forceRelay: force)
             } else { managedConfig = nil }
             let relay = disable ? nil : RelayConfig(url: url.trimmingCharacters(in: .whitespacesAndNewlines), accessToken: token.trimmingCharacters(in: .whitespacesAndNewlines))
-            let repository = library; let albumID = album.id
-            Task { do { try await Task.detached { if let config = managedConfig { try repository.setManaged(albumID, config: config) } else { try repository.setRelay(albumID, relay: relay) } }.value; dismiss() } catch { self.error = error.localizedDescription } }
+            let repository = library; let albumID = album?.id; let saveDefault = useDefault && !disable
+            Task { do { try await Task.detached { if let config = managedConfig { try repository.setManaged(albumID, config: config, useForNewAlbums: saveDefault) } else { try repository.setRelay(albumID, relay: relay, useForNewAlbums: saveDefault) } }.value; dismiss() } catch { self.error = error.localizedDescription } }
         } catch { self.error = error.localizedDescription }
     }
 }

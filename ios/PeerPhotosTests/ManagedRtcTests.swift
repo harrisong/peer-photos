@@ -2,6 +2,31 @@ import XCTest
 @testable import PeerPhotos
 
 final class ManagedRtcTests: XCTestCase {
+    @MainActor func testAutomaticAlbumsTransferWithoutManualSync() async throws {
+        guard let url = ProcessInfo.processInfo.environment["PEERPHOTOS_SIGNAL_URL"] else { throw XCTSkip("Run the managed signaling fixture") }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(newID())
+        let a = try Library(storageDirectory: directory.appendingPathComponent("a")); let b = try Library(storageDirectory: directory.appendingPathComponent("b"))
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let config = ManagedConfig(publishableKey: "pk_live_peerphotos_test_fixture", iceServers: [IceServer(urls: ["turn:127.0.0.1:9"], username: "test", credential: "test")], signalingUrl: url)
+        try a.setManaged(nil, config: config)
+        let id = try a.createAlbum("Automatic native album")
+        XCTAssertEqual(a.album(id)?.webrtc, config)
+        _ = try b.join(Invites.parse(Invites.webLink(a.album(id)!).absoluteString))
+        XCTAssertNil(b.snapshot.internet)
+        let bytes = Data((0..<190001).map { UInt8($0 % 251) }); let hash = PeerPhotosCrypto.hash(bytes)
+        try a.savePhoto(PhotoInfo(id: hash, fileName: "test.jpg", mimeType: "image/jpeg", width: 100, height: 100, size: bytes.count, takenAt: 1700000000000, caption: ""), bytes: bytes, peer: a.snapshot.device)
+        try a.changeMembership(id, ids: [hash], present: true)
+        let doneA = expectation(description: "Owner synchronized"); let doneB = expectation(description: "Invited device synchronized")
+        var busyA = false; var busyB = false; var finishedA = false; var finishedB = false
+        let first = AutomaticSync(library: a, reserve: { if busyA { return false }; busyA = true; return true }, release: { busyA = false }, progress: { if $0.contains("Up to date") && !finishedA { finishedA = true; doneA.fulfill() } })
+        let second = AutomaticSync(library: b, reserve: { if busyB { return false }; busyB = true; return true }, release: { busyB = false }, progress: { if $0.contains("Up to date") && !finishedB { finishedB = true; doneB.fulfill() } })
+        defer { first.stop(); second.stop() }
+        first.start(); second.start()
+        await fulfillment(of: [doneA, doneB], timeout: 45)
+        XCTAssertEqual(try b.readPhoto(hash), bytes)
+        try b.setAutoSync(id, enabled: false)
+        XCTAssertEqual(try Library(storageDirectory: directory.appendingPathComponent("b")).album(id)?.autoSync, false)
+    }
     @MainActor func testNativeManagedDataChannel() async throws {
         guard let url = ProcessInfo.processInfo.environment["PEERPHOTOS_SIGNAL_URL"] else {
             throw XCTSkip("Run node ios/run-tests.mjs with SIMULATOR_ID to test the managed WSS/RTC adapter")

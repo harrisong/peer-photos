@@ -27,11 +27,13 @@ enum PhotoCollection: String { case all = "All photos", favorites = "Favorites",
 
 struct GalleryView: View {
     @EnvironmentObject var library: Library
+    @EnvironmentObject var nearby: NearbySync
     var collection: PhotoCollection = .all
     var albumID: String? = nil
     @State private var query = ""
     @State private var viewing: PhotoSelection?
     @State private var choosing = false
+    @State private var people = false
     @State private var rename = false
     @State private var albumName = ""
     @State private var error: String?
@@ -62,9 +64,10 @@ struct GalleryView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("\(photos.count) on this device · \(album.state.activeIDs.count) in album").foregroundStyle(.secondary)
                         HStack {
-                            Button { choosing = true } label: { Label("From library", systemImage: "plus") }.buttonStyle(.bordered)
+                            Button { choosing = true } label: { Label("In PeerPhotos", systemImage: "plus") }.buttonStyle(.bordered)
                             NavigationLink { NearbyView(initialAlbumID: album.id) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }.buttonStyle(.borderedProminent)
                         }
+                        AlbumSyncControls(automatic: nearby.automatic, album: album)
                     }.padding(.horizontal)
                 } else if collection == .all {
                     Label("Your memories. On your devices.", systemImage: "lock.iphone").font(.subheadline.weight(.medium)).foregroundStyle(.teal).padding(.horizontal)
@@ -95,14 +98,15 @@ struct GalleryView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 ImportPhotosButton(albumID: albumID)
-                if let album, let link = try? Invites.create(album) {
-                    ShareLink(item: link) { Label("Invite", systemImage: "person.badge.plus") }
+                if let album {
+                    Button { people = true } label: { Label("Add people", systemImage: "person.badge.plus") }
                     Button { albumName = album.state.title; rename = true } label: { Label("Rename", systemImage: "pencil") }
                 }
             }
         }
         .fullScreenCover(item: $viewing) { PhotoViewer(selection: $0, albumID: albumID) }
         .sheet(isPresented: $choosing) { if let album { ChoosePhotosView(albumID: album.id) } }
+        .sheet(isPresented: $people) { if let album { AddPeopleView(albumID: album.id) } }
         .alert("Rename album", isPresented: $rename) {
             TextField("Album name", text: $albumName)
             Button("Save") { if let album { mutate { try library.renameAlbum(album.id, title: albumName) } } }
@@ -223,6 +227,7 @@ struct JoinAlbumView: View {
     var initial = ""
     var joined: () -> Void
     @State private var link = ""
+    @State private var automatic = true
     @State private var error: String?
     private var invitation: Invitation? { try? Invites.parse(link) }
     var body: some View {
@@ -239,10 +244,11 @@ struct JoinAlbumView: View {
                     if let managed = invitation.webrtc { Text("Managed WebRTC: \(URL(string: managed.signalingUrl)?.host ?? managed.signalingUrl)").font(.footnote) }
                 } }
                 Section { Text("Anyone with this link can join and contribute. Share it with people you trust.").font(.footnote).foregroundStyle(.secondary) }
+                Toggle("Sync automatically while open", isOn: $automatic)
                 if let error { Text(error).foregroundStyle(.red) }
                 Button("Join album") {
                     Task {
-                        do { let invite = try Invites.parse(link); _ = try await Task.detached { try library.join(invite) }.value; joined(); dismiss() }
+                        do { let invite = try Invites.parse(link); let repository = library; let enabled = automatic; _ = try await Task.detached { try repository.join(invite, autoSync: enabled) }.value; joined(); dismiss() }
                         catch { self.error = error.localizedDescription }
                     }
                 }.disabled(invitation == nil)
@@ -276,7 +282,7 @@ struct NearbyView: View {
                 if albums.isEmpty { Text("Create or join an album first.").foregroundStyle(.secondary) }
                 else {
                     Picker("Album", selection: $selection) { ForEach(albums) { Text($0.state.title).tag($0.id) } }
-                    if let album, let link = try? Invites.create(album) { ShareLink(item: link) { Label("Share album invitation", systemImage: "link") } }
+                    if let album, let link = try? Invites.webLink(album) { ShareLink(item: link) { Label("Share album invitation", systemImage: "link") } }
                 }
             }
             if let album {
@@ -289,7 +295,8 @@ struct NearbyView: View {
                         Button("Internet sync", systemImage: "globe") { nearby.connectInternet(albumID: album.id) }.disabled(nearby.busy)
                     } else { Text("Set up Metered signaling and TURN, or choose your own PeerPhotos relay.") }
                     Button(album.relay == nil && album.webrtc == nil ? "Set up" : "Edit settings") { configuring = true }.disabled(nearby.busy)
-                } header: { Text("Internet sharing") } footer: { Text("Both members tap Internet sync for this album. Originals stay on your devices; provider connection and TURN usage limits apply.") }
+                    AlbumSyncControls(automatic: nearby.automatic, album: album)
+                } header: { Text("Internet sharing") } footer: { Text("Keep the apps open. Shared albums sync automatically. Provider connection and TURN usage limits apply.") }
             }
             Section("Nearby · direct Wi-Fi") {
                 if nearby.peers.isEmpty { HStack { ProgressView(); Text("Looking for nearby devices…").foregroundStyle(.secondary) } }
@@ -315,6 +322,7 @@ struct NearbyView: View {
 struct LibraryView: View {
     @EnvironmentObject var library: Library
     @State private var renaming = false
+    @State private var internet = false
     @State private var name = ""
     @State private var error: String?
     var body: some View {
@@ -333,12 +341,14 @@ struct LibraryView: View {
                 NavigationLink { GalleryView(collection: .trash) } label: { Label("Trash", systemImage: "trash") }
             }
             Section("Your device") { Button { name = library.catalog.device.name; renaming = true } label: { LabeledContent("Device name", value: library.catalog.device.name) } }
+            Section { Button { internet = true } label: { LabeledContent("Internet sharing", value: library.catalog.internet == nil ? "Set up once" : "Saved for new albums") } }
             Section("About your copies") {
                 Text("A shared album is backed up only after another device saves its photos. Copy counts show the last successful sync, not whether a device still has the file. Deleting PeerPhotos removes this device's library.")
                 Text("Search is local: filenames, captions, dates, and album names. Trash stays until you delete it permanently. Favorites and archive choices stay private to this device.")
             }.font(.subheadline).foregroundStyle(.secondary)
         }
         .navigationTitle("Your library")
+        .sheet(isPresented: $internet) { InternetSettingsView() }
         .alert("Device name", isPresented: $renaming) {
             TextField("Name", text: $name)
             Button("Save") { let value = name.trimmingCharacters(in: .whitespacesAndNewlines).limited(80); Task { do { try await Task.detached { try library.edit { $0.device.name = value.isEmpty ? "My iPhone" : value } }.value } catch { self.error = error.localizedDescription } } }

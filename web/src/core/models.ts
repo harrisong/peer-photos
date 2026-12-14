@@ -81,9 +81,10 @@ export type Inventory = z.infer<typeof inventorySchema>;
 export type Invitation = z.infer<typeof invitationSchema>;
 export type Message = z.infer<typeof messageSchema>;
 export type PeerCopy = { name: string; lastSeen: number };
-export type Album = { state: AlbumState; secret: string; peers: Record<string, PeerCopy>; relay?: RelayConfig | null; webrtc?: ManagedConfig | null };
+export type Album = { state: AlbumState; secret: string; peers: Record<string, PeerCopy>; relay?: RelayConfig | null; webrtc?: ManagedConfig | null; autoSync?: boolean };
+export type ConnectionProfile = { relay?: RelayConfig | null; webrtc?: ManagedConfig | null };
 export type Photo = { info: PhotoInfo; importedAt: number; favorite: boolean; archived: boolean; trashedAt: number | null; copies: Record<string, PeerCopy> };
-export type Catalog = { version: 1; device: Device; albums: Record<string, Album>; photos: Record<string, Photo> };
+export type Catalog = { version: 1; device: Device; albums: Record<string, Album>; photos: Record<string, Photo>; internet?: ConnectionProfile | null };
 
 export function activeIds(album: AlbumState): string[] { return Object.keys(album.entries).filter(id => album.entries[id]?.present); }
 export function compareRevision(a: Revision, b: Revision): number { return a.counter - b.counter || (a.actor < b.actor ? -1 : a.actor > b.actor ? 1 : 0); }

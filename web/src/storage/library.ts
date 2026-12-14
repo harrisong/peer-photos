@@ -125,15 +125,16 @@ export class BrowserLibrary implements Repository {
     const id = crypto.randomUUID(); const secret = randomHex();
     await this.mutate(draft => {
       if (!title.trim()) throw new Error('Give the album a name');
-      draft.albums[id] = { state: { id, title: limited(title.trim(), 120), description: '', createdAt: Date.now(), revision: { counter: 1, actor: draft.device.id }, entries: {} }, secret, peers: {} };
+      draft.albums[id] = { state: { id, title: limited(title.trim(), 120), description: '', createdAt: Date.now(), revision: { counter: 1, actor: draft.device.id }, entries: {} }, secret, peers: {}, relay: draft.internet?.relay, webrtc: draft.internet?.webrtc };
     });
     return id;
   }
-  async join(invitation: Invitation): Promise<string> {
+  async join(invitation: Invitation, autoSync = true): Promise<string> {
     await this.mutate(draft => {
       const old = draft.albums[invitation.album.id];
       if (old && old.secret !== invitation.secret) throw new Error('This invitation conflicts with your existing album');
       draft.albums[invitation.album.id] = old ? { ...old, relay: invitation.webrtc ? null : invitation.relay ?? old.relay, webrtc: invitation.relay ? null : invitation.webrtc ?? old.webrtc } : { state: invitation.album, secret: invitation.secret, peers: {}, relay: invitation.relay, webrtc: invitation.webrtc };
+      draft.albums[invitation.album.id]!.autoSync = autoSync;
     });
     return invitation.album.id;
   }
@@ -143,14 +144,15 @@ export class BrowserLibrary implements Repository {
       album.state = { ...album.state, title: limited(title.trim(), 120), description: limited(description, 1000), revision: nextRevision(album.state, draft.device.id) };
     });
   }
-  async setRelay(albumId: string, config: RelayConfig | null): Promise<void> {
+  async setRelay(albumId: string | undefined, config: RelayConfig | null, useForNewAlbums = false): Promise<void> {
     if (config) relaySchema.parse(config);
-    await this.mutate(draft => { const album = draft.albums[albumId]; if (!album) throw new Error('Album not found'); album.relay = config; album.webrtc = null; });
+    await this.mutate(draft => { if (albumId) { const album = draft.albums[albumId]; if (!album) throw new Error('Album not found'); album.relay = config; album.webrtc = null; } if (!albumId || useForNewAlbums) draft.internet = config ? { relay: config } : null; });
     }
-  async setManaged(albumId: string, value: ManagedConfig): Promise<void> {
+  async setManaged(albumId: string | undefined, value: ManagedConfig, useForNewAlbums = false): Promise<void> {
     const config = managedSchema.parse(value);
-    await this.mutate(draft => { const album = draft.albums[albumId]; if (!album) throw new Error('Album not found'); album.webrtc = config; album.relay = null; });
+    await this.mutate(draft => { if (albumId) { const album = draft.albums[albumId]; if (!album) throw new Error('Album not found'); album.webrtc = config; album.relay = null; } if (!albumId || useForNewAlbums) draft.internet = { webrtc: config }; });
   }
+  async setAutoSync(albumId: string, enabled: boolean): Promise<void> { await this.mutate(draft => { const album = draft.albums[albumId]; if (album) album.autoSync = enabled; }); }
   async changeMembership(albumId: string, ids: string[], present: boolean): Promise<void> { await this.mutate(draft => setMembership(draft, albumId, ids, present)); }
   async changePhotos(ids: string[], change: Partial<Pick<Photo, 'favorite' | 'archived' | 'trashedAt'>>): Promise<void> { await this.mutate(draft => { for (const id of ids) if (draft.photos[id]) Object.assign(draft.photos[id], change); }); }
   async caption(id: string, caption: string): Promise<void> { await this.mutate(draft => { if (draft.photos[id]) draft.photos[id].info.caption = limited(caption, 1000); }); }
@@ -229,7 +231,7 @@ function exportName(info: PhotoInfo): string {
   const extension = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'image/gif': 'gif', 'image/avif': 'avif' } as Record<string, string>)[info.mimeType] ?? 'jpg';
   return `${base}-${info.id.slice(0, 16)}.${extension}`;
 }
-async function exportWithoutOverwriting(folder: FileSystemDirectoryHandle, info: PhotoInfo, blob: Blob): Promise<void> {
+export async function exportWithoutOverwriting(folder: FileSystemDirectoryHandle, info: PhotoInfo, blob: Blob): Promise<void> {
   const originalName = exportName(info);
   for (let suffix = 0; suffix < 1000; suffix++) {
     const name = suffix ? originalName.replace(/\.(\w+)$/, ` (${suffix}).$1`) : originalName;

@@ -7,6 +7,7 @@ import WebRTC
     private let device: Device
     private let config: ManagedConfig
     private let progress: (String) -> Void
+    private let reserve: () -> Bool
     nonisolated private let stream = PeerByteStream()
     nonisolated private let channelGate = ChannelGate()
     private var urlSession: URLSession?
@@ -29,9 +30,9 @@ import WebRTC
     private var finishAcknowledged = false
     private(set) var path = "WebRTC"
 
-    init(album: Album, device: Device, progress: @escaping (String) -> Void) throws {
+    init(album: Album, device: Device, reserve: @escaping () -> Bool = { true }, progress: @escaping (String) -> Void) throws {
         guard let config = album.webrtc else { throw PeerPhotosError("Set up managed WebRTC first") }
-        try config.validate(); self.album = album; self.device = device; self.config = config; self.progress = progress
+        try config.validate(); self.album = album; self.device = device; self.config = config; self.progress = progress; self.reserve = reserve
         super.init()
     }
     func connect() async throws -> Bool {
@@ -132,6 +133,7 @@ import WebRTC
     }
     private func sdp(_ payload: [String: Any]) throws -> String { guard let value = payload["sdp"] as? String, (10...48000).contains(value.utf8.count) else { throw PeerPhotosError("Invalid session description") }; return value }
     private func setup(remote: String, session: String, caller: Bool) throws {
+        try check(reserve(), "Another album is syncing; queued for retry")
         remoteID = remote; sessionID = session; initiator = caller
         progress(config.forceRelay ? "Connecting through TURN…" : "Finding a direct WebRTC path, with TURN fallback…")
         let configuration = RTCConfiguration(); configuration.sdpSemantics = .unifiedPlan; configuration.iceTransportPolicy = config.forceRelay ? .relay : .all

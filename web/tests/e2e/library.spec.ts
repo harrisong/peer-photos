@@ -15,6 +15,7 @@ async function join(page: Page, invitation: string) {
   await page.getByRole('button', { name: 'Join album', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Join a shared album' });
   await dialog.getByLabel('Album invitation').fill(invitation);
+  await dialog.getByRole('checkbox', { name: 'Sync automatically while open' }).uncheck();
   await dialog.getByRole('button', { name: 'Join album', exact: true }).click();
   await expect(dialog).not.toBeVisible();
 }
@@ -43,7 +44,7 @@ test('local import, album persistence, favorites, search, and original download'
   await page.getByRole('dialog').getByLabel('Album name').fill('Laptop memories');
   await page.getByRole('dialog').getByRole('button', { name: 'Create album', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Laptop memories' })).toBeVisible();
-  await page.getByRole('button', { name: 'Add from library', exact: true }).click();
+  await page.getByRole('button', { name: 'In PeerPhotos', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Select Laptop-memory.png' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Add 1 photos' }).click();
   await expect(page.getByRole('dialog')).not.toBeVisible();

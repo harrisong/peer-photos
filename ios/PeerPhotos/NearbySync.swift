@@ -10,6 +10,7 @@ struct NearbyPeer: Identifiable {
     @Published private(set) var status = "Ready for a direct connection"
     @Published private(set) var busy = false
     private let library: Library
+    lazy var automatic = AutomaticSync(library: library, reserve: { [weak self] in guard let self, !self.busy else { return false }; self.busy = true; return true }, release: { [weak self] in self?.busy = false }, progress: { [weak self] in self?.status = $0 })
     private var listener: NWListener?
     private var browser: NWBrowser?
     private var transport: PeerTransport?
@@ -18,6 +19,7 @@ struct NearbyPeer: Identifiable {
     private let queue = DispatchQueue(label: "peerphotos.discovery")
     init(library: Library) { self.library = library }
     func start() {
+        automatic.start()
         guard listener == nil else { return }
         do {
             let parameters = NWParameters.tcp
@@ -40,10 +42,11 @@ struct NearbyPeer: Identifiable {
             browser.start(queue: queue); self.browser = browser
         } catch { status = error.localizedDescription }
     }
-    func stop() { browser?.cancel(); browser = nil; listener?.cancel(); listener = nil; transport?.close(); internet?.close(); managed?.close(); peers = [] }
-    func cancelSync() { transport?.close(); internet?.close(); managed?.close() }
+    func stop() { automatic.stop(); browser?.cancel(); browser = nil; listener?.cancel(); listener = nil; transport?.close(); internet?.close(); managed?.close(); peers = [] }
+    func cancelSync() { automatic.pauseActive(); transport?.close(); internet?.close(); managed?.close() }
     func connectInternet(albumID: String) {
         guard !busy, let album = library.album(albumID) else { return }
+        if album.autoSync != false && (album.webrtc != nil || album.relay != nil) { automatic.retry(albumID); return }
         if album.webrtc != nil {
             do {
                 let managed = try ManagedWebRtc(album: album, device: library.snapshot.device) { [weak self] text in self?.status = text }

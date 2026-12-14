@@ -1,0 +1,44 @@
+package app.peerphotos
+
+import android.Manifest
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.os.Build
+import android.provider.MediaStore
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.peerphotos.core.Crypto
+import app.peerphotos.core.newId
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+@RunWith(AndroidJUnit4::class)
+class PhonePhotosTest {
+    @Test fun discoversExistingPhonePhotoAndImportsIntoSelectedAlbum() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation(); val context = instrumentation.targetContext
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE)
+        assertTrue(PhonePhotos.canRead(context))
+        val name = "PeerPhotos-test-${newId()}.png"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name); put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            if (Build.VERSION.SDK_INT >= 29) put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/PeerPhotos-test")
+        }
+        val uri = requireNotNull(context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
+        val directory = File(context.cacheDir, "phone-import-${newId()}")
+        try {
+            val image = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888); image.eraseColor(android.graphics.Color.BLUE)
+            val bytes = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray(); image.recycle()
+            context.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+            val discovered = PhonePhotos.page(context, null, 0).first { it.name == name }
+            val library = Library(context, directory); val id = library.createAlbum("From my phone")
+            library.importPhoto(discovered.uri, id); library.importPhoto(discovered.uri, id)
+            assertEquals(setOf(Crypto.hash(bytes)), library.album(id)?.state?.activeIds())
+            assertEquals(1, library.state.value.photos.size)
+            assertArrayEquals(bytes, library.readPhoto(Crypto.hash(bytes)))
+            assertTrue(PhonePhotos.folders(context).isNotEmpty())
+        } finally { context.contentResolver.delete(uri, null, null); directory.deleteRecursively() }
+    }
+}

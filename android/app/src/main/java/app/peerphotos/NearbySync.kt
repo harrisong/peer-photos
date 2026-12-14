@@ -33,6 +33,7 @@ class NearbySync(context: Context, private val library: Library) {
     private var listenerJob: Job? = null
     private val sockets = ConcurrentHashMap.newKeySet<Socket>()
     private val sessionActive = AtomicBoolean(false)
+    val automatic = AutomaticSync(library, rtcFactory, { sessionActive.compareAndSet(false, true).also { if (it) busy.value = true } }, { sessionActive.set(false); busy.value = false }, { status.value = it })
     private var serviceName = "PeerPhotos-${library.state.value.device.id.take(8)}"
     private var running = false
     @Volatile private var internet: Closeable? = null
@@ -57,6 +58,7 @@ class NearbySync(context: Context, private val library: Library) {
     fun start() {
         if (running) return
         running = true
+        automatic.start()
         runCatching {
             multicast.acquire()
             val socket = ServerSocket(0).also { server = it }
@@ -69,10 +71,11 @@ class NearbySync(context: Context, private val library: Library) {
                     scope.launch { runSession(incoming) { it.accept() } }
                 }
             }
-        }.onFailure { status.value = it.message ?: "Cannot start nearby sharing"; stop() }
+        }.onFailure { status.value = it.message ?: "Cannot start nearby sharing" }
     }
     fun stop() {
         running = false
+        automatic.stop()
         internetCancelled = true
         runCatching { manager.stopServiceDiscovery(discovery) }; runCatching { manager.unregisterService(registration) }
         server?.close(); server = null; listenerJob?.cancel(); sockets.forEach { runCatching { it.close() } }
@@ -82,6 +85,7 @@ class NearbySync(context: Context, private val library: Library) {
     }
     fun connectInternet(albumId: String) {
         val album = library.album(albumId) ?: return
+        if (album.autoSync && (album.webrtc != null || album.relay != null)) { automatic.retry(albumId); return }
         if (album.relay == null && album.webrtc == null) { status.value = "Set up internet sharing for this album first"; return }
         if (!sessionActive.compareAndSet(false, true)) return
         internetCancelled = false
@@ -110,7 +114,7 @@ class NearbySync(context: Context, private val library: Library) {
             finally { internet = null; sessionActive.set(false); busy.value = false }
         }
     }
-    fun cancelSync() { internetCancelled = true; internet?.close(); sockets.forEach { runCatching { it.close() } } }
+    fun cancelSync() { automatic.pauseActive(); internetCancelled = true; internet?.close(); sockets.forEach { runCatching { it.close() } } }
     @Suppress("DEPRECATION")
     fun connect(peer: NearbyPeer, albumId: String) {
         if (!sessionActive.compareAndSet(false, true)) return

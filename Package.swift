@@ -9,7 +9,7 @@ let package = Package(
     products: [.library(name: "PeerPhotosCore", targets: ["PeerPhotosCore"])],
     dependencies: [.package(url: "https://github.com/apple/swift-crypto.git", from: "3.12.3")],
     targets: [
-        .target(name: "PeerPhotosCore", dependencies: [.product(name: "Crypto", package: "swift-crypto")], path: "ios/PeerPhotos", exclude: ["PeerPhotosApp.swift", "Views.swift", "Library.swift", "NearbySync.swift", "NetworkTransport.swift", "ManagedWebRtc.swift", "InternetSettingsView.swift", "Info.plist", "Assets.xcassets"], sources: ["Models.swift", "Crypto.swift", "SyncInterfaces.swift", "PeerSession.swift", "Relay.swift", "RelayTransport.swift", "ManagedConfig.swift", "PeerByteStream.swift"]),
+        .target(name: "PeerPhotosCore", dependencies: [.product(name: "Crypto", package: "swift-crypto")], path: "ios/PeerPhotos", exclude: ["PeerPhotosApp.swift", "Views.swift", "Library.swift", "NearbySync.swift", "AutomaticSync.swift", "AddPeopleView.swift", "NetworkTransport.swift", "ManagedWebRtc.swift", "InternetSettingsView.swift", "Info.plist", "Assets.xcassets"], sources: ["Models.swift", "Crypto.swift", "SyncInterfaces.swift", "PeerSession.swift", "Relay.swift", "RelayTransport.swift", "ManagedConfig.swift", "PeerByteStream.swift"]),
         .testTarget(name: "PeerPhotosCoreTests", dependencies: ["PeerPhotosCore"], path: "protocol/swift-tests")
     ]
 )

@@ -57,7 +57,8 @@ struct AlbumState: Codable, Equatable {
         return result
     }
 }
-struct Album: Codable, Identifiable { var state: AlbumState; var secret: String; var peers: [String: PeerCopy] = [:]; var relay: RelayConfig? = nil; var webrtc: ManagedConfig? = nil; var id: String { state.id } }
+struct Album: Codable, Identifiable { var state: AlbumState; var secret: String; var peers: [String: PeerCopy] = [:]; var relay: RelayConfig? = nil; var webrtc: ManagedConfig? = nil; var autoSync: Bool? = nil; var id: String { state.id } }
+struct ConnectionProfile: Codable { var relay: RelayConfig? = nil; var webrtc: ManagedConfig? = nil }
 struct PhotoInfo: Codable, Equatable {
     var id: String; var fileName: String; var mimeType: String
     var width: Int; var height: Int; var size: Int; var takenAt: Int64; var caption: String
@@ -71,7 +72,7 @@ struct Photo: Codable, Identifiable {
     var info: PhotoInfo; var importedAt: Int64; var favorite = false; var archived = false; var trashedAt: Int64? = nil; var copies: [String: PeerCopy] = [:]
     var id: String { info.id }
 }
-struct Catalog: Codable { var version = 1; var device = Device(); var albums: [String: Album] = [:]; var photos: [String: Photo] = [:] }
+struct Catalog: Codable { var version = 1; var device = Device(); var albums: [String: Album] = [:]; var photos: [String: Photo] = [:]; var internet: ConnectionProfile? = nil }
 struct Invitation: Codable { var version = 1; var album: AlbumState; var secret: String; var relay: RelayConfig? = nil; var webrtc: ManagedConfig? = nil }
 struct Inventory: Codable {
     var device: Device; var album: AlbumState; var photos: [PhotoInfo]
@@ -84,6 +85,7 @@ struct Inventory: Codable {
 struct Message: Codable { var type: String; var inventory: Inventory? = nil; var id: String? = nil }
 
 enum Invites {
+    static func webLink(_ album: Album) throws -> URL { URL(string: "https://harrisong.github.io/peer-photos/#invite=" + (try create(album)).absoluteString.components(separatedBy: "invite=")[1])! }
     static func create(_ album: Album) throws -> URL {
         var header = album.state; header.entries = [:]
         let encoded = try JSONEncoder().encode(Invitation(version: album.webrtc == nil ? 1 : 2, album: header, secret: album.secret, relay: album.relay, webrtc: album.webrtc)).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
