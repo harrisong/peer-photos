@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- Added native Android/iOS and browser WebRTC data channels with direct ICE paths and TURN fallback.
+- Added managed Metered Realtime signaling with album-authenticated SDP/ICE and bounded connection lifecycle.
+- Added publishable-key settings, automatic ICE, TURN URL/username/credential fields, JSON import and Force TURN.
+- Added version-2 invitations carrying managed settings and connection-path status.
+- Preserved encrypted original transfers, durable-save acknowledgements, reconnect deduplication, LAN sync and self-hosted relay choice.
+- Added real TURN browser tests, shared signing vectors and native SDK integration tests in CI.
+
 ## 0.3.0
 
 - Added a local-first laptop web app with a photo timeline, albums, favorites, archive/trash, captions, search, original downloads and safe folder export.

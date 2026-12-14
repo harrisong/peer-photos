@@ -4,13 +4,13 @@
 
 SwiftUI and Jetpack Compose render their platform's UI directly. Photo import uses each platform's privacy-preserving system picker, without requesting broad camera-roll permissions. Sharing uses the system share sheet. iOS image zoom uses `UIScrollView`; Android uses Compose gestures and a native pager.
 
-The Kotlin JVM core holds Android's serializable models, validators, invitations, crypto and stream-based session. Android uses TCP sockets locally and OkHttp secure WebSockets remotely. iOS has matching Swift Codable models and a transport-independent session over Network.framework TCP or URLSession secure WebSockets. The protocol is documented and its cryptographic fixtures tested in both languages. No JavaScript runtime or UI bridge is involved in the mobile apps.
+The Kotlin JVM core holds Android's serializable models, validators, invitations, crypto, managed signaling and stream-based session. Android uses TCP, OkHttp WebSockets and the native WebRTC SDK. iOS has matching Swift models/session logic over Network.framework TCP, URLSession WebSockets and the WebRTC Swift package. JavaScript uses browser WebRTC/WebCrypto. No JavaScript runtime or UI bridge is involved in the mobile apps.
 
 ## Local storage
 
 Android stores the vault in `Context.noBackupFilesDir/peerphotos`; manifest cloud/device backup is disabled. iOS uses Application Support/PeerPhotos with the directory's `isExcludedFromBackup` flag set and `completeUntilFirstUserAuthentication` data protection. Original filenames are content hashes, preventing path traversal from peer-provided filenames.
 
-Release 0.3.0 uses `app.peerphotos` for the native application/bundle ID, `_peerphotos._tcp` for discovery, `peerphotos://` invitations, and `peerphotos-v1` cryptographic domains. There are no compatibility aliases. The browser stores originals and metadata in the origin-scoped `peerphotos-browser-v1` IndexedDB database.
+Release 0.4.0 uses `app.peerphotos` for the native application/bundle ID, `_peerphotos._tcp` for discovery, `peerphotos://` invitations, and `peerphotos-v1` cryptographic domains. The browser stores originals and metadata in the origin-scoped `peerphotos-browser-v1` IndexedDB database.
 
 Each vault contains:
 
@@ -42,7 +42,24 @@ An album can store a `RelayConfig` containing a `wss://…/ws` address and acces
 
 Both phones make an outbound, normally certificate-validated TLS WebSocket connection. An opaque room identifier is HMAC-derived from the album capability; the album key is never sent to the relay. The relay pairs two connections and assigns initiator/responder roles. The existing authenticated AES-GCM peer protocol then runs unchanged. TLS protects credentials and network metadata in transit to the relay; the independent peer encryption protects originals from the relay itself.
 
-The Node relay maintains only temporary rooms and forwarding buffers. It bounds payload sizes, connections, waiting time, inactivity, total session duration and bytes; it pauses senders when downstream sockets drain. Caddy provides public HTTPS certificates in the included deployment. It has no photo storage or offline delivery. A device holding a copy must remain online. Automatic internet direct-path negotiation is a future optimization, not part of this relay transport.
+The Node relay maintains only temporary rooms and forwarding buffers. It bounds payload sizes, connections, waiting time, inactivity, total session duration and bytes; it pauses senders when downstream sockets drain. Caddy provides public HTTPS certificates in the included deployment. It has no photo storage or offline delivery. A device holding a copy must remain online.
+
+## Managed WebRTC
+
+`ManagedConfig` is an alternative per-album connection configuration. Setters
+clear the other method and version-2 invitations distribute the settings.
+Metered WSS signaling discovers peers and transports album-secret-authenticated
+SDP/ICE. Native SDK/browser peer connections negotiate a reliable ordered
+`peerphotos-v1` data channel. Fragment queues adapt SCTP messages to the existing
+encrypted byte-stream protocol, with bounded buffering and send backpressure.
+ICE prefers direct paths and falls back to TURN; relay-only mode supports
+provider/network troubleshooting. No audio/video tracks are used.
+
+Android isolates signaling state on a serial executor. Web serializes async
+incoming/outgoing signaling. Swift serializes orchestration on the main actor
+while receiving binary data into a lock-protected stream off the main thread.
+All transports preserve save-before-ACK and use a final drain exchange before
+closing RTC connections. See [managed setup](MANAGED_WEBRTC.md).
 
 ## Extending toward Google Photos parity
 
@@ -51,7 +68,7 @@ The Node relay maintains only temporary rooms and forwarding buffers. It bounds 
 3. **Larger libraries:** migrate the catalog to indexed SQLite/Room tables, stream hashing/disk writes, thumbnail scheduling and storage management.
 4. **Richer media:** videos, Live Photo component manifests, transcoded local previews and native playback.
 5. **Replication:** remembered member trust, per-album target copy counts, chunk-level checkpoints, explicitly opted-in Android foreground services and opportunistic iOS background scheduling.
-6. **Internet direct paths:** add authenticated endpoint negotiation, NAT traversal and direct-path preference to reduce relay bandwidth; optionally add user-owned always-online peers for availability. The current internet transport explicitly uses an optional relay.
+6. **Availability:** optional user-owned always-online peers for offline-member access and replication targets.
 7. **Membership controls:** identity keys, authenticated authorship, invitation rotation, membership epochs and member removal. Rotation prevents future access; it cannot erase originals already saved by a former member.
 
 These are future milestones, not switches for features already implemented.

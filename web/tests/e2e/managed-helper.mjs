@@ -8,10 +8,11 @@ import { once } from 'node:events';
 import { WebSocketServer, WebSocket } from '../../../relay/node_modules/ws/wrapper.mjs';
 
 export const publishableKey = 'pk_live_peerphotos_test_fixture';
-export async function startManagedFixture() {
+export async function startManagedFixture({ useTurn = true } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'peerphotos-managed-'));
   const udp = dgram.createSocket('udp4'); udp.bind(0, '127.0.0.1'); await once(udp, 'listening'); const port = udp.address().port; await new Promise(resolve => udp.close(resolve));
-  const turn = spawn(process.env.COTURN_BIN || 'turnserver', ['-n', '--listening-ip=127.0.0.1', '--relay-ip=127.0.0.1', `--listening-port=${port}`, '--min-port=49300', '--max-port=49400', '--relay-threads=1', '--realm=peerphotos.test', '--user=test-user:test-password', '--lt-cred-mech', '--fingerprint', '--no-tls', '--no-dtls', '--no-cli', '--allow-loopback-peers', '--no-multicast-peers', '--simple-log', '--log-file=stdout'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const turn = useTurn ? spawn(process.env.COTURN_BIN || 'turnserver', ['-n', '--listening-ip=127.0.0.1', '--relay-ip=127.0.0.1', `--listening-port=${port}`, '--min-port=49300', '--max-port=49400', '--relay-threads=1', '--realm=peerphotos.test', '--user=test-user:test-password', '--lt-cred-mech', '--fingerprint', '--no-tls', '--no-dtls', '--no-cli', '--allow-loopback-peers', '--no-multicast-peers', '--simple-log', '--log-file=stdout'], { stdio: ['ignore', 'pipe', 'pipe'] }) : null;
+  if (turn) {
   let log = ''; turn.stdout.on('data', bytes => { log += bytes; }); turn.stderr.on('data', bytes => { log += bytes; });
   await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => { turn.kill(); reject(new Error(`Coturn did not start: ${log}`)); }, 15000);
@@ -19,6 +20,7 @@ export async function startManagedFixture() {
     turn.on('exit', code => { clearTimeout(timeout); reject(new Error(`Coturn exited ${code}: ${log}`)); });
     turn.stdout.on('data', () => { if (log.includes('Total General servers') || log.includes('UDP listener opened')) { clearTimeout(timeout); resolve(); } });
   });
+  }
   const key = join(directory, 'key.pem'); const cert = join(directory, 'cert.pem');
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'], { stdio: 'ignore' });
   const servers = [{ urls: [`turn:127.0.0.1:${port}?transport=udp`, `turn:127.0.0.1:${port}?transport=tcp`], username: 'test-user', credential: 'test-password' }];
@@ -49,7 +51,7 @@ export async function startManagedFixture() {
   });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   return {
-    url: `wss://127.0.0.1:${server.address().port}/v1`, servers, messages,
-    async close() { for (const ws of wss.clients) ws.terminate(); await new Promise(resolve => wss.close(resolve)); await new Promise(resolve => server.close(resolve)); turn.kill(); rmSync(directory, { recursive: true, force: true }); },
+    url: `wss://127.0.0.1:${server.address().port}/v1`, certificate: cert, servers, messages,
+    async close() { for (const ws of wss.clients) ws.terminate(); await new Promise(resolve => wss.close(resolve)); await new Promise(resolve => server.close(resolve)); turn?.kill(); rmSync(directory, { recursive: true, force: true }); },
   };
 }

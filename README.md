@@ -5,9 +5,9 @@
 - **iOS:** SwiftUI, PhotosPicker, Network.framework/Bonjour, URLSession WebSockets, CryptoKit.
 - **Android:** Kotlin, Jetpack Compose/Material 3, Android Photo Picker, NSD, OkHttp WebSockets, platform cryptography.
 - **Laptop/web:** local-first browser library, IndexedDB original storage, WebCrypto, offline viewing and native-compatible encrypted synchronization.
-- **Local-first:** native interfaces, no accounts, and no server-side photo storage. Nearby sync needs no service. Internet sharing uses an optional self-hostable encrypted relay.
+- **Local-first:** native interfaces and no server-side photo storage. Nearby sync needs no service. Internet sharing supports managed WebRTC/TURN with provider credentials or a self-hosted encrypted relay.
 
-This repository is an initial native implementation, not a complete Google Photos replacement or a store-ready release. It supports **foreground direct LAN syncing** and **internet syncing through a configured WSS relay**. Both members must keep the app open; the relay cannot supply photos from offline devices. No public relay is preconfigured or deployed by this repository.
+This development release supports **foreground direct LAN syncing**, **managed WebRTC with TURN fallback**, and **self-hosted WSS relay syncing**. Both members must keep the app open; a device holding each original must be online. No provider account or public relay is bundled with the app.
 
 ## What works in this release
 
@@ -17,11 +17,11 @@ This repository is an initial native implementation, not a complete Google Photo
 | Timeline | Date grouping, lazy photo grids, local thumbnails, full-screen swipe/pinch viewer |
 | Organization | Shared albums, album rename, add/remove existing photos, favorites, archive, recoverable local trash |
 | Search | Filename, caption, date, and album name; entirely local |
-| Album links | Persistent `peerphotos://join?invite=…` invitations with optional relay settings; native deep linking and paste-to-join fallback |
+| Album links | Persistent `peerphotos://join?invite=…` invitations with optional managed WebRTC or relay settings; native deep linking and paste-to-join fallback |
 | Shared contributions | Each member can add photos, share the invitation onward, and contribute offline |
 | Peer discovery | Android NSD and iOS Bonjour use the same `_peerphotos._tcp` service |
 | Direct sync | Encrypted, bidirectional, missing-original transfers over local TCP |
-| Internet sync | Both devices connect outbound to a WSS relay; the existing end-to-end encrypted peer protocol runs through it without opening router ports on phones |
+| Internet sync | Metered signaling, direct WebRTC data channels and TURN fallback; optional self-hosted WSS relay; end-to-end encrypted originals |
 | Integrity and retry | SHA-256 content IDs, duplicate avoidance, bounded chunk transfers, acknowledgement after durable save; reconnect skips completed photos |
 | Conflict handling | Lamport-clock album metadata and add/remove entries with retained removal tombstones |
 | Copy visibility | Other-device copy observations from the last successful sync, explicitly not a live backup guarantee |
@@ -43,7 +43,7 @@ npm --prefix web run dev
 
 Open the localhost address printed by Vite. To receive a phone album, paste its invitation into **Join album**, open **Sync devices**, and click **Sync now** while the phone has **Internet sync** open for the same album.
 
-Use **PeerPhotos 0.3.0 on all devices** and the browser-capable relay from this repository. This release uses the canonical `app.peerphotos` app ID, `peerphotos://` links and `peerphotos-v1` encryption protocol. Browsers cannot use the native apps' raw TCP/Bonjour discovery, so a configured relay is required even on the same Wi-Fi. No public relay or managed TURN integration is preconfigured. The web hosting itself serves only static application files, never your photo library.
+Use **PeerPhotos 0.4.0 on all devices**. Configure [managed WebRTC and TURN](docs/MANAGED_WEBRTC.md) to sync without hosting a server, or use the browser-capable relay from this repository. Browsers use WebRTC or a relay instead of native TCP/Bonjour discovery. This release keeps the `app.peerphotos` app ID, `peerphotos://` links and `peerphotos-v1` encrypted photo protocol. Static web hosting serves application files, never your photo library.
 
 See [web/README.md](web/README.md) for storage protection, folder export, PWA installation, deployment and testing. The `Web app` CI workflow builds/tests the site and deploys main-branch builds to GitHub Pages when Pages uses GitHub Actions as its source.
 
@@ -62,7 +62,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 Debug APKs are locally signed by Gradle. Production signing and store credentials are intentionally project-owner configuration.
 
-The regular app uses application ID **`app.peerphotos`**; its development companion uses **`app.peerphotos.synctest`**. Both implement the same PeerPhotos protocol. Install the 0.3.0 APKs when testing synchronization with the web app.
+The regular app uses application ID **`app.peerphotos`**; its development companion uses **`app.peerphotos.synctest`**. Both implement the same PeerPhotos protocol. Install the 0.4.0 APKs for managed WebRTC synchronization.
 
 **Only have one phone?** Build `:android:app:assembleSyncTest` to install an isolated **PeerPhotos Sync Test** companion app. Run it beside PeerPhotos in split screen to exercise synchronization. See [the single-phone test guide](docs/SINGLE_PHONE_TESTING.md).
 
@@ -74,7 +74,7 @@ After the Android build, tests and lint succeed on the repository's **default br
 - **PeerPhotos-Sync-Test.apk** — isolated companion for one-phone synchronization testing.
 - **SHA256SUMS** — checksums for both files.
 
-Default-branch pushes and manual **Actions → Native builds → Run workflow** runs publish releases automatically. Each run has its own `android-build-N` tag pointing to the built commit; rerunning a run replaces its assets. Pull requests and other branches upload the `android-apks` Actions artifact for testing. Android publishing depends on the Android job, so an unrelated iOS job does not block APK downloads.
+Default-branch pushes and manual **Actions → Native builds → Run workflow** runs publish releases automatically. Each run has its own `android-build-N` tag pointing to the built commit; rerunning a run replaces its assets. Pull requests and other branches upload the `android-apks` Actions artifact for testing. Android publishing requires Android builds/lint and the native WebRTC integration test.
 
 These are debug-signed development APKs. GitHub provides the release publishing token automatically; the publishing job requests `contents: write`.
 
@@ -99,7 +99,7 @@ xcodegen generate
 open PeerPhotos.xcodeproj
 ```
 
-Choose a development team in Signing & Capabilities, select a physical iPhone/iPad, and run the **PeerPhotos** scheme. The app has no third-party iOS runtime dependency. `project.yml` generates both the application and XCTest targets. The root Swift package is a separate protocol/model test harness, not the iOS application.
+Choose a development team in Signing & Capabilities, select a physical iPhone/iPad, and run the **PeerPhotos** scheme. Xcode resolves the pinned WebRTC Swift package. `project.yml` generates both the application and XCTest targets. The root Swift package is a separate protocol/model test harness, not the iOS application.
 
 For simulator tests:
 
@@ -124,13 +124,20 @@ Any member with a saved original can pass it to another member. The creator's de
 
 ### Share across the internet
 
+**Managed option:** follow [the Metered/WebRTC setup guide](docs/MANAGED_WEBRTC.md).
+Enter a Realtime publishable key plus your TURN `urls`, `username` and
+`credential`, then share a fresh invitation. Both members start Internet sync;
+WebRTC selects a direct connection or falls back to TURN automatically.
+
+**Self-hosted option:**
+
 1. Deploy the included relay using [`relay/README.md`](relay/README.md), or obtain the address/token of a trusted PeerPhotos relay.
-2. Open **Sync → select album → Set up relay**. Enter `wss://your-relay.example.com/ws` and its access token.
+2. Open **Sync → select album → Set up → Self-hosted**. Enter `wss://your-relay.example.com/ws` and its access token.
 3. Save, then share a fresh album invitation. The recipient receives the same relay settings when joining; they do not need to type them separately.
 4. On **both devices**, select the same album and tap **Internet sync**. Devices can be on different Wi-Fi networks or mobile data.
 5. The first phone waits up to five minutes for another member. Keep both apps visible until **Up to date**; **Cancel sync** stops a waiting or active session.
 
-The relay pairs two members for one session and forwards encrypted records in memory. It has no photo database, file persistence, thumbnails, account directory or offline download API. Internet mode uses the relay for the transfer; automatic WAN hole punching/direct-to-relay fallback is not implemented. Nearby mode remains direct.
+The self-hosted relay pairs two members for one session and forwards encrypted records in memory. It has no photo database, file persistence, thumbnails, account directory or offline download API. Managed mode uses WebRTC direct-path negotiation with TURN fallback; native nearby mode uses direct TCP.
 
 Relay access tokens are included in album invitations. Anyone receiving a link can use that relay credential; distribute links to intended members and share fresh invitations if the operator changes the token or endpoint. Disable internet sharing in the album's relay settings to remove it locally.
 
@@ -154,11 +161,11 @@ See [`docs/PROTOCOL.md`](docs/PROTOCOL.md) for the interoperable wire format and
 
 ## Costs and Google Photos parity
 
-There is **no hosted photo-storage bill**. Nearby transfers require no service. Optional internet relaying consumes the relay operator's hosting and bandwidth, as well as members' device storage and network data; it is not a promise of free unlimited transfers. Apple/Google distribution fees, development hardware and any domain are separate costs.
+There is **no hosted photo-storage bill**. Nearby transfers require no service. Managed signaling and TURN use provider quotas/billing; self-hosted relaying consumes the operator's hosting and bandwidth. Members also use device storage and network data. Apple/Google distribution fees, development hardware and any domain are separate costs.
 
 With no always-online storage, a missing photo cannot be retrieved until a member holding it is reachable. Android and iOS can suspend apps in the background, so this release syncs while both are open. Losing every copy loses the photo; “joined album” does not mean “backed up.”
 
-Not implemented: automatic WAN NAT hole punching/direct-path negotiation, scheduled background replication, automatic camera-roll watching, video/Live Photos, on-device face/object search, editing, maps, comments/reactions, member revocation, library-wide backup/export, chunk-level resume, or multi-peer simultaneous sync. Those are product/engineering work beyond this release. The local-first model and protocol can extend without introducing centralized photo storage.
+Not implemented: scheduled background replication, automatic camera-roll watching, video/Live Photos, on-device face/object search, editing, maps, comments/reactions, member revocation, library-wide backup, chunk-level resume, or multi-peer simultaneous sync. The local-first model and protocol can extend without introducing centralized photo storage.
 
 ## Tests
 
@@ -189,7 +196,7 @@ docs/                   Architecture, protocol, and validation notes
 
 ## F-Droid
 
-The upstream project welcomes inclusion in F-Droid. Store text and the icon are in `fastlane/metadata/android/en-US/`; the current source release is `v0.3.0`. F-Droid should build the regular, non-debuggable `release` variant from source. The companion Sync Test variant is a development aid, not a separate catalog submission.
+The upstream project welcomes inclusion in F-Droid. Store text and the icon are in `fastlane/metadata/android/en-US/`; the current source release is `v0.4.0`. F-Droid should build the regular, non-debuggable `release` variant from source. The companion Sync Test variant is a development aid, not a separate catalog submission.
 
 ```sh
 ./gradlew :android:app:assembleRelease :android:app:lintRelease

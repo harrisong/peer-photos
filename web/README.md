@@ -28,16 +28,16 @@ The `Web app` GitHub Actions workflow tests the browser and native-protocol inte
 
 ## Sync photos from your phone
 
-1. Use PeerPhotos 0.3.0 on the phone and put photos into a shared album.
-2. Configure an internet relay for that album, using [the relay instructions](../relay/README.md). Use the browser-capable 0.3.0 relay from this repository.
-3. Share the album invitation from the phone and paste it into **Join album** on the laptop. Invitations containing relay settings configure the browser automatically.
+1. Use PeerPhotos 0.4.0 on the phone and put photos into a shared album.
+2. Configure [managed WebRTC and TURN](../docs/MANAGED_WEBRTC.md), or a self-hosted relay using [the relay instructions](../relay/README.md).
+3. Share the album invitation from the phone and paste it into **Join album** on the laptop. Invitations containing connection settings configure the browser automatically.
 4. On your phone, open **Sync → select album → Internet sync**.
 5. On the laptop, open **Sync devices**, select the same album, and click **Sync now**.
 6. Keep both apps open until **Up to date**. Received originals are committed to the laptop's IndexedDB storage before acknowledging a saved copy.
 
 Sync is bidirectional: photos you import into the album on the laptop transfer back to the phone. Subsequent sessions skip already saved originals. Album titles and add/remove entries use the same Lamport/tombstone merge rules as the native apps.
 
-Browsers cannot browse Bonjour/Android NSD or open the native raw TCP listener. Browser sessions therefore use the relay even when both devices are on the same Wi-Fi. The relay is optional for local viewing/import, but required for browser-to-phone synchronization in this version. No public relay or managed TURN integration is preconfigured.
+Browsers use WebRTC or a WSS relay instead of Bonjour/Android NSD and raw TCP. Managed mode negotiates a direct WebRTC data channel and falls back to TURN when needed. Enter a Metered Realtime publishable key and TURN credentials; no provider account or public relay is bundled. Local viewing/import works offline.
 
 ## What stays on the laptop
 
@@ -52,7 +52,7 @@ Use one stable HTTPS origin for your library. Changing hostname, scheme or port 
 
 ## Features
 
-Photo timeline, album covers, multi-select organization, favorites, archive/trash/restore, captions, local filename/date/album search, original downloads, folder export, invitation links, relay configuration, transfer status/cancellation, offline app shell, responsive layout, dark mode, and installable PWA metadata.
+Photo timeline, album covers, multi-select organization, favorites, archive/trash/restore, captions, local filename/date/album search, original downloads, folder export, invitation links, managed WebRTC/TURN and relay configuration, transfer status/cancellation, offline app shell, responsive layout, dark mode, and installable PWA metadata.
 
 Limits match the mobile protocol: 50 MiB per original, 2,000 entries per album and foreground one-peer sessions. HEIC/HEIF originals can be saved from peers even when the browser cannot preview them; download them to view with a supported desktop application. Import requires readable dimensions. Video, editing, semantic/face search and background replication are not implemented.
 
@@ -72,9 +72,15 @@ npm --prefix web test
 npm --prefix web run build
 cd web
 npx playwright install chromium
+# Install coturn (Ubuntu: sudo apt-get install coturn), or set COTURN_BIN.
 npm run test:e2e
 ```
 
 Unit tests compare crypto against the existing Kotlin/Swift/Python vectors and exercise authentication, scoping, merge/removal behavior, transfer integrity and failed-save ACK handling. Browser tests exercise IndexedDB persistence, photo import/download, album/favorite search, offline viewing and two isolated browser profiles syncing through a local TLS relay.
 
 An additional Playwright test launches the **actual Kotlin `PeerSession` and `RelayTransport`** in a JVM and exchanges multi-chunk PNG originals with Chromium in both directions. It verifies hashes on both ends and browser persistence. The fixture is test-only, uses a generated local certificate, and is not packaged in the Android app. Physical Pixel/iPhone smoke testing remains useful for platform-specific networking and UI behavior.
+
+Managed tests use a local Metered-compatible WSS fixture and actual coturn.
+They verify direct and forced-TURN paths, original-byte hashes, and provider
+credential entry/invitation sharing. These tests do not authenticate to a live
+Metered account.

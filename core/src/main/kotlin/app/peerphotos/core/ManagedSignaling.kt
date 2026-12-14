@@ -44,6 +44,7 @@ class ManagedSignaling(
     private val closed = AtomicBoolean(false)
     private val connected = CompletableFuture<Boolean>()
     private val finishAck = CountDownLatch(1)
+    private val initialized = CountDownLatch(1)
     private val sequenceByPeer = mutableMapOf<String, Long>()
     private val roster = mutableSetOf<String>()
     @Volatile private var localId = ""
@@ -67,16 +68,17 @@ class ManagedSignaling(
         val endpoint = config.signalingUrl.replaceFirst("wss://", "https://").toHttpUrl().newBuilder().addQueryParameter("key", config.publishableKey).build()
         socket = client.newWebSocket(Request.Builder().url(endpoint).build(), object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) { post { require(text.toByteArray(Charsets.UTF_8).size <= 65536); handle(json.parseToJsonElement(text).jsonObject) } }
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { fail(if (response?.code == 401) "Metered rejected the signaling publishable key" else "Managed signaling connection failed. Check the publishable key and network."); response?.close() }
-            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, ""); if (!dataOpen) fail("Signaling closed before WebRTC connected. Check the key's permissions and quota.") }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { post { if (!dataOpen) fail(if (response?.code == 401) "Metered rejected the signaling publishable key" else "Managed signaling connection failed. Check the publishable key and network.") }; response?.close() }
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, ""); post { if (!dataOpen) fail("Signaling closed before WebRTC connected. Check the key's permissions and quota.") } }
         })
         timer.schedule({ if (localId.isEmpty()) fail("Signaling timed out. Check the Metered publishable key and network.") }, 20, TimeUnit.SECONDS)
+        initialized.countDown()
     }
     fun awaitConnection(): Boolean = try { connected.get(330, TimeUnit.SECONDS) } catch (error: ExecutionException) { throw (error.cause ?: error) } catch (_: TimeoutException) { fail("No album member connected in time. Start Internet sync on both devices."); throw IOException("No album member connected in time") }
     fun finish() { if (!closed.get() && dataOpen) runCatching { peer?.text(RTC_FINISH); finishAck.await(3, TimeUnit.SECONDS) } }
     private fun post(action: () -> Unit) {
         if (closed.get()) return
-        try { executor.execute { if (!closed.get()) try { action() } catch (error: Exception) { fail(error.message ?: "Invalid signaling message") } } } catch (_: RejectedExecutionException) {}
+        try { executor.execute { initialized.await(); if (!closed.get()) try { action() } catch (error: Exception) { fail(error.message ?: "Invalid signaling message") } } } catch (_: RejectedExecutionException) {}
     }
     private fun send(message: JsonObject) {
         val text = message.toString()
@@ -178,7 +180,7 @@ class ManagedSignaling(
         progress("Finding a direct WebRTC path, with TURN fallback…")
         peer = factory.create(servers, config.forceRelay, caller, object : RtcEvents {
             override fun ice(candidate: RtcCandidate) { post { candidate.validate(); if (localSdpSent) sendIce(candidate) else { require(localIce.size < 256); localIce.add(candidate) } } }
-            override fun opened(path: String) { dataOpen = true; this@ManagedSignaling.path = path; connected.complete(caller) }
+            override fun opened(path: String) { if (!closed.get()) { dataOpen = true; this@ManagedSignaling.path = path; connected.complete(caller) } }
             override fun bytes(bytes: ByteArray) { stream.receive(bytes) }
             override fun text(value: String) {
                 when (value) {
@@ -199,6 +201,7 @@ class ManagedSignaling(
     override fun close() { stream.abort(); connected.completeExceptionally(IOException("Sync cancelled")); closeResources() }
     private fun closeResources() {
         if (!closed.compareAndSet(false, true)) return
+        finishAck.countDown()
         socket.close(1000, ""); timer.shutdownNow()
         try { executor.execute { runCatching { peer?.close() }; peer = null }; executor.shutdown() } catch (_: RejectedExecutionException) {}
         client.connectionPool.evictAll(); client.dispatcher.executorService.shutdown()

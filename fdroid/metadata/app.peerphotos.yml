@@ -2,6 +2,9 @@ Categories:
   - File Transfer
   - Gallery
 License: Apache-2.0
+AntiFeatures:
+  NonFreeNet:
+    en-US: Optional managed signaling uses Metered. LAN and self-hosted relay sync are available without it.
 AuthorName: PeerPhotos contributors
 SourceCode: https://github.com/harrisong/peer-photos
 IssueTracker: https://github.com/harrisong/peer-photos/issues
@@ -20,6 +23,13 @@ Builds:
     gradle:
       - yes
 
+  - versionName: 0.4.0
+    versionCode: 4
+    commit: v0.4.0
+    subdir: android/app
+    gradle:
+      - yes
+
 MaintainerNotes: |-
   The Android application ID is app.peerphotos.
   The root Gradle settings include android/app and the Kotlin JVM core.
@@ -27,6 +37,9 @@ MaintainerNotes: |-
   No signing keys, API keys or relay credentials are required to build.
   Internet relaying is optional and user-configurable; the relay source is
   included in the same repository. Local-network sync needs no service.
+  Optional managed signaling uses Metered with user-supplied credentials.
+  Version 0.4.0 adds the BSD-licensed io.github.webrtc-sdk Android dependency.
+  Its dependency/source-build eligibility requires F-Droid maintainer review.
   The iOS application and Node relay are not Android build dependencies.
   This is a new public project (2026-12-13). Inclusion-policy maturity and
   physical-device synchronization validation still require review.
@@ -34,5 +47,5 @@ MaintainerNotes: |-
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
 UpdateCheckData: android/app/build.gradle.kts|versionCode\s*=\s*(\d+)|.|versionName\s*=\s*"([^"]+)"
-CurrentVersion: 0.3.0
-CurrentVersionCode: 3
+CurrentVersion: 0.4.0
+CurrentVersionCode: 4

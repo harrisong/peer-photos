@@ -1,0 +1,5 @@
+Managed WebRTC connections with TURN fallback.
+Metered signaling setup, separate TURN URL/username/credential fields and ICE JSON import.
+Shared invitations include connection settings.
+Direct/TURN path status and Force TURN option.
+Encrypted originals remain on your devices.

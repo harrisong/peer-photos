@@ -6,9 +6,8 @@
 - Application ID: `app.peerphotos`
 - Source: https://github.com/harrisong/peer-photos
 - License: Apache-2.0 — https://github.com/harrisong/peer-photos/blob/main/LICENSE
-- Source release: https://github.com/harrisong/peer-photos/tree/v0.3.0
-- Release commit: `5494a87f360203b2feb26b12db745b78fa1219be`
-- Version: 0.3.0 (version code 3)
+- Source release: https://github.com/harrisong/peer-photos/tree/v0.4.0
+- Version: 0.4.0 (version code 4)
 - Categories: Gallery, File Transfer
 - Issues: https://github.com/harrisong/peer-photos/issues
 - Store descriptions/icon: https://github.com/harrisong/peer-photos/tree/main/fastlane/metadata/android/en-US
@@ -19,17 +18,22 @@
 PeerPhotos is a native Kotlin/Jetpack Compose photo library with shared album
 invitations and encrypted peer synchronization. It imports still photos,
 organizes a local timeline, albums, favorites, archive and trash, and supports
-local text search. It transfers originals directly over a local network or
-through a user-configured secure-WebSocket relay. The relay and laptop web
+local text search. It transfers originals directly over a local network,
+through managed WebRTC/TURN, or through a self-hosted secure-WebSocket relay. The relay and laptop web
 client are open source in the same repository. No server-side photo storage,
 advertising or analytics integration is used.
 
 Android dependencies include AndroidX/Compose, Kotlin serialization/coroutines,
-Coil and OkHttp from Google Maven/Maven Central. The Android build does not
+Coil, OkHttp and BSD-licensed io.github.webrtc-sdk:android from Google Maven/Maven Central. The Android build does not
 require the web application's Node tooling or the iOS toolchain. No API key
 or service account is required to build or use local features. The upstream
 maintainer requests and consents to F-Droid packaging. Original artwork is
 Apache-2.0 licensed.
+
+Optional managed signaling uses Metered with user-supplied credentials and is
+declared as NonFreeNet in the recipe. LAN and self-hosted relay features need
+no Metered account. Please review the new native WebRTC dependency's source
+build eligibility; the previous 0.3.0 F-Droid build did not include it.
 
 ## Build
 

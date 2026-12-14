@@ -7,7 +7,7 @@ The project owner selected browser submission.
 ## Current package
 
 - Application ID: `app.peerphotos`.
-- Release: 0.3.0, version code 3, source tag `v0.3.0`.
+- Release: 0.4.0, version code 4, source tag `v0.4.0`.
 - License: Apache-2.0.
 - Store descriptions and icon: `fastlane/metadata/android/en-US/`.
 - Build recipe: `fdroid/metadata/app.peerphotos.yml`.
@@ -25,7 +25,7 @@ The Sync Test companion is a development helper.
 
 Alternatively, fork [fdroiddata](https://gitlab.com/fdroid/fdroiddata), copy
 the recipe into `metadata/app.peerphotos.yml`, run its CI, and open a merge
-request. The source commit in the recipe must match the 0.3.0 release.
+request. The source commit in the recipe must match the 0.4.0 release.
 
 ## Build and verification
 
@@ -43,7 +43,7 @@ In an fdroiddata checkout with the recipe installed:
 fdroid lint app.peerphotos
 fdroid rewritemeta app.peerphotos
 fdroid scanner --exit-code app.peerphotos
-fdroid build --test --stop --scan-binary app.peerphotos:3
+fdroid build --test --stop --scan-binary app.peerphotos:4
 ```
 
 Auto-updates track semantic version tags (`vX.Y.Z`), excluding development CI
@@ -52,6 +52,12 @@ See [VALIDATION.md](VALIDATION.md) for the current checks rather than treating
 the presence of a recipe as proof of F-Droid acceptance.
 
 ## Eligibility and distribution
+
+The recipe declares optional `NonFreeNet` use for Metered managed signaling.
+LAN and the included self-hosted relay work without that service. Version
+0.4.0 adds a BSD-licensed native WebRTC Maven dependency; its source-build
+eligibility needs review. The recorded 0.3.0 F-Droid build does not validate
+this newer dependency or constitute acceptance of the 0.4.0 recipe.
 
 The repository was made public on 2026-12-13. F-Droid's
 [inclusion policy](https://f-droid.org/en/docs/Inclusion_Policy/)

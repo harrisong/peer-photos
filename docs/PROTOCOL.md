@@ -1,6 +1,6 @@
 # PeerPhotos peer protocol v1
 
-Android, iOS and web implement the same PeerPhotos protocol independently, using native networking or browser WebSockets and cryptography. Sessions use a direct TCP stream or an optional internet relay carrying the same framed records. All current clients use `peerphotos-v1` cryptographic domains.
+Android, iOS and web implement the same PeerPhotos protocol independently. Sessions use a direct TCP stream, a reliable WebRTC data channel, or an optional WSS relay carrying the same framed records. All current clients use `peerphotos-v1` cryptographic domains.
 
 ## Discovery and invitation
 
@@ -23,7 +23,52 @@ Invitations are UTF-8 JSON encoded as unpadded URL-safe Base64:
 }
 ```
 
-The native link is `peerphotos://join?invite=<base64url>`. Invitations may include an optional `relay` object with `url` and `accessToken` string fields. Absent/null means local-network mode only. Opening an invitation creates a local album shell; it cannot retrieve photos from an offline device. A shared album secret is a bearer capability, not a user identity.
+The native link is `peerphotos://join?invite=<base64url>`. Version 1 invitations may include a `relay` object with `url` and `accessToken`. Version 2 carries managed `webrtc` settings instead: `publishableKey`, `iceServers`, `signalingUrl` (default `wss://rms.metered.ca/v1`), `channelPrefix` (default `peerphotos-`), and `forceRelay` (default false). Each ICE entry contains a `urls` array and optional `username`/`credential`; TURN URLs require both. Configurations are mutually exclusive. Without either, internet sharing needs setup. Opening an invitation creates a local album shell; it cannot retrieve photos from an offline device. A shared album secret is a bearer capability, not a user identity.
+
+## Managed signaling and WebRTC
+
+Metered JSON WebSockets carry signaling only, authenticated using a publishable
+key as the documented `?key=…` query parameter over WSS. Subscribe to:
+
+`channelPrefix + hex(HMAC-SHA256(rawAlbumSecret, UTF8("peerphotos-webrtc-room-v1|" + albumId)))`.
+
+Clients exchange signed broadcast `hello` messages with `{"deviceId":"…"}`
+payloads. The lower ASCII provider-assigned peer ID initiates an offer. SDP
+(`{"sdp":"…"}`), ICE (`candidate`, `sdpMid`, `sdpMLineIndex`), answers and busy
+responses use direct `send`. Messages received as `message` or `direct` must
+match provider-stamped sender, local recipient and album channel.
+
+An envelope contains `version:1, channel, from, to, session, kind, sequence,
+payload, mac`. `payload` is a JSON **string**. `to` is `*` for hello and the
+recipient peer ID otherwise. Session IDs are fresh random IDs; sequence numbers
+increase across all outgoing signals on that connection. Reject replayed
+sequences, invalid MACs and wrong-session answers/ICE. The MAC is lowercase
+hex HMAC-SHA256 with the raw album secret. Its byte input is:
+
+`UTF8("peerphotos-signal-v1\n") || lengthPrefixed(channel, from, to, session, kind, decimalSequence, payload)`
+
+Each field is UTF-8 encoded and prefixed with its decimal **byte** length and
+colon (no other separator). Kotlin, Swift and JavaScript assert an independent
+Python fixture: channel suffix
+`b35892b4adadec33879c668cc19595d7dc4f8f84fb2407e9229400e6c4825237`,
+and hello MAC `72564cda74b4ecb90102fc2f121481d4dfcbf83efd98ceea4e167753863ac101`
+for the album/secret below, prefix `peerphotos-`, sender `peer-alpha`, recipient
+`*`, session `session-aaaaaaaa`, sequence `1`, and payload
+`{"deviceId":"device-aaaaaaaa"}`.
+
+Buffer local ICE until its SDP has been sent and remote ICE until remote SDP
+is set. ICE uses configured servers or `welcome.metadata.iceServers`. The
+`forceRelay` setting maps to WebRTC's relay-only ICE policy. Only a reliable,
+ordered binary data channel named `peerphotos-v1` is used; no media tracks or
+camera/microphone capture are created.
+
+The data channel concatenates binary fragments into the framed byte stream
+below. Senders fragment at 12,000 bytes and apply buffered-amount backpressure.
+Receivers bound queued data; RTC message boundaries do not identify protocol
+records. The photo handshake, encryption and durable-save ACKs are unchanged.
+After protocol completion, text markers `peerphotos-finish-v1` and
+`peerphotos-finish-ack-v1` provide a bounded (three-second) drain handshake
+before disposing the connection. No photo content travels through signaling.
 
 ## Internet relay envelope
 

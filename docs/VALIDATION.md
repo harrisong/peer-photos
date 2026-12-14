@@ -1,6 +1,6 @@
 # Validation record
 
-## Current 0.3.0 identity
+## Current 0.4.0 identity
 
 - Android/iOS application ID: `app.peerphotos`.
 - Android companion ID: `app.peerphotos.synctest`.
@@ -12,6 +12,23 @@
 All three clients use the current protocol; compatibility aliases have been
 removed at the project owner's request. Verification results are recorded
 against this version as the build and browser suites are run.
+
+## Completed locally for 0.4.0
+
+- Kotlin protocol/configuration suite: **14 passed**.
+- Swift portable protocol/configuration suite: **13 passed**; native Swift
+  sources also passed parser validation.
+- Browser unit suite: **10 passed**; Chromium E2E: **8 passed**.
+- Browser E2E includes actual direct WebRTC and forced-coturn transfers,
+  original hashes, path selection, and TURN field/invitation round trips.
+- Android debug, Sync Test and unsigned release builds and lint passed.
+- Web TypeScript and production build passed; workflow actionlint passed.
+- Native WebRTC emulator/simulator validation runs in CI. Local Android
+  execution is unavailable because this user cannot access `/dev/kvm`.
+- No live Metered credentials were provided. Tests use its documented wire
+  protocol via a local TLS fixture; account-specific automatic ICE delivery
+  and public-network behavior need verification with the user's credentials.
+- The updated F-Droid recipe has not been accepted or validated by F-Droid.
 
 ## Completed locally for 0.3.0
 

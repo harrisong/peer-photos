@@ -143,7 +143,7 @@ export class WebRtcTransport implements Transport {
     this.after(60_000, () => { if (!this.dataOpen) this.fail(new Error('WebRTC could not connect. Check TURN URLs, username, credential and network, then retry.')); });
   }
   private attach(channel: RTCDataChannel): void {
-    if (this.data || channel.label !== 'peerphotos-v1' || this.closed) { channel.close(); return; }
+    if (this.data || channel.label !== 'peerphotos-v1' || !channel.ordered || channel.maxRetransmits !== null || channel.maxPacketLifeTime !== null || this.closed) { channel.close(); return; }
     this.data = channel; channel.binaryType = 'arraybuffer';
     channel.onopen = () => {
       this.dataOpen = true;
@@ -203,7 +203,7 @@ export class WebRtcTransport implements Transport {
     if (this.data?.readyState !== 'open') return;
     try { this.data.send(FINISH); await Promise.race([this.finishAck.promise, new Promise(resolve => setTimeout(resolve, 3000))]); } catch { /* All photo ACKs have already completed. */ }
   }
-  private fail(error: Error): void { if (this.closed) return; this.failure = error; this.ready.reject(error); this.wake?.(); this.dispose(); }
+  private fail(error: Error): void { if (this.closed) return; this.closed = true; this.failure = error; this.queue = []; this.ready.reject(error); this.finishAck.resolve(); this.wake?.(); this.dispose(); }
   private dispose(): void { this.ws?.close(); this.data?.close(); this.pc?.close(); this.timers.forEach(clearTimeout); this.timers.clear(); }
-  close(): void { if (this.closed) return; this.closed = true; this.ready.reject(new Error('Sync cancelled')); this.queue = []; this.wake?.(); this.dispose(); }
+  close(): void { if (this.closed) return; this.closed = true; this.ready.reject(new Error('Sync cancelled')); this.finishAck.resolve(); this.queue = []; this.wake?.(); this.dispose(); }
 }
