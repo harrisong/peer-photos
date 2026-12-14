@@ -23,8 +23,12 @@ against this version as the build and browser suites are run.
   original hashes, path selection, and TURN field/invitation round trips.
 - Android debug, Sync Test and unsigned release builds and lint passed.
 - Web TypeScript and production build passed; workflow actionlint passed.
-- Native WebRTC emulator/simulator validation runs in CI. Local Android
-  execution is unavailable because this user cannot access `/dev/kvm`.
+- Native CI [49216447186](https://github.com/harrisong/peer-photos/actions/runs/49216447186)
+  passed Android builds/lint, encrypted bidirectional originals through the
+  real Android WebRTC SDK on an API-35 emulator, iOS simulator build/XCTest,
+  portable Swift tests, and relay tests. The additional iOS RTC runtime test
+  is recorded separately once its run completes. Local Android execution is
+  unavailable because this user cannot access `/dev/kvm`.
 - No live Metered credentials were provided. Tests use its documented wire
   protocol via a local TLS fixture; account-specific automatic ICE delivery
   and public-network behavior need verification with the user's credentials.
