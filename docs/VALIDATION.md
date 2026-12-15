@@ -56,6 +56,41 @@ against this version as the build and browser suites are run.
   Both native clients exercised the bundled recognition models against matching
   and distinct-person fixtures, saved names, reopening, and manual correction.
 
+## 0.9.0 publication and logo
+
+- Main-branch web CI
+  [49510964315](https://github.com/harrisong/peer-photos/actions/runs/49510964315)
+  passed and deployed `a206558c191d36b93dc343ca9e4a95dea0a277d9`, including the
+  original gallery logo and People feature.
+- The logo's Android vectors compiled successfully. Generated iOS/store/PWA
+  PNG dimensions and opaque RGB output were checked. Color and monochrome marks
+  fit Android's adaptive safe circle, and the PWA artwork fits its maskable safe
+  circle. Web/invitation SVG copies match the editable Apache-2.0 master.
+- A fresh Chromium profile on the live site verified the new logo, separate
+  groups for distinct people, persisted naming and two photo search results.
+  After going offline, a rotated original matched the named person. No page
+  errors or external recognition requests occurred; intercepted map tiles
+  carried the correct origin-only Referer. Mobile navigation rendered the new
+  logo at 390 pixels wide.
+- Android build 49 published both packages from the logo commit `a206558`.
+  Downloaded version-code-9 APKs matched SHA256SUMS, updates.json, package names,
+  build numbers and sizes. Both retained signer SHA-256
+  `76fd722e5e7a7116e1bf70c32cbd54f1ca19f9e1b5c81ff2c15502bc7662a221`.
+  Both bundled model hashes matched the documented originals; the regular APK's
+  compiled launcher vector also contained the new gallery artwork.
+  - Regular APK: 123,453,621 bytes; SHA-256
+    `1445b60797563832dbc14cf24de5722e3429c8c76339473be5a6483a80947d3f`.
+  - Sync Test APK: 122,697,625 bytes; SHA-256
+    `ad4da109218cfe35f5e0c90e188e115f5680cda98321cfa4bc60a848beea8486`.
+- Main native CI
+  [49510964314](https://github.com/harrisong/peer-photos/actions/runs/49510964314)
+  passed all jobs on attempt 2, including iOS build/XCTest, Android build/lint,
+  instrumented recognition/transfers and publication. The first iOS job had
+  been cancelled before any build steps started. Republished APK assets were
+  downloaded and verified again after the successful rerun.
+- Source tag `v0.9.0` points to `a206558c191d36b93dc343ca9e4a95dea0a277d9`,
+  matching the deployed web app and Android build 49.
+
 ## 0.8.0 verification
 
 - Android app compilation and instrumentation compilation passed. Kotlin has
