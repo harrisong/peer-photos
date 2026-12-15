@@ -38,7 +38,7 @@ test('zero-degree GPS coordinates are retained as real metadata', async ({ page 
   await expect(page.getByRole('button', { name: '0.00000, 0.00000 · View map' })).toBeVisible({ timeout: 60000 });
 });
 
-test('cached face detection and GPS extraction work without internet', async ({ page, context }) => {
+test('cached face detection, person grouping and GPS extraction work without internet', async ({ page, context }) => {
   test.setTimeout(90000);
   await page.goto('/'); await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await page.reload(); await context.setOffline(true);
@@ -46,6 +46,8 @@ test('cached face detection and GPS extraction work without internet', async ({ 
   await page.getByRole('button', { name: 'View Offline-face.jpg' }).click();
   await expect(page.getByLabel('Local image analysis')).toContainText(/[1-9]\d* faces? detected/, { timeout: 60000 });
   await expect(page.getByRole('button', { name: /37\.77490, -122\.41940 · View map/ })).toBeVisible();
+  await expect(page.locator('.face-people-heading')).toContainText('Tap a face to name or correct it', { timeout: 60000 });
+  await expect(page.getByRole('button', { name: /^Name face 1:/ })).toBeVisible();
   await context.setOffline(false);
 });
 
@@ -56,6 +58,7 @@ test('face analysis makes no third-party or analytics requests', async ({ page }
   await page.locator('#import-photos').setInputFiles({ name: 'Local-analysis.jpg', mimeType: 'image/jpeg', buffer: readFileSync(resolve('../protocol/fixtures/face-gps.jpg')) });
   await page.getByRole('button', { name: 'View Local-analysis.jpg' }).click();
   await expect(page.getByLabel('Local image analysis')).toContainText(/[1-9]\d* faces? detected/, { timeout: 60000 });
+  await expect(page.locator('.face-people-heading')).toContainText('Tap a face to name or correct it', { timeout: 60000 });
   await page.clock.fastForward(61000);
   expect(external).toEqual([]);
 });

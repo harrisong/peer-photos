@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
     var linkText by remember { mutableStateOf("") }
     var pickerAlbum by remember { mutableStateOf<String?>(null) }
     var viewer by remember { mutableStateOf<String?>(null) }
+    var viewerIds by remember { mutableStateOf<List<String>?>(null) }
     var choosePhotos by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
     var deletingAlbum by remember { mutableStateOf(false) }
@@ -148,7 +149,7 @@ class MainActivity : ComponentActivity() {
             "Trash" -> photo.trashedAt != null
             else -> photo.trashedAt == null && !photo.archived
         }
-        matchesCollection && (query.isBlank() || listOf(photo.info.fileName, photo.info.caption, DateFormat.getDateInstance().format(Date(photo.info.takenAt)), catalog.albums.values.filter { photo.info.id in it.state.activeIds() }.joinToString { it.state.title }).any { it.contains(query, ignoreCase = true) })
+        matchesCollection && (query.isBlank() || listOf(photo.info.fileName, photo.info.caption, DateFormat.getDateInstance().format(Date(photo.info.takenAt)), catalog.albums.values.filter { photo.info.id in it.state.activeIds() }.joinToString { it.state.title }, photo.faceIndex?.faces.orEmpty().mapNotNull { catalog.people[it.personId]?.name }.joinToString(" ")).any { it.contains(query, ignoreCase = true) })
     }.sortedByDescending { it.info.takenAt }
 
     Scaffold(
@@ -192,7 +193,8 @@ class MainActivity : ComponentActivity() {
                     }
                     PhonePhotoBrowser(add = { importUris(it, null) }, systemPicker = { importInto(null) })
                 }
-                album == null && tab == 0 && collection == "Places" -> PhotoPlaces(photos, open = { viewer = it })
+                album == null && tab == 0 && collection == "People" -> PeopleScreen(catalog, library) { id, ids -> viewer = id; viewerIds = ids }
+                album == null && tab == 0 && collection == "Places" -> PhotoPlaces(photos, open = { viewer = it; viewerIds = null })
                 album != null || tab == 0 -> {
                     if (album != null) {
                         Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -214,7 +216,7 @@ class MainActivity : ComponentActivity() {
                     }
                     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), placeholder = { Text("Search photos, captions, dates, albums") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = RoundedCornerShape(28.dp))
                     if (photos.isEmpty()) EmptyState(Icons.Outlined.PhotoLibrary, if (query.isNotBlank()) "No matching memories" else if (album != null) "A shared story starts here" else "Make room for your memories", if (album != null) "Add your photos or sync with an album member. Every photo stays on the devices you share with." else "Bring in your favorite photos. Organize them into albums and share directly with the people who were there.")
-                    else PhotoGrid(photos, library, onOpen = { viewer = it }, modifier = Modifier.weight(1f))
+                    else PhotoGrid(photos, library, onOpen = { viewer = it; viewerIds = null }, modifier = Modifier.weight(1f))
                 }
                 tab == 1 -> {
                     if (catalog.albums.isEmpty()) EmptyState(Icons.Outlined.Collections, "Better, together", "Trips, little moments, and everything in between. Create an album, then invite your people with a link.")
@@ -280,10 +282,11 @@ class MainActivity : ComponentActivity() {
         }
     }, confirmButton = { TextButton(onClick = consumePhotos) { Text("Cancel") } })
     if (choosePhotos && album != null) PhotoSelection(catalog.photos.values.filter { it.trashedAt == null }.sortedByDescending { it.info.takenAt }, library, { choosePhotos = false }) { ids -> work { library.changeMembership(album.state.id, ids, true) }; choosePhotos = false }
-    if (viewer != null && photos.any { it.info.id == viewer }) PhotoViewer(photos, viewer!!, library, catalog, albumId, { viewer = null }, { photo -> work { sharePhoto(photo) } }, ::work)
+    val viewing = viewerIds?.mapNotNull { catalog.photos[it] }?.filter { it.trashedAt == null } ?: photos
+    if (viewer != null && viewing.any { it.info.id == viewer }) PhotoViewer(viewing, viewer!!, library, catalog, albumId, { viewer = null }, { photo -> work { sharePhoto(photo) } }, ::work)
 }
 
-@Composable private fun PhotoGrid(photos: List<Photo>, library: Library, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+@Composable fun PhotoGrid(photos: List<Photo>, library: Library, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
     val groups = photos.groupBy { SimpleDateFormat("EEEE, MMM d, yyyy", Locale.getDefault()).format(Date(it.info.takenAt)) }
     LazyVerticalGrid(GridCells.Adaptive(110.dp), modifier, contentPadding = PaddingValues(bottom = 100.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         groups.forEach { (date, items) ->
@@ -464,7 +467,7 @@ class MainActivity : ComponentActivity() {
             Text("${catalog.photos.size} originals on this device", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Uses your device storage. No hosted storage bill.", style = MaterialTheme.typography.bodySmall)
         } } }
-        listOf("Favorites" to Icons.Outlined.StarOutline, "Faces" to Icons.Outlined.Face, "Places" to Icons.Outlined.Map, "Archive" to Icons.Outlined.Archive, "Trash" to Icons.Outlined.DeleteOutline).forEach { (title, icon) -> item {
+        listOf("Favorites" to Icons.Outlined.StarOutline, "Faces" to Icons.Outlined.Face, "People" to Icons.Outlined.People, "Places" to Icons.Outlined.Map, "Archive" to Icons.Outlined.Archive, "Trash" to Icons.Outlined.DeleteOutline).forEach { (title, icon) -> item {
             ListItem(modifier = Modifier.clickable { onCollection(title) }, headlineContent = { Text(title) }, leadingContent = { Icon(icon, null) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) })
         } }
         item { HorizontalDivider(); ListItem(modifier = Modifier.clickable { rename = true }, headlineContent = { Text(catalog.device.name) }, supportingContent = { Text("Your name on nearby devices") }, leadingContent = { Icon(Icons.Outlined.Smartphone, null) }, trailingContent = { Icon(Icons.Outlined.Edit, null) }) }
@@ -520,6 +523,7 @@ class MainActivity : ComponentActivity() {
                     else FaceOriginalView(photos[page], library, Modifier.fillMaxSize())
                 }
                 Text(if (photo.copies.isEmpty()) "Only on this device" else "${photo.copies.size + 1} copies seen at last sync", Modifier.align(Alignment.CenterHorizontally).padding(8.dp), style = MaterialTheme.typography.labelMedium)
+                FacePeopleStrip(photo, catalog, library)
                 if (!photo.info.isVideo) Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
                     Text(photo.insights?.let { if (it.error == null) "${it.faces.size} faces detected" else "Face analysis unavailable" } ?: "Analyzing locally…", style = MaterialTheme.typography.labelSmall)
                     if (photo.insights?.location != null) TextButton(onClick = { mapping = true }) { Text("View GPS map") }

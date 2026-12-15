@@ -46,9 +46,9 @@ PeerPhotos tabs if prompted, then retry. Originals are migrated in place.
 
 Existing, imported and received image originals are indexed locally while the
 app is open. **Faces** shows photos containing detected faces. Opening an image
-shows face-region outlines; its details report the detected count. This is face
-detection, not person identification or named-person grouping. Models and image
-quality can produce missed faces or false detections.
+shows face-region outlines; its details report the detected count. From 0.9.0,
+[People](PEOPLE.md) also groups faces automatically and lets you name or correct
+the groups. Models and image quality can produce missed faces or false detections.
 
 - Android uses its on-device face detector; iOS uses Vision.
 - Web uses a bundled BlazeFace model and a pinned MediaPipe JavaScript build

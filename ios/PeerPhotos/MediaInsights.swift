@@ -2,24 +2,43 @@ import Foundation
 import ImageIO
 import Vision
 
-final class InsightIndexer {
+@MainActor final class InsightIndexer {
     private let library: Library
     private var task: Task<Void, Never>?
+    private let recognizer = FaceRecognizer()
     init(library: Library) { self.library = library }
     func start() {
         guard task == nil else { return }
-        task = Task.detached(priority: .utility) { [library] in
+        recognizer.start()
+        task = Task { [library, recognizer] in
             var failed = Set<String>()
             while !Task.isCancelled {
-                if let photo = library.snapshot.photos.values.first(where: { $0.insights == nil && !$0.info.isVideo && !failed.contains($0.id) }) {
-                    let result = analyzeImage(library.original(photo.id))
-                    if Task.isCancelled { return }
-                    do { try library.changePhoto(photo.id) { if $0.insights == nil { $0.insights = result } } } catch { failed.insert(photo.id) }
+                if let photo = library.snapshot.photos.values.first(where: { !$0.info.isVideo && $0.trashedAt == nil && !failed.contains($0.id) && ($0.insights == nil || ($0.insights?.faces.isEmpty == false && ($0.faceIndex == nil || ($0.faceIndex?.model == faceEmbeddingModel && $0.faceIndex?.status == "pending")))) }) {
+                    do {
+                        if photo.insights == nil {
+                            let result = await Task.detached(priority: .utility) { analyzeImage(library.original(photo.id)) }.value
+                            try Task.checkCancellation(); try await Task.detached { try library.changePhoto(photo.id) { if $0.insights == nil { $0.insights = result } } }.value
+                        }
+                        if library.snapshot.photos[photo.id]?.insights?.faces.isEmpty == false { try await Task.detached { try library.prepareFaces(photo.id) }.value }
+                        if let index = library.snapshot.photos[photo.id]?.faceIndex, index.model == faceEmbeddingModel, index.status == "pending" {
+                            var descriptors: [String: String] = [:]; var failure: String?
+                            for face in index.faces where face.embedding == nil {
+                                try Task.checkCancellation()
+                                if let crop = await Task.detached(priority: .utility, operation: { faceCrop(library.original(photo.id), box: face.box) }).value {
+                                    do { descriptors[face.id] = try await recognizer.describe(crop) }
+                                    catch { try Task.checkCancellation(); failure = error.localizedDescription; break }
+                                }
+                            }
+                            try Task.checkCancellation()
+                            let result = descriptors; let error = failure
+                            try await Task.detached { try library.applyFaceEmbeddings(photo.id, generation: index.generation, descriptors: result, error: error) }.value
+                        }
+                    } catch { if Task.isCancelled { return }; failed.insert(photo.id) }
                 } else { try? await Task.sleep(nanoseconds: 1_000_000_000) }
             }
         }
     }
-    func stop() { task?.cancel(); task = nil }
+    func stop() { task?.cancel(); task = nil; recognizer.stop() }
 }
 
 func analyzeImage(_ url: URL) -> MediaInsights {

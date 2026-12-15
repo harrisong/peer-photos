@@ -22,7 +22,7 @@ test('migration waits for old tabs and preserves originals while gating old writ
   await expect(BrowserLibrary.open()).rejects.toThrow('Close other PeerPhotos tabs');
   old.close();
   const library = await BrowserLibrary.open();
-  expect(library.catalog.version).toBe(3);
+  expect(library.catalog.version).toBe(4);
   expect(library.catalog.photos[id]?.favorite).toBe(true);
   expect(library.catalog.photos[id]?.retained).toBe(true);
   expect(await library.readPhoto(id)).toEqual(bytes);

@@ -85,6 +85,7 @@ struct Photo: Codable, Identifiable {
     var info: PhotoInfo; var importedAt: Int64; var favorite = false; var archived = false; var trashedAt: Int64? = nil; var copies: [String: PeerCopy] = [:]
     var sharedWith: Set<String>? = nil; var retained: Bool? = nil
     var insights: MediaInsights? = nil
+    var faceIndex: FaceIndex? = nil
     var id: String { info.id }
 }
 struct GeoPoint: Codable, Equatable {
@@ -96,7 +97,7 @@ struct FaceBox: Codable, Equatable {
     var valid: Bool { [x, y, width, height].allSatisfy(\.isFinite) && x >= 0 && y >= 0 && width > 0 && height > 0 && x + width <= 1.000001 && y + height <= 1.000001 }
 }
 struct MediaInsights: Codable { var version = 1; var location: GeoPoint? = nil; var faces: [FaceBox] = []; var error: String? = nil }
-struct Catalog: Codable { var version = 3; var device = Device(); var albums: [String: Album] = [:]; var photos: [String: Photo] = [:]; var internet: ConnectionProfile? = nil; var pendingPurges: Set<String>? = nil }
+struct Catalog: Codable { var version = 4; var device = Device(); var albums: [String: Album] = [:]; var photos: [String: Photo] = [:]; var internet: ConnectionProfile? = nil; var pendingPurges: Set<String>? = nil; var people: [String: Person]? = nil }
 struct Invitation: Codable { var version = 1; var album: AlbumState; var secret: String; var relay: RelayConfig? = nil; var webrtc: ManagedConfig? = nil; var trystero: TrysteroConfig? = nil }
 struct Inventory: Codable {
     var device: Device; var album: AlbumState; var photos: [PhotoInfo]

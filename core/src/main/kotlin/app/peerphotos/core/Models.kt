@@ -67,12 +67,14 @@ fun requireHash(value: String) = require(value.matches(Regex("[a-f0-9]{64}"))) {
     // Local grants prevent remote hash claims from exposing/deleting an unrelated private copy.
     val sharedWith: Set<String>? = null, val retained: Boolean = false,
     val insights: MediaInsights? = null,
+    val faceIndex: FaceIndex? = null,
 )
 @Serializable data class Catalog(
-    val version: Int = 3, val device: Device = Device(),
+    val version: Int = 4, val device: Device = Device(),
     val albums: Map<String, Album> = emptyMap(), val photos: Map<String, Photo> = emptyMap(),
     val internet: ConnectionProfile? = null,
     val pendingPurges: Set<String> = emptySet(),
+    val people: Map<String, Person> = emptyMap(),
 )
 @Serializable data class Invitation(val version: Int = 1, val album: AlbumState, val secret: String, val relay: RelayConfig? = null, val webrtc: ManagedConfig? = null, val trystero: TrysteroConfig? = null)
 @Serializable data class Inventory(val device: Device, val album: AlbumState, val photos: List<PhotoInfo>, val capabilities: List<String> = emptyList()) {

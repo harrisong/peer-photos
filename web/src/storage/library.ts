@@ -5,6 +5,7 @@ import { hash, randomHex } from '../core/crypto';
 import type { Repository } from '../core/session';
 import type { ManagedConfigInput } from '../core/models';
 import { purgedIds, SHARED_DELETE_CAPABILITY, trysteroSchema, type TrysteroConfig, type MediaInsights } from '../core/models';
+import * as People from '../core/people';
 
 interface VaultDB extends DBSchema {
   state: { key: string; value: Catalog | number };
@@ -33,7 +34,7 @@ export class BrowserLibrary implements Repository {
     // Keep the database name and original stores, upgrading the connection version in place.
     let connection: IDBPDatabase<VaultDB> | undefined; let blocked = false;
     const db = await new Promise<IDBPDatabase<VaultDB>>((resolve, reject) => {
-      void openDB<VaultDB>('peerphotos-browser-v1', 3, {
+      void openDB<VaultDB>('peerphotos-browser-v1', 4, {
         upgrade(db, oldVersion) { if (oldVersion < 1) { db.createObjectStore('state'); db.createObjectStore('originals'); db.createObjectStore('thumbnails'); } },
         blocked() { blocked = true; reject(new Error('Close other PeerPhotos tabs, then tap Try again to upgrade your library.')); },
         blocking() { connection?.close(); },
@@ -42,19 +43,19 @@ export class BrowserLibrary implements Repository {
     const tx = db.transaction('state', 'readwrite');
     let catalog = await tx.store.get('catalog') as Catalog | undefined;
     if (!catalog) {
-      catalog = { version: 3, device: { id: crypto.randomUUID(), name: 'My laptop' }, albums: {}, photos: {} };
+      catalog = { version: 4, device: { id: crypto.randomUUID(), name: 'My laptop' }, albums: {}, photos: {}, people: {} };
       await tx.store.put(catalog, 'catalog'); await tx.store.put(0, 'revision');
     }
-    if (![1, 2, 3].includes(catalog.version)) { tx.abort(); throw new Error('This library needs a newer PeerPhotos version.'); }
+    if (![1, 2, 3, 4].includes(catalog.version)) { tx.abort(); throw new Error('This library needs a newer PeerPhotos version.'); }
     deviceSchema.parse(catalog.device);
     let revision = (await tx.store.get('revision') as number | undefined) ?? 0;
     // Retire the old opt-out. Configured albums always sync while foregrounded.
-    let migrated = catalog.version < 3;
+    let migrated = catalog.version < 4;
     if (catalog.version < 3) {
       for (const album of Object.values(catalog.albums)) if (!album.trystero && !album.relay && !album.webrtc?.localOnly) { album.trystero = trysteroFrom(album.webrtc); album.webrtc = null; }
       if (catalog.internet?.webrtc && !catalog.internet.webrtc.localOnly) catalog.internet = { trystero: trysteroFrom(catalog.internet.webrtc) };
     }
-    catalog.version = 3;
+    catalog.version = 4; catalog.people ??= {};
     for (const album of Object.values(catalog.albums)) {
       if ('autoSync' in album) { delete (album as typeof album & { autoSync?: unknown }).autoSync; migrated = true; }
     }
@@ -93,6 +94,7 @@ export class BrowserLibrary implements Repository {
         const draft = await tx.objectStore('state').get('catalog') as Catalog;
         const revision = Number(await tx.objectStore('state').get('revision') ?? 0) + 1;
         edit(draft);
+        People.prunePeople(draft);
         if (write) await write(tx);
         await tx.objectStore('state').put(draft, 'catalog'); await tx.objectStore('state').put(revision, 'revision');
         await tx.done;
@@ -199,6 +201,12 @@ export class BrowserLibrary implements Repository {
   }
   async saveInsights(id: string, insights: MediaInsights): Promise<void> { await this.mutate(draft => { const photo = draft.photos[id]; if (photo && !photo.insights) photo.insights = insights; }); }
   async resetInsights(id: string): Promise<void> { await this.mutate(draft => { if (draft.photos[id]) delete draft.photos[id].insights; }); }
+  async prepareFaces(id: string): Promise<void> { await this.mutate(draft => People.prepareFaces(draft, id)); }
+  async applyFaceEmbeddings(id: string, generation: string, descriptors: Record<string, string | null>, error?: string): Promise<void> { await this.mutate(draft => People.applyEmbeddings(draft, id, generation, descriptors, error)); }
+  async renamePerson(id: string, name: string): Promise<void> { await this.mutate(draft => People.renamePerson(draft, id, name)); }
+  async assignFace(photoId: string, faceId: string, personId?: string, name = ''): Promise<void> { await this.mutate(draft => People.assignFace(draft, photoId, faceId, personId, name)); }
+  async mergePeople(source: string, target: string): Promise<void> { await this.mutate(draft => People.mergePeople(draft, source, target)); }
+  async retryFaces(id: string): Promise<void> { await this.mutate(draft => People.retryFaces(draft, id)); }
   async changeMembership(albumId: string, ids: string[], present: boolean): Promise<void> { await this.mutate(draft => setMembership(draft, albumId, ids, present)); }
   async deleteAlbum(id: string): Promise<void> { await this.mutate(draft => { delete draft.albums[id]; for (const photo of Object.values(draft.photos)) if (photo.sharedWith?.includes(id)) photo.retained = true; }); }
   async deleteForEveryone(albumId: string, ids: string[]): Promise<void> {

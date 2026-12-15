@@ -28,11 +28,11 @@ class Library(private val context: Context, storageDirectory: File = File(contex
     private val mutable = MutableStateFlow(if (catalogFile.exists()) json.decodeFromString<Catalog>(catalogFile.readText()) else Catalog())
     val state = mutable.asStateFlow()
     init {
-        require(mutable.value.version in 1..3) { "Update PeerPhotos to open this library" }
+        require(mutable.value.version in 1..4) { "Update PeerPhotos to open this library" }
         val upgradeDiscovery = mutable.value.version < 3
         directory.listFiles()?.filter { it.name.endsWith(".partial") }?.forEach { it.delete() }
-        if (!catalogFile.exists() || upgradeDiscovery || mutable.value.photos.values.any { it.sharedWith == null }) edit { catalog ->
-            catalog.copy(version = 3,
+        if (!catalogFile.exists() || mutable.value.version < 4 || mutable.value.photos.values.any { it.sharedWith == null }) edit { catalog ->
+            catalog.copy(version = 4,
                 albums = if (upgradeDiscovery) catalog.albums.mapValues { (_, album) -> if (album.trystero == null && album.relay == null && album.webrtc?.localOnly != true) album.copy(trystero = trysteroFrom(album.webrtc), webrtc = null) else album } else catalog.albums,
                 internet = if (upgradeDiscovery && catalog.internet?.webrtc?.localOnly == false) ConnectionProfile(trystero = trysteroFrom(catalog.internet?.webrtc)) else catalog.internet,
                 photos = catalog.photos.mapValues { (id, photo) ->
@@ -45,7 +45,7 @@ class Library(private val context: Context, storageDirectory: File = File(contex
         runCatching { drainPurges() }
     }
     @Synchronized fun edit(transform: (Catalog) -> Catalog) {
-        val next = transform(mutable.value)
+        val next = People.prune(transform(mutable.value))
         atomicWrite(catalogFile, json.encodeToString(next).toByteArray())
         mutable.value = next
     }
@@ -177,6 +177,12 @@ class Library(private val context: Context, storageDirectory: File = File(contex
         val old = catalog.photos[id] ?: return@edit catalog
         catalog.copy(photos = catalog.photos + (id to transform(old)))
     }
+    fun prepareFaces(id: String) = edit { People.prepare(it, id) }
+    fun applyFaceEmbeddings(id: String, generation: String, descriptors: Map<String, String?>, error: String?) = edit { People.apply(it, id, generation, descriptors, error) }
+    fun renamePerson(id: String, name: String) = edit { People.rename(it, id, name) }
+    fun assignFace(photoId: String, faceId: String, personId: String?, name: String = "") = edit { People.assign(it, photoId, faceId, personId, name) }
+    fun mergePeople(source: String, target: String) = edit { People.merge(it, source, target) }
+    fun retryFaces(id: String) = edit { People.retry(it, id) }
     @Synchronized fun deletePhoto(id: String) {
         edit { it.copy(photos = it.photos - id) }
         original(id).delete(); File(directory, "$id.jpg").delete()

@@ -11,6 +11,12 @@ private final class NetworkingAssets: @unchecked Sendable {
     func start(ready: @escaping (UInt16) -> Void, failure: @escaping (String) -> Void) throws {
         guard let url = Bundle.main.url(forResource: "trystero", withExtension: "js") else { throw PeerPhotosError("Bundled Trystero runtime is missing") }
         let script = try Data(contentsOf: url)
+        var models: [String: Data] = [:]
+        for model in ["face_landmark_68_tiny_model", "face_recognition_model"] {
+            for name in ["\(model).bin", "\(model)-weights_manifest.json"] {
+                if let resource = Bundle.main.url(forResource: name, withExtension: nil, subdirectory: "face-models"), let bytes = try? Data(contentsOf: resource) { models["/face-models/" + name] = bytes }
+            }
+        }
         let html = Data("<!doctype html><meta charset=utf-8><style>html,body{margin:0;background:transparent}</style><script src='/trystero.js'></script>".utf8)
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -22,23 +28,23 @@ private final class NetworkingAssets: @unchecked Sendable {
         listener.newConnectionHandler = { [weak self] connection in
             guard let self, connections.count < 8 else { connection.cancel(); return }
             connections[ObjectIdentifier(connection)] = connection; connection.start(queue: queue)
-            read(connection, bytes: Data(), script: script, html: html)
+            read(connection, bytes: Data(), script: script, html: html, models: models)
             queue.asyncAfter(deadline: .now() + 10) { [weak self] in self?.finish(connection) }
         }
         listener.start(queue: queue)
     }
-    private func read(_ connection: NWConnection, bytes: Data, script: Data, html: Data) {
+    private func read(_ connection: NWConnection, bytes: Data, script: Data, html: Data, models: [String: Data]) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, complete, error in
             guard let self else { connection.cancel(); return }
             let bytes = bytes + (data ?? Data())
             guard bytes.count <= 8192, error == nil else { finish(connection); return }
             guard let text = String(data: bytes, encoding: .utf8), text.contains("\r\n\r\n") else {
-                if complete { finish(connection) } else { read(connection, bytes: bytes, script: script, html: html) }; return
+                if complete { finish(connection) } else { read(connection, bytes: bytes, script: script, html: html, models: models) }; return
             }
             let path = text.components(separatedBy: "\r\n")[0].components(separatedBy: " ")
-            let valid = path.count == 3 && path[0] == "GET" && ["/index.html", "/trystero.js"].contains(path[1])
-            let body = valid ? (path[1] == "/trystero.js" ? script : html) : Data()
-            let mime = valid && path[1] == "/trystero.js" ? "text/javascript" : "text/html"
+            let valid = path.count == 3 && path[0] == "GET" && (["/index.html", "/trystero.js"].contains(path[1]) || models[path[1]] != nil)
+            let body = valid ? (models[path[1]] ?? (path[1] == "/trystero.js" ? script : html)) : Data()
+            let mime = !valid ? "text/plain" : path[1].hasSuffix(".js") ? "text/javascript" : path[1].hasSuffix(".json") ? "application/json" : path[1].hasSuffix(".bin") ? "application/octet-stream" : "text/html"
             let headers = Data("HTTP/1.1 \(valid ? "200 OK" : "404 Not Found")\r\nContent-Type: \(mime); charset=utf-8\r\nContent-Length: \(body.count)\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n".utf8)
             connection.send(content: headers + body, completion: .contentProcessed { [weak self] _ in self?.finish(connection) })
         }

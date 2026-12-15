@@ -2,6 +2,8 @@ import * as exifr from 'exifr';
 import type { FaceDetector } from '@mediapipe/tasks-vision';
 import type { FaceBox, GeoPoint, MediaInsights, Photo } from '../core/models';
 import type { BrowserLibrary } from './library';
+import { indexFaces } from './face-index';
+import { FACE_MODEL } from '../core/people';
 
 export function validLocation(value: unknown): value is GeoPoint {
   if (!value || typeof value !== 'object') return false;
@@ -55,14 +57,17 @@ export class InsightIndexer {
     this.running = true;
     try {
       while (this.active) {
-        const photo = Object.values(this.library.catalog.photos).find(photo => !photo.insights && !photo.info.mimeType.startsWith('video/') && !this.failed.has(photo.info.id));
+        const photo = Object.values(this.library.catalog.photos).find(photo => photo.trashedAt === null && !photo.info.mimeType.startsWith('video/') && !this.failed.has(photo.info.id) && (!photo.insights || (!!photo.insights.faces.length && (!photo.faceIndex || (photo.faceIndex.model === FACE_MODEL && photo.faceIndex.status === 'pending')))));
         if (!photo) break;
         await new Promise(resolve => setTimeout(resolve, 30));
         if (!this.active) break;
         try {
-          const bytes = await this.library.readPhoto(photo.info.id);
-          const insights = await analyzeImage(new Blob([Uint8Array.from(bytes)], { type: photo.info.mimeType }), photo);
-          if (this.active) await this.library.saveInsights(photo.info.id, insights);
+          if (!photo.insights) {
+            const bytes = await this.library.readPhoto(photo.info.id);
+            const insights = await analyzeImage(new Blob([Uint8Array.from(bytes)], { type: photo.info.mimeType }), photo);
+            if (this.active) await this.library.saveInsights(photo.info.id, insights);
+          }
+          if (this.active && this.library.catalog.photos[photo.info.id]?.insights?.faces.length) await indexFaces(this.library, photo.info.id, () => this.active);
         } catch { this.failed.add(photo.info.id); }
       }
     } finally { this.running = false; }

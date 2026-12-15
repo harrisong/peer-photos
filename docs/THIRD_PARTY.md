@@ -1,4 +1,4 @@
-# Third-party components added in 0.8
+# Third-party components added in 0.8–0.9
 
 - **Trystero 0.27.0** and its core/Nostr/WebSocket strategy packages: MIT,
   Copyright 2021 Dan Motzenbecker. https://github.com/dmotz/trystero
@@ -18,6 +18,14 @@
   This JavaScript version is pinned to avoid newer SDK builds that enable
   usage telemetry. A browser integration check verifies that analysis makes
   no third-party requests, including after the metrics-flush interval.
+- **FaceAPI 1.7.15**: MIT, Vladimir Mandic; based on face-api.js, MIT,
+  Copyright 2018 Vincent Mühler. https://github.com/vladmandic/face-api
+  Its bundled TensorFlow.js runtime is Apache-2.0, Google LLC.
+  The locked npm package supplies `face_landmark_68_tiny_model` and
+  `face_recognition_model` manifests/weights. They are copied into each app;
+  inference loads only those models and performs no remote downloads.
+  Names and 128-float descriptors stay in local catalogs. The browser checks
+  both offline matching and absence of third-party/analytics requests.
 
 Native networking assets include `third-party-licenses.txt`, generated from the
 locked dependencies. The web build also includes that file with MediaPipe's

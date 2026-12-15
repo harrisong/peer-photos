@@ -57,8 +57,11 @@ class TrysteroRuntime(private val context: Context) : Closeable {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
                     val uri = request.url
-                    if (uri.scheme == "https" && uri.host == "peerphotos.local" && uri.path in listOf("/index.html", "/trystero.js")) {
-                        return WebResourceResponse(if (uri.path!!.endsWith(".js")) "text/javascript" else "text/html", "UTF-8", context.assets.open("trystero" + uri.path))
+                    val path = uri.path.orEmpty()
+                    val model = path in listOf("/face-models/face_landmark_68_tiny_model.bin", "/face-models/face_landmark_68_tiny_model-weights_manifest.json", "/face-models/face_recognition_model.bin", "/face-models/face_recognition_model-weights_manifest.json")
+                    if (uri.scheme == "https" && uri.host == "peerphotos.local" && (path in listOf("/index.html", "/trystero.js") || model)) {
+                        val mime = when { path.endsWith(".js") -> "text/javascript"; path.endsWith(".json") -> "application/json"; path.endsWith(".bin") -> "application/octet-stream"; else -> "text/html" }
+                        return WebResourceResponse(mime, "UTF-8", context.assets.open("trystero$path"))
                     }
                     return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), "Bundled app assets only".byteInputStream())
                 }

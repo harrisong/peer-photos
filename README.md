@@ -11,7 +11,8 @@ This development release supports **Trystero peer discovery**, **foreground dire
 
 ## What works in this release
 
-**New in 0.8.0:** [Trystero discovery, facial detection and GPS maps](docs/TRYSTERO_AND_INSIGHTS.md).
+**New in 0.9.0:** [automatic People groups, names and face search](docs/PEOPLE.md), plus a web OpenStreetMap request-policy fix.
+Includes [Trystero discovery, facial detection and GPS maps](docs/TRYSTERO_AND_INSIGHTS.md).
 Also includes [automatic Android updates and Delete for everyone](docs/UPDATES_AND_DELETION.md).
 Includes [fully offline Wi-Fi WebRTC](docs/OFFLINE_WIFI.md), video originals,
 and automatic foreground sync.
@@ -26,8 +27,9 @@ Pictures or other filesystem folder.
 | Native photo library | Android phone-photo folders/selected-photo access, system multi-select pickers, original bytes copied into private storage |
 | Timeline | Date grouping, lazy photo grids, local thumbnails, full-screen swipe/pinch viewer |
 | Organization | Shared albums, album rename, add/remove existing photos, favorites, archive, recoverable local trash |
-| Search | Filename, caption, date, and album name; entirely local |
+| Search | Filename, caption, date, album and person name; entirely local |
 | Faces | On-device detection, face outlines and a local collection of photos containing faces |
+| People | Automatic on-device grouping, named people, per-person galleries and manual merge/move corrections |
 | Places | Embedded GPS latitude/longitude and altitude on native/browser maps |
 | Album links | Persistent `peerphotos://join?invite=…` invitations carrying Trystero or legacy connection settings; native deep linking and paste-to-join fallback |
 | Shared contributions | Each member can add photos, share the invitation onward, and contribute offline |
@@ -56,7 +58,7 @@ npm --prefix web run dev
 
 Open the localhost address printed by Vite. To receive a phone album, open its invitation and tap **Join album**, then keep both apps open. Sync is always automatic for configured albums. Use **Storage → Save originals to a folder** to also save ordinary files outside browser storage.
 
-Use **PeerPhotos 0.8.0 on all devices** for Trystero invitations. New albums use Trystero automatically; [connection settings](docs/TRYSTERO_AND_INSIGHTS.md) include custom relays and TURN. Fully offline Wi-Fi and legacy invitations are supported. This release keeps the `app.peerphotos` app ID, `peerphotos://` links and `peerphotos-v1` encrypted original-file protocol. Static web hosting serves application files, never your library.
+Use **PeerPhotos 0.8.0 or newer on all devices** for Trystero invitations. New albums use Trystero automatically; [connection settings](docs/TRYSTERO_AND_INSIGHTS.md) include custom relays and TURN. Fully offline Wi-Fi and legacy invitations are supported. This release keeps the `app.peerphotos` app ID, `peerphotos://` links and `peerphotos-v1` encrypted original-file protocol. Static web hosting serves application files, never your library.
 
 See [web/README.md](web/README.md) for storage protection, folder export, PWA installation, deployment and testing. The `Web app` CI workflow builds/tests the site and deploys main-branch builds to GitHub Pages when Pages uses GitHub Actions as its source.
 
@@ -192,7 +194,7 @@ There is **no hosted photo-storage bill**. Nearby transfers require no service. 
 
 With no always-online storage, a missing photo cannot be retrieved until a member holding it is reachable. Android and iOS can suspend apps in the background, so this release syncs while both are open. Losing every copy loses the photo; “joined album” does not mean “backed up.”
 
-Not implemented: scheduled background replication, automatic camera-roll watching, Live Photo pairs, on-device face/object search, editing, maps, comments/reactions, member revocation, library-wide backup, chunk-level resume, or simultaneous transfers on one device. The local-first model and protocol can extend without introducing centralized photo storage.
+Not implemented: scheduled background replication, automatic camera-roll watching, Live Photo pairs, object search, editing, comments/reactions, member revocation, library-wide backup, chunk-level resume, or simultaneous transfers on one device. The local-first model and protocol can extend without introducing centralized photo storage.
 
 ## Tests
 

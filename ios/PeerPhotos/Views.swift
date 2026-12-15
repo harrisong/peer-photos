@@ -53,7 +53,8 @@ struct GalleryView: View {
             case .trash: visible = photo.trashedAt != nil
             } }
             let albumNames = library.catalog.albums.values.filter { $0.state.activeIDs.contains(photo.id) }.map(\.state.title).joined(separator: " ")
-            let haystack = "\(photo.info.fileName) \(photo.info.caption) \(photoDate(photo.info.takenAt).formatted(date: .long, time: .omitted)) \(albumNames)"
+            let people = (photo.faceIndex?.faces ?? []).compactMap { library.catalog.people?[$0.personId]?.name }.joined(separator: " ")
+            let haystack = "\(photo.info.fileName) \(photo.info.caption) \(photoDate(photo.info.takenAt).formatted(date: .long, time: .omitted)) \(albumNames) \(people)"
             return visible && (query.isEmpty || haystack.localizedCaseInsensitiveContains(query))
         }.sorted { $0.info.takenAt > $1.info.takenAt }
     }
@@ -357,6 +358,7 @@ struct LibraryView: View {
             Section {
                 NavigationLink { GalleryView(collection: .favorites) } label: { Label("Favorites", systemImage: "star") }
                 NavigationLink { GalleryView(collection: .faces) } label: { Label("Faces", systemImage: "face.smiling") }
+                NavigationLink { PeopleView() } label: { Label("People", systemImage: "person.2") }
                 NavigationLink { PlacesView() } label: { Label("Places", systemImage: "map") }
                 NavigationLink { GalleryView(collection: .archive) } label: { Label("Archive", systemImage: "archivebox") }
                 NavigationLink { GalleryView(collection: .trash) } label: { Label("Trash", systemImage: "trash") }
@@ -456,7 +458,7 @@ struct PhotoViewer: View {
                     }
                 }
             }
-            .safeAreaInset(edge: .bottom) { if let photo { Text(photo.copies.isEmpty ? "Only on this device" : "\(photo.copies.count + 1) copies seen at last sync").font(.caption).foregroundStyle(.white.opacity(0.8)).padding(8).frame(maxWidth: .infinity).background(.black) } }
+            .safeAreaInset(edge: .bottom) { if let photo { VStack(spacing: 0) { FacePeopleStrip(photo: photo); Text(photo.copies.isEmpty ? "Only on this device" : "\(photo.copies.count + 1) copies seen at last sync").font(.caption).padding(8) }.foregroundStyle(.white.opacity(0.8)).frame(maxWidth: .infinity).background(.black) } }
             .onAppear { selected = selection.id }
             .onChange(of: photo?.id) { _, id in if id == nil { dismiss() } }
             .onChange(of: albumID.flatMap { library.catalog.albums[$0]?.state.entries[selected]?.purged }) { _, purged in if purged == true { dismiss() } }

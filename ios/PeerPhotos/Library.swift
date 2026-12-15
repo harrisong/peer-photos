@@ -17,15 +17,15 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         var values = URLResourceValues(); values.isExcludedFromBackup = true; try folder.setResourceValues(values)
         directory = folder; catalogURL = folder.appendingPathComponent("catalog.json")
         var initial = FileManager.default.fileExists(atPath: catalogURL.path) ? try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: catalogURL)) : Catalog()
-        try check((1...3).contains(initial.version), "Update PeerPhotos to open your library")
-        let migrate = initial.version < 3 || initial.photos.values.contains { $0.sharedWith == nil }
+        try check((1...4).contains(initial.version), "Update PeerPhotos to open your library")
+        let migrate = initial.version < 4 || initial.photos.values.contains { $0.sharedWith == nil }
         if initial.version < 3 {
             for id in initial.albums.keys { if var album = initial.albums[id], album.trystero == nil, album.relay == nil, album.webrtc?.localOnly != true {
                 album.trystero = trysteroFrom(album.webrtc); album.webrtc = nil; initial.albums[id] = album
             } }
             if initial.internet?.webrtc?.localOnly == false { initial.internet = ConnectionProfile(trystero: trysteroFrom(initial.internet?.webrtc)) }
         }
-        initial.version = 3
+        initial.version = 4
         for id in initial.photos.keys where initial.photos[id]?.sharedWith == nil {
             initial.photos[id]?.sharedWith = Set(initial.albums.values.filter { $0.state.entries[id] != nil }.map(\.id))
             initial.photos[id]?.retained = !initial.albums.values.contains { $0.state.activeIDs.contains(id) }
@@ -37,7 +37,7 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
     var snapshot: Catalog { lock.lock(); defer { lock.unlock() }; return current }
     func edit(_ change: (inout Catalog) throws -> Void) throws {
         lock.lock(); defer { lock.unlock() }
-        var draft = current; try change(&draft)
+        var draft = current; try change(&draft); People.prune(&draft)
         try JSONEncoder().encode(draft).write(to: catalogURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         current = draft
         DispatchQueue.main.async { self.catalog = draft }
@@ -187,6 +187,12 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         }
     }
     func changePhoto(_ id: String, change: (inout Photo) -> Void) throws { try edit { state in guard var photo = state.photos[id] else { return }; change(&photo); state.photos[id] = photo } }
+    func prepareFaces(_ id: String) throws { try edit { People.prepare(&$0, photoID: id) } }
+    func applyFaceEmbeddings(_ id: String, generation: String, descriptors: [String: String], error: String?) throws { try edit { People.apply(&$0, photoID: id, generation: generation, descriptors: descriptors, error: error) } }
+    func renamePerson(_ id: String, name: String) throws { try edit { try People.rename(&$0, personID: id, name: name) } }
+    func assignFace(_ photoID: String, faceID: String, personID: String?, name: String = "") throws { try edit { try People.assign(&$0, photoID: photoID, faceID: faceID, personID: personID, name: name) } }
+    func mergePeople(_ source: String, target: String) throws { try edit { try People.merge(&$0, source: source, target: target) } }
+    func retryFaces(_ id: String) throws { try edit { People.retry(&$0, photoID: id) } }
     func deletePhoto(_ id: String) throws {
         lock.lock(); defer { lock.unlock() }
         try edit { $0.photos.removeValue(forKey: id) }

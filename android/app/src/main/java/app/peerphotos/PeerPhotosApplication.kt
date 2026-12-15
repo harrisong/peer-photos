@@ -10,6 +10,6 @@ class PeerPhotosApplication : Application(), ImageLoaderFactory {
     val library by lazy { Library(this) }
     val nearby by lazy { NearbySync(this, library) }
     val updater by lazy { AppUpdater(this) }
-    val insights by lazy { InsightIndexer(library) }
+    val insights by lazy { InsightIndexer(library, FaceRecognizer(this)) }
     override fun onCreate() { super.onCreate(); updater.schedule() }
 }

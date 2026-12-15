@@ -11,25 +11,41 @@ import java.io.File
 import kotlinx.coroutines.*
 
 /** One bounded on-device analysis at a time; originals and shared metadata are untouched. */
-class InsightIndexer(private val library: Library) {
+class InsightIndexer(private val library: Library, private val recognizer: FaceRecognizer) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
     @Synchronized fun start() {
         if (job != null) return
+        recognizer.start()
         job = scope.launch {
             library.state.collect { catalog ->
                 for (photo in catalog.photos.values) {
                     ensureActive()
-                    if (photo.insights != null || photo.info.isVideo || !library.hasPhoto(photo.info.id)) continue
-                    val insights = analyzeImage(library.original(photo.info.id))
-                    try { library.changePhoto(photo.info.id) { current -> if (current.insights == null) current.copy(insights = insights) else current } }
-                    catch (error: Exception) { if (error is CancellationException) throw error; delay(1000) }
+                    if (photo.info.isVideo || photo.trashedAt != null || !library.hasPhoto(photo.info.id)) continue
+                    try {
+                        if (photo.insights == null) {
+                            val insights = analyzeImage(library.original(photo.info.id))
+                            library.changePhoto(photo.info.id) { current -> if (current.insights == null) current.copy(insights = insights) else current }
+                        }
+                        val current = library.state.value.photos[photo.info.id] ?: continue
+                        if (current.insights?.faces?.isNotEmpty() == true && current.faceIndex == null) library.prepareFaces(photo.info.id)
+                        val index = library.state.value.photos[photo.info.id]?.faceIndex
+                        if (index?.model == FACE_EMBEDDING_MODEL && index.status == "pending") {
+                            val descriptors = mutableMapOf<String, String?>(); var failure: String? = null
+                            for (face in index.faces) {
+                                ensureActive(); if (face.embedding != null) continue
+                                try { descriptors[face.id] = recognizer.describe(library.original(photo.info.id), face.box) }
+                                catch (error: Exception) { ensureActive(); failure = "Face matching unavailable. Retry when the app model is ready."; break }
+                            }
+                            ensureActive(); library.applyFaceEmbeddings(photo.info.id, index.generation, descriptors, failure)
+                        }
+                    } catch (error: Exception) { if (error is CancellationException) throw error; delay(1000) }
                     yield()
                 }
             }
         }
     }
-    @Synchronized fun stop() { job?.cancel(); job = null }
+    @Synchronized fun stop() { job?.cancel(); job = null; recognizer.stop() }
 }
 
 fun analyzeImage(file: File): MediaInsights {

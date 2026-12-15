@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { FaceIndex, Person } from './people';
 
 export const MAX_PHOTO_BYTES = 50 * 1024 * 1024;
 export const MAX_ALBUM_ITEMS = 2000;
@@ -128,8 +129,8 @@ export type ConnectionProfile = { relay?: RelayConfig | null; webrtc?: ManagedCo
 export type GeoPoint = { latitude: number; longitude: number; altitude?: number };
 export type FaceBox = { x: number; y: number; width: number; height: number };
 export type MediaInsights = { version: 1; location?: GeoPoint; faces: FaceBox[]; error?: string };
-export type Photo = { info: PhotoInfo; importedAt: number; favorite: boolean; archived: boolean; trashedAt: number | null; copies: Record<string, PeerCopy>; sharedWith?: string[]; retained?: boolean; insights?: MediaInsights };
-export type Catalog = { version: 1 | 2 | 3; device: Device; albums: Record<string, Album>; photos: Record<string, Photo>; internet?: ConnectionProfile | null; pendingPurges?: string[] };
+export type Photo = { info: PhotoInfo; importedAt: number; favorite: boolean; archived: boolean; trashedAt: number | null; copies: Record<string, PeerCopy>; sharedWith?: string[]; retained?: boolean; insights?: MediaInsights; faceIndex?: FaceIndex };
+export type Catalog = { version: 1 | 2 | 3 | 4; device: Device; albums: Record<string, Album>; photos: Record<string, Photo>; internet?: ConnectionProfile | null; pendingPurges?: string[]; people?: Record<string, Person> };
 
 export function activeIds(album: AlbumState): string[] { return Object.keys(album.entries).filter(id => album.entries[id]?.present && !album.entries[id]?.purged); }
 export function purgedIds(album: AlbumState): string[] { return Object.keys(album.entries).filter(id => album.entries[id]?.purged); }

@@ -13,7 +13,13 @@ function base64(bytes: Uint8Array): string { let text = ''; for (const byte of b
 host.PeerPhotosBridge = { async command(value) {
   const id = String(value.id ?? ''); const request = String(value.request ?? '');
   try {
-    if (value.type === 'open') {
+    if (value.type === 'embed-face') {
+      const data = String(value.data ?? ''); if (!data || data.length > 90000) throw new Error('Face crop is too large');
+      const { describeFace, FACE_MODEL } = await import('./face-embedding');
+      const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0));
+      const embedding = await describeFace(new Blob([bytes], { type: 'image/jpeg' }), new URL('face-models/', location.href).href);
+      emit({ type: 'face-embedding', id, request, model: FACE_MODEL, embedding });
+    } else if (value.type === 'open') {
       if (!/^[a-zA-Z0-9_-]{8,80}$/.test(id) || connections.has(id)) throw new Error('Invalid connection ID');
       const transport = new TrysteroTransport(value.options as TrysteroOptions, () => new Promise<boolean>(resolve => { reservations.set(id, resolve); emit({ type: 'reserve', id }); }),
         message => emit({ type: 'status', id, message }), bytes => emit({ type: 'data', id, data: base64(bytes) }), error => emit({ type: 'error', id, message: error.message }));

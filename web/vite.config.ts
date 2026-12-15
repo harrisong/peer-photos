@@ -8,13 +8,14 @@ const visionAssets = new Map([
   ['face_detector.tflite', new URL('./assets/vision/blaze_face_short_range.tflite', import.meta.url)],
   ...['vision_wasm_internal.js', 'vision_wasm_internal.wasm', 'vision_wasm_nosimd_internal.js', 'vision_wasm_nosimd_internal.wasm'].map(name => [name, new URL(`./node_modules/@mediapipe/tasks-vision/wasm/${name}`, import.meta.url)] as [string, URL]),
 ]);
+const faceAssets = new Map(['face_landmark_68_tiny_model', 'face_recognition_model'].flatMap(model => [`${model}.bin`, `${model}-weights_manifest.json`]).map(name => [name, new URL(`../network/node_modules/@vladmandic/face-api/model/${name}`, import.meta.url)]));
 
 function offlineShell(): Plugin {
   return {
     name: 'peerphotos-offline-shell',
     enforce: 'post',
     generateBundle(_, bundle) {
-      const files = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', ...Object.keys(bundle).filter(name => /\.(js|css|wasm|tflite)$/.test(name))];
+      const files = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', ...Object.keys(bundle).filter(name => /\.(js|css|wasm|tflite)$/.test(name) || name.startsWith('face-models/'))];
       const fingerprint = createHash('sha256').update(files.join('|'));
       for (const entry of Object.values(bundle)) fingerprint.update(entry.type === 'chunk' ? entry.code : entry.source);
       for (const file of ['manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png']) fingerprint.update(readFileSync(new URL(`./public/${file}`, import.meta.url)));
@@ -49,10 +50,11 @@ export default defineConfig({
     name: 'bundled-face-model',
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
-        const path = request.url?.split('?')[0] ?? ''; const prefix = `${server.config.base}vision/`;
-        const name = path.startsWith(prefix) ? path.slice(prefix.length) : ''; const file = visionAssets.get(name);
+        const path = request.url?.split('?')[0] ?? ''; const prefix = `${server.config.base}vision/`; const faces = `${server.config.base}face-models/`;
+        const name = path.startsWith(prefix) ? path.slice(prefix.length) : path.startsWith(faces) ? path.slice(faces.length) : '';
+        const file = path.startsWith(faces) ? faceAssets.get(name) : visionAssets.get(name);
         if (!file) return next();
-        response.setHeader('Content-Type', name.endsWith('.js') ? 'text/javascript' : name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream');
+        response.setHeader('Content-Type', name.endsWith('.js') ? 'text/javascript' : name.endsWith('.json') ? 'application/json' : name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream');
         response.end(readFileSync(file));
       });
     },
@@ -60,6 +62,7 @@ export default defineConfig({
       const licenses = networkingLicenses() + '\n\nLeaflet\n' + readFileSync(new URL('./node_modules/leaflet/LICENSE', import.meta.url), 'utf8') + '\n\nMediaPipe Tasks Vision — Copyright 2022 The MediaPipe Authors; Apache-2.0.\n' + readFileSync(new URL('../LICENSE', import.meta.url), 'utf8');
       this.emitFile({ type: 'asset', fileName: 'third-party-licenses.txt', source: licenses });
       for (const [name, path] of visionAssets) this.emitFile({ type: 'asset', fileName: `vision/${name}`, source: readFileSync(path) });
+      for (const [name, path] of faceAssets) this.emitFile({ type: 'asset', fileName: `face-models/${name}`, source: readFileSync(path) });
     },
   }, offlineShell()],
   build: { target: 'es2022', sourcemap: false },
