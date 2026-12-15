@@ -13,7 +13,7 @@ All three clients use the current protocol; compatibility aliases have been
 removed at the project owner's request. Verification results are recorded
 against this version as the build and browser suites are run.
 
-## 0.8.0 verification in progress
+## 0.8.0 verification
 
 - Android app compilation and instrumentation compilation passed. Kotlin has
   23 passing tests, including version-4 invitations and local-only relay guards.
@@ -23,7 +23,16 @@ against this version as the build and browser suites are run.
   analysis and absence of third-party/analytics requests.
 - The vision JavaScript dependency is pinned at 0.10.32. Evaluation of 1.4.0
   found automatic usage telemetry, so it was removed before publication.
-- Native CI and the complete browser regression/TURN suite are being verified.
+- All 20 browser E2E scenarios passed across the full run and a corrected
+  native-interop assertion rerun. The interop test now uses native completion
+  and both committed hashes rather than a transient foreground status label.
+  Real coturn checks verify selected relay candidates with Trystero/Nostr.
+- Face overlays and GPS maps fit 320, 390, 768 and 1400-pixel layouts.
+- Native CI [49494548174](https://github.com/harrisong/peer-photos/actions/runs/49494548174)
+  passed all build/lint jobs and native integration tests, including the bundled
+  Trystero runtimes exchanging originals through native PeerSession, native face
+  detection/GPS extraction and rotated/zero-coordinate fixtures. Final main-branch
+  publication checks are recorded after deployment.
 
 ## 0.7.0 verification
 

@@ -120,6 +120,8 @@ jobs:
 
           **Delete for everyone:** open a photo or video inside a shared album. Deletions propagate when updated members reconnect. All members need 0.7.0+; other albums, independently kept copies and external gallery/export files are preserved.
 
+          **New in 0.8.0:** Trystero discovers album members without an API key for public Nostr signaling. Face detection runs on-device; **Faces** finds images containing faces and **Places** maps embedded GPS coordinates. Use 0.8.0 on all members for new Trystero invitations. Original files remain unchanged.
+
           Download an APK from **Assets** below and open it on Android to install.
           These are debug-signed development builds, not Play Store releases.
 

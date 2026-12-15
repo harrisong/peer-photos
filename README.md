@@ -223,7 +223,7 @@ docs/                   Architecture, protocol, and validation notes
 
 ## F-Droid
 
-The upstream project welcomes inclusion in F-Droid. Store text and the icon are in `fastlane/metadata/android/en-US/`; the current source release is `v0.7.0`. F-Droid should build the regular, non-debuggable `release` variant from source. The companion Sync Test variant is a development aid, not a separate catalog submission.
+The upstream project welcomes inclusion in F-Droid. Store text and the icon are in `fastlane/metadata/android/en-US/`; the current source release is `v0.8.0`. F-Droid should build the regular, non-debuggable `release` variant from source. The companion Sync Test variant is a development aid, not a separate catalog submission.
 
 ```sh
 ./gradlew :android:app:assembleRelease :android:app:lintRelease

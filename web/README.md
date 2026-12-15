@@ -8,6 +8,7 @@ Node 22.12+:
 
 ```sh
 npm --prefix web ci
+npm --prefix network ci
 npm --prefix web run dev
 ```
 
@@ -28,8 +29,8 @@ The `Web app` GitHub Actions workflow tests the browser and native-protocol inte
 
 ## Sync photos from your phone
 
-1. Use PeerPhotos 0.6.0 on the phone and put photos/videos into a shared album.
-2. Configure [managed WebRTC and TURN](../docs/MANAGED_WEBRTC.md), or a self-hosted relay using [the relay instructions](../relay/README.md).
+1. Use PeerPhotos 0.8.0 on the phone and put photos/videos into a shared album.
+2. New albums use Trystero discovery automatically. [Connection settings](../docs/TRYSTERO_AND_INSIGHTS.md) support custom discovery relays and TURN.
 3. Share the album invitation from the phone and paste it into **Join album** on the laptop. Invitations containing connection settings configure the browser automatically.
 4. Synchronization is always enabled for configured albums while the apps are open.
 5. Keep both apps open until **Up to date**; there is no checkbox or need to tap Sync on either device.
@@ -42,7 +43,18 @@ Load/cache this app beforehand and allow local-network access in current
 Chrome/Edge. No external signaling, STUN or TURN server is used in that mode.
 See [Offline Wi-Fi](../docs/OFFLINE_WIFI.md).
 
-Browsers use WebRTC or a WSS relay instead of Bonjour/Android NSD and raw TCP. Managed mode negotiates a direct WebRTC data channel and falls back to TURN when needed. Enter a Metered Realtime publishable key and TURN credentials; no provider account or public relay is bundled. Local viewing/import works offline.
+Browsers use Trystero/WebRTC or a WSS relay instead of Bonjour/Android NSD and raw TCP. Nostr discovery needs no API key; restrictive networks may need TURN credentials. Explicit legacy connections remain supported. Local viewing/import works offline.
+
+## Faces and Places
+
+Images are analyzed locally for face regions and EXIF GPS coordinates. **Faces**
+filters photos with detections; the viewer displays face outlines. **Places**
+and an image's **View map** button show embedded coordinates. Original bytes are
+unchanged and no person-identification database is created.
+
+The bundled vision model/runtime are cached for offline analysis. Map tiles
+require connectivity or an existing browser cache. Images without GPS metadata
+are not assigned an inferred location. See the [feature guide](../docs/TRYSTERO_AND_INSIGHTS.md).
 
 ## What stays on the laptop
 
