@@ -117,7 +117,7 @@ struct MergePeopleView: View {
             Picker("Keep this person", selection: $target) { Text("Choose a person").tag(""); ForEach(personGroups(library.catalog).filter { $0.id != source }) { group in Text("\(group.person.name.isEmpty ? "Unnamed person" : group.person.name) · \(group.photos.count) photos").tag(group.id) } }
         }.navigationTitle("Merge people").toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            ToolbarItem(placement: .confirmationAction) { Button("Merge groups") { let selected = target; Task { do { try await Task.detached { try library.mergePeople(source, target: selected) }.value; merged(); dismiss() } catch { self.error = error.localizedDescription } } }.disabled(target.isEmpty) }
+            ToolbarItem(placement: .confirmationAction) { Button("Merge groups") { let selected = target; let store = library; let from = source; Task { do { try await Task.detached { try store.mergePeople(from, target: selected) }.value; merged(); dismiss() } catch { self.error = error.localizedDescription } } }.disabled(target.isEmpty) }
         }.errorAlert($error) }
     }
 }

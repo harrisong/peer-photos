@@ -36,7 +36,12 @@ enum People {
     static func apply(_ catalog: inout Catalog, photoID: String, generation: String, descriptors: [String: String], error: String? = nil) {
         guard var photo = catalog.photos[photoID], var index = photo.faceIndex, index.generation == generation, index.model == faceEmbeddingModel, index.status == "pending", photo.trashedAt == nil else { return }
         var samples: [String: [[Double]]] = [:]
-        let existing = catalog.photos.values.filter { $0.id != photoID && $0.trashedAt == nil && $0.faceIndex?.model == faceEmbeddingModel }.flatMap { $0.faceIndex?.faces ?? [] }.sorted { $0.manual == $1.manual ? $0.id < $1.id : $0.manual }
+        var existing: [IndexedFace] = []
+        for other in catalog.photos.values {
+            guard other.id != photoID, other.trashedAt == nil, let otherIndex = other.faceIndex, otherIndex.model == faceEmbeddingModel else { continue }
+            existing.append(contentsOf: otherIndex.faces)
+        }
+        existing.sort { first, second in first.manual == second.manual ? first.id < second.id : first.manual }
         for face in existing {
             if catalog.people?[face.personId] != nil, let vector = embedding(face.embedding), (samples[face.personId]?.count ?? 0) < 8 { samples[face.personId, default: []].append(vector) }
         }
