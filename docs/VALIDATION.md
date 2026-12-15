@@ -15,13 +15,21 @@ against this version as the build and browser suites are run.
 
 ## 0.7.0 verification
 
-- Browser: 19 unit tests passed; TypeScript/production build passed before the
-  database-version gate. New storage
+- Browser: 19 unit tests and TypeScript/production build passed. New storage
   tests exercise stale cross-tab state, higher-revision offline re-additions,
   receipts blocked during thumbnail work, private hash claims, multi-album
   retention, independent reimport and transaction rollback after deletion failure.
   Migration also verifies old-tab blocking, preserved originals/preferences and
   rejection of older database writers.
+- A real Chromium migration check blocked a version-1 connection in an older
+  open tab, recovered after closing it and reloading, and preserved original
+  bytes while upgrading the database connection to version 2.
+- All 13 browser E2E scenarios passed across the initial run and the corrected
+  deletion-test rerun. The new three-browser scenario verifies a reconnected
+  offline member learns a purge through an intermediary after the initiator
+  disconnects, while a second album keeps its original until separately deleted.
+  The initial new-test failure was an exact navigation selector overlooking
+  the visible album-count suffix; action timeouts now expose such errors directly.
 - Portable Swift: 16 tests passed, including legacy entry decoding and absorbing
   purge merges. Native Swift app/test sources also passed parser validation.
 - Workflow actionlint and `git diff --check` passed.
@@ -29,7 +37,7 @@ against this version as the build and browser suites are run.
   compilation passed. The real APK metadata generated valid `updates.json` for
   both packages. Install permission is present in debug/Sync Test and absent
   from the source/F-Droid release variant.
-- Android instrumentation/iOS XCTest, browser E2E and published artifact checks
+- Android instrumentation/iOS XCTest, final browser CI and published artifact checks
   are recorded below when complete.
 
 ## 0.6.0 verification

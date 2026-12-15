@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { png, hash, startRelay, nativeFixture } from './helpers.mjs';
 
+test.use({ actionTimeout: 10000 });
+
 async function join(page: Page, invite: string) {
   await page.goto('/'); await page.getByRole('button', { name: 'Join album', exact: true }).click();
   await page.getByLabel('Album invitation').fill(invite);
@@ -30,11 +32,9 @@ test('shared deletion reaches an offline browser via another member and preserve
   const bytes = png(184); const id = hash(bytes);
   try {
     await join(a!, invite);
-    await a!.locator('#import-photos').setInputFiles({ name: 'Shared.png', mimeType: 'image/png', buffer: bytes });
-    // The input target is normally set by the import button.
-    await a!.getByRole('button', { name: 'In PeerPhotos', exact: true }).click();
-    await a!.getByRole('dialog').getByRole('button', { name: 'Select Shared.png' }).click();
-    await a!.getByRole('dialog').getByRole('button', { name: 'Add 1 photos' }).click();
+    const chooser = a!.waitForEvent('filechooser'); await a!.getByRole('button', { name: 'Add photos', exact: true }).click();
+    await (await chooser).setFiles({ name: 'Shared.png', mimeType: 'image/png', buffer: bytes });
+    await expect(a!.getByRole('button', { name: 'View Shared.png' })).toBeVisible();
     await join(b!, invite); await expect.poll(() => stored(b!, id), { timeout: 60000 }).toBe(true);
     await a!.goto('about:blank');
     await join(c!, invite); await expect.poll(() => stored(c!, id), { timeout: 60000 }).toBe(true);
@@ -45,7 +45,7 @@ test('shared deletion reaches an offline browser via another member and preserve
       await c!.getByRole('dialog').getByRole('button', { name: 'Add 1 photos' }).click();
     }
     await c!.goto('about:blank');
-    await b!.getByRole('button', { name: 'Albums', exact: true }).click();
+    await b!.getByRole('button', { name: /^Albums\b/ }).click();
     await b!.getByRole('button', { name: 'New album', exact: true }).click();
     await b!.getByRole('dialog').getByLabel('Album name').fill('Keep in another album');
     await b!.getByRole('dialog').getByRole('button', { name: 'Create album', exact: true }).click();
@@ -64,5 +64,5 @@ test('shared deletion reaches an offline browser via another member and preserve
     await c!.goto('/'); await expect.poll(() => stored(c!, id), { timeout: 60000 }).toBe(false);
     await c!.reload(); expect(await stored(c!, id)).toBe(false);
     await deleteEveryone(b!); expect(await stored(b!, id)).toBe(false);
-  } finally { await Promise.all(contexts.map(context => context.close())); await relay.close(); }
+  } finally { await Promise.allSettled(contexts.map(context => context.close())); await relay.close(); }
 });
