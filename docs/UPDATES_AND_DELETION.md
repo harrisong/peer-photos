@@ -72,6 +72,9 @@ the shared album on this device and keeps its originals.
 Catalog format 2 migrates old libraries in place. Migration associates existing
 album entries with their app-owned originals; files outside active albums are
 treated as independently retained. Downgrading the app is not supported.
+Browser database connection version 2 also prevents older tabs from writing over
+permanent markers. If prompted, close other PeerPhotos tabs and choose **Try again**;
+your existing originals stay in the same database and are migrated in place.
 The native file-deletion journal survives interruption between catalog and
 filesystem commits; browser metadata, originals and thumbnails change in one
 strict IndexedDB transaction. Receipts racing with a deletion are checked again

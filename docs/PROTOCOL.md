@@ -197,6 +197,11 @@ unneeded retained copy too. Processing only new markers protects a later
 independent import from repeated deletion. Other albums and external filesystem
 copies are never erased by this operation.
 
+The browser upgrades its existing `peerphotos-browser-v1` database to connection
+version 2, waiting for older open tabs to close before migration. Old code opens
+version 1 and cannot reopen the upgraded database, so an already-running old
+membership writer cannot silently drop new purge fields in the same vault.
+
 Native catalog removal and pending journal entries commit before file removal;
 startup and inventory merge drain the journal. Browser deletion is one strict
 read/write transaction over catalog, originals and thumbnails. Receiving a file

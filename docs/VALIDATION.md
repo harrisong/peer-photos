@@ -15,15 +15,22 @@ against this version as the build and browser suites are run.
 
 ## 0.7.0 verification
 
-- Browser: 18 unit tests and TypeScript/production build passed. New storage
+- Browser: 19 unit tests passed; TypeScript/production build passed before the
+  database-version gate. New storage
   tests exercise stale cross-tab state, higher-revision offline re-additions,
   receipts blocked during thumbnail work, private hash claims, multi-album
   retention, independent reimport and transaction rollback after deletion failure.
+  Migration also verifies old-tab blocking, preserved originals/preferences and
+  rejection of older database writers.
 - Portable Swift: 16 tests passed, including legacy entry decoding and absorbing
   purge merges. Native Swift app/test sources also passed parser validation.
 - Workflow actionlint and `git diff --check` passed.
-- Native full builds, Android instrumentation/iOS XCTest, browser E2E and
-  published artifact checks are recorded below when complete.
+- Kotlin: 21 tests passed. All Android build/lint variants and instrumentation
+  compilation passed. The real APK metadata generated valid `updates.json` for
+  both packages. Install permission is present in debug/Sync Test and absent
+  from the source/F-Droid release variant.
+- Android instrumentation/iOS XCTest, browser E2E and published artifact checks
+  are recorded below when complete.
 
 ## 0.6.0 verification
 

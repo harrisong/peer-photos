@@ -1,6 +1,7 @@
 import { beforeEach, afterEach, expect, test, vi } from 'vitest';
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
+import { openDB } from 'idb';
 import { BrowserLibrary } from '../../src/storage/library';
 import { hash } from '../../src/core/crypto';
 import type { Inventory, PhotoInfo } from '../../src/core/models';
@@ -11,6 +12,22 @@ beforeEach(() => {
   vi.stubGlobal('BroadcastChannel', class { onmessage = null; postMessage() {} });
 });
 afterEach(() => vi.unstubAllGlobals());
+
+test('migration waits for old tabs and preserves originals while gating old writers', async () => {
+  const old = await openDB('peerphotos-browser-v1', 1, { upgrade(db) { db.createObjectStore('state'); db.createObjectStore('originals'); db.createObjectStore('thumbnails'); } });
+  const bytes = new Uint8Array([2, 3, 5]); const id = await hash(bytes);
+  const info: PhotoInfo = { id, fileName: 'old.png', mimeType: 'image/png', width: 1, height: 1, size: bytes.length, takenAt: 1700000000000, caption: '' };
+  await old.put('state', { version: 1, device: { id: 'device-older-0001', name: 'Old library' }, albums: {}, photos: { [id]: { info, importedAt: 1700000000000, favorite: true, archived: false, trashedAt: null, copies: {} } } }, 'catalog');
+  await old.put('originals', new Blob([bytes]), id);
+  await expect(BrowserLibrary.open()).rejects.toThrow('Close other PeerPhotos tabs');
+  old.close();
+  const library = await BrowserLibrary.open();
+  expect(library.catalog.version).toBe(2);
+  expect(library.catalog.photos[id]?.favorite).toBe(true);
+  expect(library.catalog.photos[id]?.retained).toBe(true);
+  expect(await library.readPhoto(id)).toEqual(bytes);
+  await expect(openDB('peerphotos-browser-v1', 1)).rejects.toThrow();
+});
 
 async function setup() {
   const library = await BrowserLibrary.open(); const album = await library.createAlbum('Shared');

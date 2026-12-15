@@ -29,7 +29,16 @@ export class BrowserLibrary implements Repository {
   }
   static async open(): Promise<BrowserLibrary> {
     if (!globalThis.isSecureContext || !crypto?.subtle) throw new Error('Open PeerPhotos over HTTPS or localhost to use local storage and encrypted sync.');
-    const db = await openDB<VaultDB>('peerphotos-browser-v1', 1, { upgrade(db) { db.createObjectStore('state'); db.createObjectStore('originals'); db.createObjectStore('thumbnails'); } });
+    // Gate old, already-open app tabs: their membership writer does not preserve purges.
+    // Keep the database name and original stores, upgrading the connection version in place.
+    let connection: IDBPDatabase<VaultDB> | undefined; let blocked = false;
+    const db = await new Promise<IDBPDatabase<VaultDB>>((resolve, reject) => {
+      void openDB<VaultDB>('peerphotos-browser-v1', 2, {
+        upgrade(db, oldVersion) { if (oldVersion < 1) { db.createObjectStore('state'); db.createObjectStore('originals'); db.createObjectStore('thumbnails'); } },
+        blocked() { blocked = true; reject(new Error('Close other PeerPhotos tabs, then tap Try again to upgrade your library.')); },
+        blocking() { connection?.close(); },
+      }).then(opened => { connection = opened; if (blocked) opened.close(); else resolve(opened); }, reject);
+    });
     const tx = db.transaction('state', 'readwrite');
     let catalog = await tx.store.get('catalog') as Catalog | undefined;
     if (!catalog) {
