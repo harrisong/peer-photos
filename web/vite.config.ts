@@ -4,6 +4,11 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { networkingLicenses } from '../network/licenses.mjs';
 
+const visionAssets = new Map([
+  ['face_detector.tflite', new URL('./assets/vision/blaze_face_short_range.tflite', import.meta.url)],
+  ...['vision_wasm_internal.js', 'vision_wasm_internal.wasm', 'vision_wasm_nosimd_internal.js', 'vision_wasm_nosimd_internal.wasm'].map(name => [name, new URL(`./node_modules/@mediapipe/tasks-vision/wasm/${name}`, import.meta.url)] as [string, URL]),
+]);
+
 function offlineShell(): Plugin {
   return {
     name: 'peerphotos-offline-shell',
@@ -42,13 +47,19 @@ export default defineConfig({
   base: process.env.WEB_BASE_PATH || '/',
   plugins: [react(), {
     name: 'bundled-face-model',
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const path = request.url?.split('?')[0] ?? ''; const prefix = `${server.config.base}vision/`;
+        const name = path.startsWith(prefix) ? path.slice(prefix.length) : ''; const file = visionAssets.get(name);
+        if (!file) return next();
+        response.setHeader('Content-Type', name.endsWith('.js') ? 'text/javascript' : name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream');
+        response.end(readFileSync(file));
+      });
+    },
     generateBundle() {
-      const licenses = networkingLicenses() + '\n\nLeaflet\n' + readFileSync(new URL('./node_modules/leaflet/LICENSE', import.meta.url), 'utf8') + '\n\nMediaPipe\n' + readFileSync(new URL('./node_modules/@mediapipe/tasks-vision/LICENSE', import.meta.url), 'utf8') + '\n\n' + readFileSync(new URL('./node_modules/@mediapipe/tasks-vision/NOTICE', import.meta.url), 'utf8');
+      const licenses = networkingLicenses() + '\n\nLeaflet\n' + readFileSync(new URL('./node_modules/leaflet/LICENSE', import.meta.url), 'utf8') + '\n\nMediaPipe Tasks Vision — Copyright 2022 The MediaPipe Authors; Apache-2.0.\n' + readFileSync(new URL('../LICENSE', import.meta.url), 'utf8');
       this.emitFile({ type: 'asset', fileName: 'third-party-licenses.txt', source: licenses });
-      this.emitFile({ type: 'asset', fileName: 'vision/face_detector.tflite', source: readFileSync(new URL('./assets/vision/blaze_face_short_range.tflite', import.meta.url)) });
-      for (const name of ['vision_wasm_internal.js', 'vision_wasm_internal.wasm', 'vision_wasm_nosimd_internal.js', 'vision_wasm_nosimd_internal.wasm']) {
-        this.emitFile({ type: 'asset', fileName: `vision/${name}`, source: readFileSync(new URL(`./node_modules/@mediapipe/tasks-vision/wasm/${name}`, import.meta.url)) });
-      }
+      for (const [name, path] of visionAssets) this.emitFile({ type: 'asset', fileName: `vision/${name}`, source: readFileSync(path) });
     },
   }, offlineShell()],
   build: { target: 'es2022', sourcemap: false },

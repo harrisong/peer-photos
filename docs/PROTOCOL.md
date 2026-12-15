@@ -35,6 +35,45 @@ candidates are rejected in offline mode; local host/mDNS candidates are accepted
 
 ## Managed signaling and WebRTC
 
+### Trystero discovery (0.8)
+
+Version-4 invitations carry a `trystero` object: `strategy` (`nostr` or
+`ws-relay`), `relayUrls`, `iceServers`, `forceRelay`, and `localOnly`. Connection
+settings are mutually exclusive with `relay` and `webrtc`. Empty Nostr URLs use
+Trystero's public relay pool; custom URLs require WSS. A local-only custom relay
+requires private IPv4 WS URLs, no ICE services and no forced TURN.
+
+All platforms run the same pinned Trystero 0.27 networking module with app ID
+`harrisong/peer-photos/v1`. Its room ID is lowercase hex
+`SHA256(UTF8("peerphotos-trystero-v1|" + albumId + "|" + secretHex))`.
+The album secret is also the Trystero room password. Endpoint identities are
+ephemeral (`identity:"none"`); stable PeerPhotos device identities continue to
+come from the authenticated inventory. Room admission is bounded at 64 users.
+
+Trystero supplies encrypted SDP discovery and WebRTC channels. The lower
+Trystero peer ID proposes a session using `peerphotos-link-v1`; messages contain
+`type` (`offer`, `accept`, `busy`, `finish`, `finished`), a fresh UUID `session`,
+and the stable `deviceId`. Both endpoints reserve their app-wide transfer slot
+before accepting the session. Busy peers retry through the foreground scheduler.
+
+`peerphotos-bytes-v1` carries at most 65,536 bytes per action, targeted only at
+the selected peer, with its session UUID as metadata. The receiver gates size,
+peer and session before accepting data. Actions form the unchanged framed
+PeerPhotos byte stream documented below. The room's incoming-action budget is
+256 KiB; the application stream queue is bounded to one maximum original plus
+inventory overhead. Neither Face/GPS annotations nor original-file metadata is
+published into Trystero signaling messages.
+
+The native bridge accepts only bounded JSON from its bundled runtime and forwards
+data to native PeerSession/storage. It does not download scripts or load remote
+HTML. Cancellation closes transports and releases reservations; a subsequent
+join waits for the previous room to leave. Signaling failures after a data channel
+connects do not interrupt an otherwise healthy transfer. A short finish handshake
+drains the final protocol records before closing.
+
+The following Metered envelope remains supported for explicit legacy connections
+and the existing fully offline phone-hosted signaling mode.
+
 Metered JSON WebSockets carry signaling only, authenticated using a publishable
 key as the documented `?key=…` query parameter over WSS. Subscribe to:
 
@@ -153,6 +192,13 @@ Each session has at most one in-flight photo and one peer; OS send completion/ba
 An inventory claiming an already-local file records a *last-seen copy observation*; that is a peer claim, not a live audit of remote storage. Local trash is not advertised. Requests for private/out-of-album photos are rejected. Duplicate metadata IDs, duplicate requests, unexpected transitions and malformed fields end the session.
 
 ## Catalog semantics
+
+Catalog format 3 adds optional local `insights` with a model version, normalized
+top-left face rectangles, GPS latitude/longitude/altitude and an analysis error
+when relevant. These are derived from each saved original and never sent as
+inventory extensions. Late analysis updates modify an existing photo row only.
+The original and its content hash do not change. Browser database connection
+version 3 gates older writers during the Trystero settings migration.
 
 Version 0.6 accepts video MIME types `video/mp4`, `video/quicktime`, `video/webm`,
 `video/3gpp`, `video/x-matroska`, and `video/x-m4v`, using the existing PhotoInfo

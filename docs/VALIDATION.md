@@ -1,6 +1,6 @@
 # Validation record
 
-## Current 0.7.0 identity
+## Current 0.8.0 identity
 
 - Android/iOS application ID: `app.peerphotos`.
 - Android companion ID: `app.peerphotos.synctest`.
@@ -12,6 +12,18 @@
 All three clients use the current protocol; compatibility aliases have been
 removed at the project owner's request. Verification results are recorded
 against this version as the build and browser suites are run.
+
+## 0.8.0 verification in progress
+
+- Android app compilation and instrumentation compilation passed. Kotlin has
+  23 passing tests, including version-4 invitations and local-only relay guards.
+- Browser production build and 19 unit tests passed. Six new integration checks
+  passed for Nostr/custom Trystero discovery, original hashes, propagated shared
+  deletion, rotated face/GPS images, valid zero coordinates, offline cached
+  analysis and absence of third-party/analytics requests.
+- The vision JavaScript dependency is pinned at 0.10.32. Evaluation of 1.4.0
+  found automatic usage telemetry, so it was removed before publication.
+- Native CI and the complete browser regression/TURN suite are being verified.
 
 ## 0.7.0 verification
 

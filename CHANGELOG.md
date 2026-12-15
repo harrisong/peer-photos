@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0
+
+- Added Trystero 0.27 peer discovery with public Nostr relays, optional custom discovery relays and configurable STUN/TURN. Native phone UIs use a bundled networking bridge and the existing encrypted original-file protocol.
+- Added local facial detection, face outlines and a Faces collection on Android, iOS and web.
+- Added EXIF GPS indexing and Places maps with coordinates/altitude; originals remain byte-for-byte unchanged.
+- Added catalog-format-3 migration and version-4 invitations while retaining offline Wi-Fi and explicit legacy connection support.
+- Bundled browser vision assets for offline inference and pinned the vision SDK to a telemetry-free build.
+- Added native/browser face and GPS fixtures, rotated-image and zero-coordinate coverage, Trystero signaling/transfer tests and dependency-license assets.
+
 ## 0.7.0
 
 - Added automatic Android GitHub Release checks, unmetered background downloads, and a native installer handoff in Library. APKs are checked against package/version/build metadata, SHA-256 and the installed signing certificate. Regular and Sync Test updates remain separate.

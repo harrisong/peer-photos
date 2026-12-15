@@ -30,8 +30,8 @@ struct InternetSettingsView: View {
             Form {
                 Section { Text("Set up once. New albums reuse your saved connection; invited people receive the settings automatically.") }
                 if album == nil && library.catalog.internet == nil {
-                    Section("Use a working connection") { ForEach(library.catalog.albums.values.filter { $0.webrtc != nil || $0.relay != nil }.sorted { $0.state.title < $1.state.title }) { existing in
-                        Button(existing.state.title) { do { if let config = existing.webrtc { try library.setManaged(nil, config: config) } else { try library.setRelay(nil, relay: existing.relay) }; dismiss() } catch { self.error = error.localizedDescription } }
+                    Section("Use a working connection") { ForEach(library.catalog.albums.values.filter { $0.trystero != nil || $0.webrtc != nil || $0.relay != nil }.sorted { $0.state.title < $1.state.title }) { existing in
+                        Button(existing.state.title) { do { if let config = existing.trystero { try library.setTrystero(nil, config: config) } else if let config = existing.webrtc { try library.setManaged(nil, config: config) } else { try library.setRelay(nil, relay: existing.relay) }; dismiss() } catch { self.error = error.localizedDescription } }
                     } }
                 }
                 Section { Toggle("Offline Wi-Fi · no internet", isOn: $localOnly) }

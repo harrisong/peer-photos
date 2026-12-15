@@ -21,7 +21,7 @@
 
 Native networking assets include `third-party-licenses.txt`, generated from the
 locked dependencies. The web build also includes that file with MediaPipe's
-license/notice and Leaflet's license. Maps retain provider attribution:
+copyright/Apache license and Leaflet's license. Maps retain provider attribution:
 OpenStreetMap on web, OpenFreeMap/MapLibre on Android, and Apple's MapKit on iOS.
 Android's system face detector and iOS Vision are OS-provided APIs.
 

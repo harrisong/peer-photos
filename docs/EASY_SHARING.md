@@ -1,6 +1,10 @@
-# PeerPhotos 0.7: create, add media, add people
+# PeerPhotos 0.8: create, add media, add people
 
 ## Internet setup once
+
+New albums use **Trystero** discovery automatically. No account or API key is
+needed for public Nostr discovery. See [Trystero, Faces and Places](TRYSTERO_AND_INSIGHTS.md)
+for custom relays, TURN, on-device facial detection and GPS maps.
 
 Open **Library → Internet sharing** on Android/iOS, or **Storage → Internet
 sharing** on web. If you already have a working album, choose **Use connection

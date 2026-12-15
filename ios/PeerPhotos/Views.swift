@@ -290,7 +290,7 @@ struct NearbyView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Image(systemName: "wifi").font(.largeTitle).foregroundStyle(.tint)
                     Text("Your people. Connected.").font(.title2.bold())
-                    Text("Use managed WebRTC across networks, with TURN fallback when needed. Nearby devices can also sync directly on Wi-Fi. Keep both apps open.")
+                    Text("Trystero discovers album members automatically. WebRTC transfers originals with configurable TURN fallback. Choose Offline Wi-Fi for a local network. Keep both apps open.")
                     Text("Photos are encrypted end to end. Stored only on your devices.").font(.footnote.weight(.semibold)).foregroundStyle(.teal)
                 }.padding(.vertical, 12)
             }

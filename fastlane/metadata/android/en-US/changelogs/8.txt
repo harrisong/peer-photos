@@ -1,0 +1,4 @@
+Trystero peer discovery with no account or API key for public Nostr signaling.
+On-device facial detection, face outlines and a Faces collection.
+GPS coordinates from image metadata in Places maps.
+Originals stay unchanged; offline Wi-Fi, encrypted sync, shared deletion and in-app updates continue to work.

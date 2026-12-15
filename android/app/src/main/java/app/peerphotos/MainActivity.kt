@@ -320,7 +320,7 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.Wifi, null, Modifier.size(32.dp))
                     Text("Your people. Connected.", style = MaterialTheme.typography.headlineSmall)
-                    Text("Use managed WebRTC to connect across networks, with TURN fallback when needed. Nearby devices can also sync directly on Wi-Fi. Keep both apps open.")
+                    Text("Trystero discovers album members automatically. WebRTC transfers originals with configurable TURN fallback. Choose Offline Wi-Fi for a local network. Keep both apps open.")
                     Text("Photos are encrypted end to end. Stored only on your devices.", style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -397,8 +397,8 @@ class MainActivity : ComponentActivity() {
     AlertDialog(onDismissRequest = dismiss, title = { Text("Internet connection") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Set up once. New albums reuse your saved connection; invited people receive the settings automatically.")
-            if (album == null && catalog.internet == null) catalog.albums.values.filter { it.webrtc != null || it.relay != null }.forEach { existing ->
-                TextButton(onClick = { scope.launch { withContext(Dispatchers.IO) { if (existing.webrtc != null) library.setManaged(null, requireNotNull(existing.webrtc)) else library.setRelay(null, existing.relay) }; dismiss() } }) { Text("Use connection from ${existing.state.title}") }
+            if (album == null && catalog.internet == null) catalog.albums.values.filter { it.trystero != null || it.webrtc != null || it.relay != null }.forEach { existing ->
+                TextButton(onClick = { scope.launch { withContext(Dispatchers.IO) { if (existing.trystero != null) library.setTrystero(null, requireNotNull(existing.trystero)) else if (existing.webrtc != null) library.setManaged(null, requireNotNull(existing.webrtc)) else library.setRelay(null, existing.relay) }; dismiss() } }) { Text("Use connection from ${existing.state.title}") }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(localOnly, { localOnly = true }, label = { Text("Offline Wi-Fi") })

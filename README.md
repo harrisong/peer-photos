@@ -5,13 +5,14 @@
 - **iOS:** SwiftUI, PhotosPicker, Network.framework/Bonjour, URLSession WebSockets, CryptoKit.
 - **Android:** Kotlin, Jetpack Compose/Material 3, Android Photo Picker, NSD, OkHttp WebSockets, platform cryptography.
 - **Laptop/web:** local-first browser library, IndexedDB original storage, WebCrypto, offline viewing and native-compatible encrypted synchronization.
-- **Local-first:** native interfaces and no server-side photo storage. Nearby sync needs no service. Internet sharing supports managed WebRTC/TURN with provider credentials or a self-hosted encrypted relay.
+- **Local-first:** native interfaces, on-device face/GPS indexing and no server-side photo storage. Trystero discovers internet peers; nearby sync needs no external service.
 
-This development release supports **foreground direct LAN syncing**, **managed WebRTC with TURN fallback**, and **self-hosted WSS relay syncing**. Both members must keep the app open; a device holding each original must be online. No provider account or public relay is bundled with the app.
+This development release supports **Trystero peer discovery**, **foreground direct LAN syncing**, and **WebRTC with configurable TURN fallback**. Keep member apps open; a device holding each original must be online. Default Nostr discovery needs no account or API key.
 
 ## What works in this release
 
-**New in 0.7.0:** [automatic Android updates and Delete for everyone](docs/UPDATES_AND_DELETION.md).
+**New in 0.8.0:** [Trystero discovery, facial detection and GPS maps](docs/TRYSTERO_AND_INSIGHTS.md).
+Also includes [automatic Android updates and Delete for everyone](docs/UPDATES_AND_DELETION.md).
 Includes [fully offline Wi-Fi WebRTC](docs/OFFLINE_WIFI.md), video originals,
 and automatic foreground sync.
 See [simple sharing](docs/EASY_SHARING.md).
@@ -26,11 +27,13 @@ Pictures or other filesystem folder.
 | Timeline | Date grouping, lazy photo grids, local thumbnails, full-screen swipe/pinch viewer |
 | Organization | Shared albums, album rename, add/remove existing photos, favorites, archive, recoverable local trash |
 | Search | Filename, caption, date, and album name; entirely local |
-| Album links | Persistent `peerphotos://join?invite=…` invitations with optional managed WebRTC or relay settings; native deep linking and paste-to-join fallback |
+| Faces | On-device detection, face outlines and a local collection of photos containing faces |
+| Places | Embedded GPS latitude/longitude and altitude on native/browser maps |
+| Album links | Persistent `peerphotos://join?invite=…` invitations carrying Trystero or legacy connection settings; native deep linking and paste-to-join fallback |
 | Shared contributions | Each member can add photos, share the invitation onward, and contribute offline |
-| Peer discovery | Android NSD and iOS Bonjour use the same `_peerphotos._tcp` service |
+| Peer discovery | Trystero/Nostr online, with Android NSD and iOS Bonjour on local Wi-Fi |
 | Direct sync | Encrypted, bidirectional, missing-original transfers over local TCP |
-| Internet sync | Metered signaling, direct WebRTC data channels and TURN fallback; optional self-hosted WSS relay; end-to-end encrypted originals |
+| Internet sync | Trystero discovery, WebRTC data channels and configurable TURN; explicit legacy providers; end-to-end encrypted originals |
 | Integrity and retry | SHA-256 content IDs, duplicate avoidance, bounded chunk transfers, acknowledgement after durable save; reconnect skips completed photos |
 | Conflict handling | Lamport-clock album metadata and add/remove entries with retained removal tombstones |
 | Copy visibility | Other-device copy observations from the last successful sync, explicitly not a live backup guarantee |
@@ -47,18 +50,19 @@ The web app provides a local photo timeline, shared albums, favorites, archive/t
 
 ```sh
 npm --prefix web ci
+npm --prefix network ci
 npm --prefix web run dev
 ```
 
 Open the localhost address printed by Vite. To receive a phone album, open its invitation and tap **Join album**, then keep both apps open. Sync is always automatic for configured albums. Use **Storage → Save originals to a folder** to also save ordinary files outside browser storage.
 
-Use **PeerPhotos 0.7.0 on all devices**. Choose offline Wi-Fi, configure [managed WebRTC and TURN](docs/MANAGED_WEBRTC.md), or use the browser-capable relay from this repository. Browsers use WebRTC or a relay instead of native TCP/Bonjour discovery. This release keeps the `app.peerphotos` app ID, `peerphotos://` links and `peerphotos-v1` encrypted original-file protocol. Static web hosting serves application files, never your library.
+Use **PeerPhotos 0.8.0 on all devices** for Trystero invitations. New albums use Trystero automatically; [connection settings](docs/TRYSTERO_AND_INSIGHTS.md) include custom relays and TURN. Fully offline Wi-Fi and legacy invitations are supported. This release keeps the `app.peerphotos` app ID, `peerphotos://` links and `peerphotos-v1` encrypted original-file protocol. Static web hosting serves application files, never your library.
 
 See [web/README.md](web/README.md) for storage protection, folder export, PWA installation, deployment and testing. The `Web app` CI workflow builds/tests the site and deploys main-branch builds to GitHub Pages when Pages uses GitHub Actions as its source.
 
 ## Run Android
 
-Requires **JDK 17 or 21** and **Android SDK 35**. Android 8.0/API 26 or newer is supported.
+Requires **JDK 17 or 21**, **Node 22+** and **Android SDK 35**. Android 8.0/API 26 or newer with a current system WebView is supported.
 
 1. Open the repository root in Android Studio and let Gradle sync.
 2. Set `ANDROID_HOME` or create an untracked `local.properties` containing `sdk.dir=/path/to/Android/sdk`.
@@ -71,7 +75,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 Debug APKs are locally signed by Gradle. Production signing and store credentials are intentionally project-owner configuration.
 
-The regular app uses application ID **`app.peerphotos`**; its development companion uses **`app.peerphotos.synctest`**. Both implement the same PeerPhotos protocol. Install the 0.7.0 APKs once to enable in-app updates and shared deletion.
+The regular app uses application ID **`app.peerphotos`**; its development companion uses **`app.peerphotos.synctest`**. Both implement the same PeerPhotos protocol. Versions 0.7.0+ support in-app GitHub updates.
 
 **Only have one phone?** Build `:android:app:assembleSyncTest` to install an isolated **PeerPhotos Sync Test** companion app. Run it beside PeerPhotos in split screen to exercise synchronization. See [the single-phone test guide](docs/SINGLE_PHONE_TESTING.md).
 
@@ -108,10 +112,12 @@ CI restores this key for push/manual builds, sets an explicit `PEERPHOTOS_DEBUG_
 
 ## Run iOS
 
-Requires a Mac, **Xcode 16+**, **XcodeGen**, and iOS 17+.
+Requires a Mac, **Xcode 16+**, **XcodeGen**, **Node 22+**, and iOS 17+.
 
 ```sh
 brew install xcodegen
+npm --prefix network ci
+npm --prefix network run build
 cd ios
 xcodegen generate
 open PeerPhotos.xcodeproj
