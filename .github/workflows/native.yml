@@ -42,6 +42,9 @@ jobs:
             mkdir -p "$HOME/.android"
             printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
             echo "PEERPHOTOS_DEBUG_KEYSTORE=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::error::Configure ANDROID_DEBUG_KEYSTORE_BASE64 to preserve the installed app's signing identity"
+            exit 1
           fi
       - name: Build and check both Android APKs
         run: ./gradlew :core:test :android:app:assembleDebug :android:app:lintDebug :android:app:assembleSyncTest :android:app:lintSyncTest :android:app:assembleRelease :android:app:lintRelease
@@ -56,8 +59,9 @@ jobs:
           mkdir -p release-assets
           cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/PeerPhotos.apk
           cp android/app/build/outputs/apk/syncTest/app-syncTest.apk release-assets/PeerPhotos-Sync-Test.apk
+          python3 tools/android-update-index.py release-assets
           cd release-assets
-          sha256sum PeerPhotos.apk PeerPhotos-Sync-Test.apk > SHA256SUMS
+          sha256sum PeerPhotos.apk PeerPhotos-Sync-Test.apk updates.json > SHA256SUMS
       - name: Verify APKs use the persistent signing key
         if: env.PEERPHOTOS_DEBUG_KEYSTORE != ''
         run: |
@@ -100,12 +104,18 @@ jobs:
           test -s release-assets/PeerPhotos.apk
           test -s release-assets/PeerPhotos-Sync-Test.apk
           test -s release-assets/SHA256SUMS
+          test -s release-assets/updates.json
           cat > release-notes.md <<EOF
           Android development APKs from commit ${GITHUB_SHA}.
 
           - **PeerPhotos.apk** — the regular app.
           - **PeerPhotos-Sync-Test.apk** — an isolated companion app for testing two peers on one phone.
           - **SHA256SUMS** — checksums for both APKs.
+          - **updates.json** — verified package/version/build metadata for in-app updates.
+
+          PeerPhotos 0.7.0+ automatically checks GitHub Releases and downloads updates on unmetered Wi-Fi. Open **Library → App updates → Install update** and confirm Android's installer. Install this APK once to enable the updater on older versions.
+
+          **Delete for everyone:** open a photo or video inside a shared album. Deletions propagate when updated members reconnect. All members need 0.7.0+; other albums, independently kept copies and external gallery/export files are preserved.
 
           Download an APK from **Assets** below and open it on Android to install.
           These are debug-signed development builds, not Play Store releases.
@@ -113,10 +123,10 @@ jobs:
           [Build details](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})
           EOF
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/PeerPhotos.apk release-assets/PeerPhotos-Sync-Test.apk release-assets/SHA256SUMS --clobber
+            gh release upload "$TAG" release-assets/PeerPhotos.apk release-assets/PeerPhotos-Sync-Test.apk release-assets/SHA256SUMS release-assets/updates.json --clobber
             gh release edit "$TAG" --title "$TITLE" --notes-file release-notes.md --prerelease
           else
-            gh release create "$TAG" release-assets/PeerPhotos.apk release-assets/PeerPhotos-Sync-Test.apk release-assets/SHA256SUMS \
+            gh release create "$TAG" release-assets/PeerPhotos.apk release-assets/PeerPhotos-Sync-Test.apk release-assets/SHA256SUMS release-assets/updates.json \
               --target "$GITHUB_SHA" --title "$TITLE" --notes-file release-notes.md --prerelease
           fi
           DOWNLOADS="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${TAG}"

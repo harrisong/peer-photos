@@ -2,6 +2,7 @@ import Foundation
 
 let maxPhotoBytes = 50 * 1024 * 1024
 let maxAlbumItems = 2000
+let sharedDeleteCapability = "album-purge-v1"
 func newID() -> String { UUID().uuidString.lowercased() }
 func nowMillis() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 struct PeerPhotosError: LocalizedError {
@@ -32,7 +33,14 @@ struct Revision: Codable, Equatable, Comparable {
     static func < (lhs: Revision, rhs: Revision) -> Bool { lhs.counter == rhs.counter ? lhs.actor < rhs.actor : lhs.counter < rhs.counter }
     func validate() throws { try check(counter >= 0 && counter <= 9_007_199_254_740_990 && validID(actor)) }
 }
-struct AlbumEntry: Codable, Equatable { var present: Bool; var revision: Revision }
+struct AlbumEntry: Codable, Equatable { var present: Bool; var revision: Revision; var purged = false }
+extension AlbumEntry {
+    private enum CodingKeys: String, CodingKey { case present, revision, purged }
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(present: try values.decode(Bool.self, forKey: .present), revision: try values.decode(Revision.self, forKey: .revision), purged: try values.decodeIfPresent(Bool.self, forKey: .purged) ?? false)
+    }
+}
 struct PeerCopy: Codable { var name: String; var lastSeen: Int64 }
 struct AlbumState: Codable, Equatable {
     var id: String
@@ -41,18 +49,22 @@ struct AlbumState: Codable, Equatable {
     var createdAt: Int64
     var revision: Revision
     var entries: [String: AlbumEntry]
-    var activeIDs: Set<String> { Set(entries.filter { $0.value.present }.keys) }
+    var activeIDs: Set<String> { Set(entries.filter { $0.value.present && !$0.value.purged }.keys) }
+    var purgedIDs: Set<String> { Set(entries.filter { $0.value.purged }.keys) }
     func next(_ actor: String) -> Revision { Revision(counter: max(revision.counter, entries.values.map(\.revision.counter).max() ?? 0) + 1, actor: actor) }
     func validate() throws {
         try check(validID(id) && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && title.utf16.count <= 120 && description.utf16.count <= 1000 && createdAt > 0)
         try revision.validate(); try check(entries.count <= maxAlbumItems)
-        for (id, entry) in entries { try check(validHash(id)); try entry.revision.validate() }
+        for (id, entry) in entries { try check(validHash(id) && (!entry.purged || !entry.present)); try entry.revision.validate() }
     }
     func merging(_ remote: AlbumState) throws -> AlbumState {
         try validate(); try remote.validate(); try check(id == remote.id)
         var result = revision >= remote.revision ? self : remote
         result.entries = entries
-        for (id, entry) in remote.entries { if result.entries[id] == nil || entry.revision > result.entries[id]!.revision { result.entries[id] = entry } }
+        for (id, entry) in remote.entries {
+            let old = result.entries[id]
+            if old == nil || (entry.purged && !old!.purged) || (entry.purged == old!.purged && entry.revision > old!.revision) { result.entries[id] = entry }
+        }
         try check(result.entries.count <= maxAlbumItems, "Album limit reached (2,000 photo entries)")
         return result
     }
@@ -71,15 +83,18 @@ struct PhotoInfo: Codable, Equatable {
 }
 struct Photo: Codable, Identifiable {
     var info: PhotoInfo; var importedAt: Int64; var favorite = false; var archived = false; var trashedAt: Int64? = nil; var copies: [String: PeerCopy] = [:]
+    var sharedWith: Set<String>? = nil; var retained: Bool? = nil
     var id: String { info.id }
 }
-struct Catalog: Codable { var version = 1; var device = Device(); var albums: [String: Album] = [:]; var photos: [String: Photo] = [:]; var internet: ConnectionProfile? = nil }
+struct Catalog: Codable { var version = 2; var device = Device(); var albums: [String: Album] = [:]; var photos: [String: Photo] = [:]; var internet: ConnectionProfile? = nil; var pendingPurges: Set<String>? = nil }
 struct Invitation: Codable { var version = 1; var album: AlbumState; var secret: String; var relay: RelayConfig? = nil; var webrtc: ManagedConfig? = nil }
 struct Inventory: Codable {
     var device: Device; var album: AlbumState; var photos: [PhotoInfo]
+    var capabilities: [String]? = nil
     func validate() throws {
         try check(validID(device.id) && !device.name.isEmpty && device.name.utf16.count <= 80)
         try album.validate(); try check(photos.count <= maxAlbumItems && Set(photos.map(\.id)).count == photos.count)
+        try check((capabilities?.count ?? 0) <= 16 && (capabilities ?? []).allSatisfy { $0.utf16.count <= 64 })
         for photo in photos { try photo.validate(); try check(album.activeIDs.contains(photo.id), "Photo outside shared album") }
     }
 }

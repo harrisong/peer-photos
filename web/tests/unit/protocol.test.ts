@@ -44,6 +44,24 @@ describe('native protocol compatibility', () => {
     expect(mergeAlbum(removed, renamed).title).toBe('New title');
   });
 
+  test('a permanent purge dominates later offline adds in every merge order', () => {
+    const id = 'ab'.repeat(32);
+    const purge: AlbumState = { ...base, entries: { [id]: { present: false, purged: true, revision: { counter: 2, actor: 'device-aaaaaaaa' } } } };
+    const stale: AlbumState = { ...base, entries: { [id]: { present: true, revision: { counter: 999, actor: 'device-bbbbbbbb' } } } };
+    expect(mergeAlbum(purge, stale)).toEqual(mergeAlbum(stale, purge));
+    expect(mergeAlbum(mergeAlbum(purge, stale), stale)).toEqual(purge);
+    expect(activeIds(mergeAlbum(purge, stale))).toEqual([]);
+    expect(() => inventorySchema.parse({ device: { id: 'device-aaaaaaaa', name: 'A' }, album: { ...purge, entries: { [id]: { ...purge.entries[id], present: true } } }, photos: [] })).toThrow();
+  });
+
+  test('an album with purges cannot complete sync with an older client', async () => {
+    const a = new MemoryRepository('device-aaaaaaaa'); const b = new MemoryRepository('device-bbbbbbbb');
+    const id = await a.add(new Uint8Array([2, 3, 5]));
+    a.value.state.entries[id] = { present: false, purged: true, revision: nextRevision(a.value.state, a.device.id) };
+    expect((await exchange(a, b)).every(result => result.status === 'rejected')).toBe(true);
+    expect(b.received).toBe(0);
+  });
+
   test('rejects unsafe identifiers, duplicate/out-of-album entries and oversized frames', async () => {
     const info: PhotoInfo = { id: 'ab'.repeat(32), fileName: 'test.jpg', mimeType: 'image/jpeg', width: 1, height: 1, size: 3, takenAt: 1700000000000, caption: '' };
     expect(() => inventorySchema.parse({ device: { id: '__proto__', name: 'Peer' }, album: base, photos: [] })).toThrow();

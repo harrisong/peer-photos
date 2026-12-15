@@ -11,8 +11,9 @@ This development release supports **foreground direct LAN syncing**, **managed W
 
 ## What works in this release
 
-**New in 0.6.0:** [fully offline Wi-Fi WebRTC](docs/OFFLINE_WIFI.md), video
-originals, album deletion, and automatic sync with no checkbox.
+**New in 0.7.0:** [automatic Android updates and Delete for everyone](docs/UPDATES_AND_DELETION.md).
+Includes [fully offline Wi-Fi WebRTC](docs/OFFLINE_WIFI.md), video originals,
+and automatic foreground sync.
 See [simple sharing](docs/EASY_SHARING.md).
 Save an internet connection once, create an album, add existing phone photos,
 and invite people by HTTPS link or QR. Configured albums sync while the apps
@@ -51,7 +52,7 @@ npm --prefix web run dev
 
 Open the localhost address printed by Vite. To receive a phone album, open its invitation and tap **Join album**, then keep both apps open. Sync is always automatic for configured albums. Use **Storage → Save originals to a folder** to also save ordinary files outside browser storage.
 
-Use **PeerPhotos 0.6.0 on all devices**. Choose offline Wi-Fi, configure [managed WebRTC and TURN](docs/MANAGED_WEBRTC.md), or use the browser-capable relay from this repository. Browsers use WebRTC or a relay instead of native TCP/Bonjour discovery. This release keeps the `app.peerphotos` app ID, `peerphotos://` links and `peerphotos-v1` encrypted original-file protocol. Static web hosting serves application files, never your library.
+Use **PeerPhotos 0.7.0 on all devices**. Choose offline Wi-Fi, configure [managed WebRTC and TURN](docs/MANAGED_WEBRTC.md), or use the browser-capable relay from this repository. Browsers use WebRTC or a relay instead of native TCP/Bonjour discovery. This release keeps the `app.peerphotos` app ID, `peerphotos://` links and `peerphotos-v1` encrypted original-file protocol. Static web hosting serves application files, never your library.
 
 See [web/README.md](web/README.md) for storage protection, folder export, PWA installation, deployment and testing. The `Web app` CI workflow builds/tests the site and deploys main-branch builds to GitHub Pages when Pages uses GitHub Actions as its source.
 
@@ -70,7 +71,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 Debug APKs are locally signed by Gradle. Production signing and store credentials are intentionally project-owner configuration.
 
-The regular app uses application ID **`app.peerphotos`**; its development companion uses **`app.peerphotos.synctest`**. Both implement the same PeerPhotos protocol. Install the 0.6.0 APKs for offline WebRTC and video support.
+The regular app uses application ID **`app.peerphotos`**; its development companion uses **`app.peerphotos.synctest`**. Both implement the same PeerPhotos protocol. Install the 0.7.0 APKs once to enable in-app updates and shared deletion.
 
 **Only have one phone?** Build `:android:app:assembleSyncTest` to install an isolated **PeerPhotos Sync Test** companion app. Run it beside PeerPhotos in split screen to exercise synchronization. See [the single-phone test guide](docs/SINGLE_PHONE_TESTING.md).
 
@@ -81,10 +82,19 @@ After the Android build, tests and lint succeed on the repository's **default br
 - **PeerPhotos.apk** — regular Android app.
 - **PeerPhotos-Sync-Test.apk** — isolated companion for one-phone synchronization testing.
 - **SHA256SUMS** — checksums for both files.
+- **updates.json** — app IDs, version/build numbers, sizes and hashes for the updater.
 
 Default-branch pushes and manual **Actions → Native builds → Run workflow** runs publish releases automatically. Each run has its own `android-build-N` tag pointing to the built commit; rerunning a run replaces its assets. Pull requests and other branches upload the `android-apks` Actions artifact for testing. Android publishing requires Android builds/lint and the native WebRTC integration test.
 
 These are debug-signed development APKs. GitHub provides the release publishing token automatically; the publishing job requests `contents: write`.
+
+From 0.7.0, GitHub APKs check automatically on launch (at most every six hours)
+and periodically in the background. Downloads use unmetered Wi-Fi automatically.
+Open **Library → App updates → Install update**, allow installs from PeerPhotos
+if Android asks, and confirm the system installer. Manual checks/downloads and
+an automatic-update switch are available there. Your library survives an update.
+F-Droid/source `release` builds use their distributor's updater instead. See the
+[update and deletion guide](docs/UPDATES_AND_DELETION.md).
 
 #### Keep installed-app updates working across CI runs
 
@@ -94,7 +104,7 @@ Android requires updates to use the same signing key. Set the repository Actions
 base64 < "$HOME/.android/debug.keystore" | gh secret set ANDROID_DEBUG_KEYSTORE_BASE64 --repo harrisong/peer-photos
 ```
 
-CI restores this key for push/manual builds, sets an explicit `PEERPHOTOS_DEBUG_KEYSTORE` path for both development variants, and verifies each APK's signing certificate before publication. Without the secret, each fresh runner generates its own debug key, and its APK may not install as an update over an earlier build. Production signing remains separate from these development downloads.
+CI restores this key for push/manual builds, sets an explicit `PEERPHOTOS_DEBUG_KEYSTORE` path for both development variants, and verifies each APK's signing certificate before publication. Publishable builds fail if this secret is absent, rather than replacing the installed app's identity with a fresh runner key. Production signing remains separate from these development downloads.
 
 ## Run iOS
 
@@ -166,6 +176,7 @@ See [`docs/PROTOCOL.md`](docs/PROTOCOL.md) for the interoperable wire format and
 - Album membership and titles synchronize; favorites, archive, trash, and subsequent caption edits are local. A caption is included as initial metadata when a new device first receives the original.
 - Removing a photo from an album synchronizes the membership removal. It does not destroy anyone's saved original.
 - Permanently deleting a local original does not add a global deletion instruction; syncing an album that still includes it can download it again.
+- **Delete for everyone**, inside a shared album, permanently removes its item for updated members when they reconnect. Unneeded app-owned copies are deleted; other albums, independently kept copies, gallery originals and exports stay. Anyone holding the album invitation can perform this action.
 - Invitations are bearer capabilities. Anyone with one can read and contribute to that album, including resharing the link. This release has no per-member revocation, key rotation, read-only role or verified account identity.
 - Links should be exchanged through a trusted channel. Local files rely on OS sandbox/data protection; transfer encryption is not a separately password-encrypted vault.
 
@@ -206,7 +217,7 @@ docs/                   Architecture, protocol, and validation notes
 
 ## F-Droid
 
-The upstream project welcomes inclusion in F-Droid. Store text and the icon are in `fastlane/metadata/android/en-US/`; the current source release is `v0.6.0`. F-Droid should build the regular, non-debuggable `release` variant from source. The companion Sync Test variant is a development aid, not a separate catalog submission.
+The upstream project welcomes inclusion in F-Droid. Store text and the icon are in `fastlane/metadata/android/en-US/`; the current source release is `v0.7.0`. F-Droid should build the regular, non-debuggable `release` variant from source. The companion Sync Test variant is a development aid, not a separate catalog submission.
 
 ```sh
 ./gradlew :android:app:assembleRelease :android:app:lintRelease

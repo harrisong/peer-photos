@@ -92,10 +92,12 @@ export class FolderSync {
           const photos = Object.values(this.library.catalog.photos).filter(photo => photo.trashedAt === null);
           let saved = 0;
           for (const photo of photos) {
+            if (!this.library.catalog.photos[photo.info.id]) continue;
             if (!this.active || this.config?.generation !== config.generation || (await db.get('settings', 'destination'))?.generation !== config.generation) return;
             if (!await db.get('saved', `${config.generation}:${photo.info.id}`)) {
               this.update({ phase: 'saving', message: `Saving ${photo.info.fileName} to ${config.handle.name}…`, saved, total: photos.length });
-              const bytes = await this.library.readPhoto(photo.info.id);
+              let bytes: Uint8Array;
+              try { bytes = await this.library.readPhoto(photo.info.id); } catch (error) { if (!this.library.catalog.photos[photo.info.id]) continue; throw error; }
               const key = `${config.generation}:${photo.info.id}`;
               await exportWithoutOverwriting(config.handle, photo.info, new Blob([Uint8Array.from(bytes)], { type: photo.info.mimeType }), {
                 pendingName: await db.get('pending', key), claim: async name => { await db.put('pending', name, key); },

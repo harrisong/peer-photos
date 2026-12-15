@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { type Album, type AlbumState, type Device, type Inventory, type Message, type PhotoInfo, activeIds, hashSchema, idSchema, inventorySchema, messageSchema } from './models';
+import { type Album, type AlbumState, type Device, type Inventory, type Message, type PhotoInfo, activeIds, purgedIds, SHARED_DELETE_CAPABILITY, hashSchema, idSchema, inventorySchema, messageSchema } from './models';
 import { concat, decode, encode, equalHex, hash, importKey, open, proof, randomHex, seal, sessionKey } from './crypto';
 import { type Transport, readFrame, writeFrame } from './transport';
 
@@ -9,8 +9,10 @@ export interface Repository {
   inventory(albumId: string): Promise<Inventory>;
   mergeInventory(inventory: Inventory): Promise<AlbumState>;
   hasPhoto(id: string): Promise<boolean>;
+  hasSharedPhoto?(albumId: string, id: string): Promise<boolean>;
   readPhoto(id: string): Promise<Uint8Array>;
   savePhoto(info: PhotoInfo, bytes: Uint8Array, peer: Device): Promise<void>;
+  saveSharedPhoto?(albumId: string, info: PhotoInfo, bytes: Uint8Array, peer: Device): Promise<void>;
   recordCopy(id: string, peer: Device): Promise<void>;
   recordCopies?(ids: string[], peer: Device): Promise<void>;
 }
@@ -75,13 +77,15 @@ export class PeerSession {
     if (message.type !== 'inventory') throw new Error('Expected an album inventory');
     const inventory = inventorySchema.parse(message.inventory);
     if (inventory.album.id !== albumId || inventory.device.id === this.repository.device.id) throw new Error('This peer is not a different device in this album');
+    if (!inventory.capabilities?.includes(SHARED_DELETE_CAPABILITY) && (purgedIds(inventory.album).length || purgedIds(this.getAlbum(albumId).state).length)) throw new Error('Update the other device to support shared deletions');
     return inventory;
   }
   private async pull(remote: Inventory, merged: AlbumState): Promise<void> {
     const active = new Set(activeIds(merged));
     const observed: string[] = [];
     for (const info of remote.photos.filter(photo => active.has(photo.id))) {
-      if (await this.repository.hasPhoto(info.id)) { observed.push(info.id); continue; }
+      if (this.repository.album(remote.album.id)?.state.entries[info.id]?.purged) continue;
+      if (await (this.repository.hasSharedPhoto?.(remote.album.id, info.id) ?? this.repository.hasPhoto(info.id))) { observed.push(info.id); continue; }
       this.emit(`Receiving ${info.fileName}`);
       await this.send({ type: 'get', id: info.id });
       const start = await this.readMessage(); if (start.type !== 'start' || start.id !== info.id) throw new Error('Unexpected photo transfer');
@@ -93,7 +97,8 @@ export class PeerSession {
         this.progress.bytesReceived += chunk.length - 1; this.emit();
       }
       const end = await this.readMessage(); if (end.type !== 'end' || end.id !== info.id || await hash(bytes) !== info.id) throw new Error('Photo integrity check failed');
-      await this.repository.savePhoto(info, bytes, remote.device);
+      if (this.repository.saveSharedPhoto) await this.repository.saveSharedPhoto(remote.album.id, info, bytes, remote.device);
+      else { if (this.repository.album(remote.album.id)?.state.entries[info.id]?.purged) throw new Error('This item was deleted for everyone'); await this.repository.savePhoto(info, bytes, remote.device); }
       this.progress.received++; this.emit(`Saved ${info.fileName} on this laptop`);
       await this.send({ type: 'ack', id: info.id });
     }
@@ -115,6 +120,7 @@ export class PeerSession {
       this.emit(`Sending ${info.fileName}`);
       await this.send({ type: 'start', id: info.id });
       for (let offset = 0; offset < bytes.length; offset += 65536) {
+        if (!this.repository.album(local.album.id) || this.repository.album(local.album.id)?.state.entries[info.id]?.purged) throw new Error('This item was deleted from the shared album');
         const chunk = bytes.subarray(offset, offset + 65536);
         await this.writeEncrypted(concat(new Uint8Array([2]), chunk)); this.progress.bytesSent += chunk.length; this.emit();
       }

@@ -1,4 +1,4 @@
-# PeerPhotos 0.6: create, add media, add people
+# PeerPhotos 0.7: create, add media, add people
 
 ## Internet setup once
 
@@ -77,6 +77,10 @@ Original photos/videos remain in the local library and configured filesystem
 folder. Other members keep their album. This is not a global deletion request.
 
 ## Automatically save browser originals to a filesystem folder
+
+For **Delete for everyone** and Android's automatic GitHub updates, see the
+[update and deletion guide](UPDATES_AND_DELETION.md). Shared deletion is available
+inside an album's photo/video viewer; the web app also supports selected items.
 
 In **Storage → Save originals to a folder**, choose **Pictures or another
 folder**. The system picker starts in Pictures where the browser/OS supports

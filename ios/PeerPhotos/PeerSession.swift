@@ -59,11 +59,13 @@ final class PeerSession {
         let message = try await readMessage()
         guard message.type == "inventory", let inventory = message.inventory else { throw PeerPhotosError("Expected an album inventory") }
         try inventory.validate(); try check(inventory.album.id == albumID && inventory.device.id != library.snapshot.device.id)
+        try check(inventory.capabilities?.contains(sharedDeleteCapability) == true || (inventory.album.purgedIDs.isEmpty && (library.album(albumID)?.state.purgedIDs.isEmpty ?? true)), "Update the other device to support shared deletions")
         return inventory
     }
     private func pull(_ remote: Inventory, merged: AlbumState) async throws {
         for info in remote.photos where merged.activeIDs.contains(info.id) {
-            if library.hasPhoto(info.id) { try library.recordCopy(info.id, peer: remote.device); continue }
+            if library.album(remote.album.id)?.state.entries[info.id]?.purged == true { continue }
+            if library.hasSharedPhoto(remote.album.id, id: info.id) { try library.recordCopy(info.id, peer: remote.device); continue }
             progress("Receiving \(info.fileName) · \(sent) sent, \(received) received")
             try await send(Message(type: "get", id: info.id))
             let start = try await readMessage(); try check(start.type == "start" && start.id == info.id)
@@ -75,7 +77,7 @@ final class PeerSession {
             }
             let end = try await readMessage(); try check(end.type == "end" && end.id == info.id)
             try check(PeerPhotosCrypto.hash(bytes) == info.id, "Photo integrity check failed")
-            try library.savePhoto(info, bytes: bytes, peer: remote.device)
+            try library.saveSharedPhoto(remote.album.id, info: info, bytes: bytes, peer: remote.device)
             received += 1; try await send(Message(type: "ack", id: info.id))
         }
     }
@@ -92,7 +94,7 @@ final class PeerSession {
             progress("Sending \(info.fileName) · \(sent) sent, \(received) received")
             try await send(Message(type: "start", id: id))
             var offset = 0
-            while offset < bytes.count { let end = min(offset + 65536, bytes.count); try await writeEncrypted(Data([2]) + bytes.subdata(in: offset..<end)); offset = end }
+            while offset < bytes.count { try check(library.album(local.album.id)?.state.entries[id]?.purged == false, "This item was deleted from the shared album"); let end = min(offset + 65536, bytes.count); try await writeEncrypted(Data([2]) + bytes.subdata(in: offset..<end)); offset = end }
             try await send(Message(type: "end", id: id))
             let ack = try await readMessage(); try check(ack.type == "ack" && ack.id == id)
             try library.recordCopy(id, peer: peer); sent += 1

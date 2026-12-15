@@ -4,6 +4,7 @@ import { activeIds, deviceSchema, limited, managedSchema, MAX_ALBUM_ITEMS, MAX_P
 import { hash, randomHex } from '../core/crypto';
 import type { Repository } from '../core/session';
 import type { ManagedConfigInput } from '../core/models';
+import { purgedIds, SHARED_DELETE_CAPABILITY } from '../core/models';
 
 interface VaultDB extends DBSchema {
   state: { key: string; value: Catalog | number };
@@ -32,16 +33,21 @@ export class BrowserLibrary implements Repository {
     const tx = db.transaction('state', 'readwrite');
     let catalog = await tx.store.get('catalog') as Catalog | undefined;
     if (!catalog) {
-      catalog = { version: 1, device: { id: crypto.randomUUID(), name: 'My laptop' }, albums: {}, photos: {} };
+      catalog = { version: 2, device: { id: crypto.randomUUID(), name: 'My laptop' }, albums: {}, photos: {} };
       await tx.store.put(catalog, 'catalog'); await tx.store.put(0, 'revision');
     }
-    if (catalog.version !== 1) { tx.abort(); throw new Error('This library needs a newer PeerPhotos version.'); }
+    if (catalog.version !== 1 && catalog.version !== 2) { tx.abort(); throw new Error('This library needs a newer PeerPhotos version.'); }
     deviceSchema.parse(catalog.device);
     let revision = (await tx.store.get('revision') as number | undefined) ?? 0;
     // Retire the old opt-out. Configured albums always sync while foregrounded.
-    let migrated = false;
+    let migrated = catalog.version === 1; catalog.version = 2;
     for (const album of Object.values(catalog.albums)) {
       if ('autoSync' in album) { delete (album as typeof album & { autoSync?: unknown }).autoSync; migrated = true; }
+    }
+    for (const [id, photo] of Object.entries(catalog.photos)) if (!photo.sharedWith) {
+      photo.sharedWith = Object.values(catalog.albums).filter(album => !!album.state.entries[id]).map(album => album.state.id);
+      photo.retained = !Object.values(catalog.albums).some(album => album.state.entries[id]?.present);
+      migrated = true;
     }
     if (migrated) { revision++; await tx.store.put(catalog, 'catalog'); await tx.store.put(revision, 'revision'); }
     await tx.done;
@@ -53,6 +59,7 @@ export class BrowserLibrary implements Repository {
   subscribe = (callback: () => void): (() => void) => { this.listeners.add(callback); return () => { this.listeners.delete(callback); }; };
   private publish(catalog: Catalog, revision: number): void {
     if (revision < this.state.revision) return;
+    this.revokeUrls(Object.keys(this.catalog.photos).filter(id => !catalog.photos[id]));
     this.state = { catalog, revision }; this.listeners.forEach(callback => callback());
   }
   private async refresh(): Promise<void> {
@@ -92,28 +99,38 @@ export class BrowserLibrary implements Repository {
     const photos: PhotoInfo[] = [];
     for (const id of activeIds(album.state)) {
       const photo = this.catalog.photos[id];
-      if (photo && photo.trashedAt === null && await this.db.count('originals', id)) photos.push(photo.info);
+      if (photo?.sharedWith?.includes(albumId) && photo.trashedAt === null && await this.db.count('originals', id)) photos.push(photo.info);
     }
-    return { device: this.device, album: album.state, photos };
+    return { device: this.device, album: album.state, photos, capabilities: [SHARED_DELETE_CAPABILITY] };
   }
   async mergeInventory(inventory: Inventory): Promise<AlbumState> {
     let merged!: AlbumState;
+    let removed: string[] = [];
     await this.mutate(draft => {
       const local = draft.albums[inventory.album.id]; if (!local) throw new Error('Join this album first');
+      const oldPurges = new Set(purgedIds(local.state));
       merged = mergeAlbum(local.state, inventory.album); local.state = merged;
       local.peers[inventory.device.id] = { name: inventory.device.name, lastSeen: Date.now() };
-    });
+      removed = applyPurges(draft, local.state.id, purgedIds(merged).filter(id => !oldPurges.has(id)), false);
+    }, async tx => { for (const id of removed) { await tx.objectStore('originals').delete(id); await tx.objectStore('thumbnails').delete(id); } });
+    this.revokeUrls(removed);
     return merged;
   }
   async hasPhoto(id: string): Promise<boolean> { return !!this.catalog.photos[id] && !!await this.db.count('originals', id); }
+  async hasSharedPhoto(albumId: string, id: string): Promise<boolean> { return !!this.catalog.photos[id]?.sharedWith?.includes(albumId) && await this.hasPhoto(id); }
   async readPhoto(id: string): Promise<Uint8Array> { const blob = await this.db.get('originals', id); if (!blob) throw new Error('An original is missing. Sync with another member to restore it.'); return new Uint8Array(await blob.arrayBuffer()); }
-  async savePhoto(info: PhotoInfo, bytes: Uint8Array, peer: Device): Promise<void> {
+  async savePhoto(info: PhotoInfo, bytes: Uint8Array, peer: Device): Promise<void> { await this.storePhoto(info, bytes, peer); }
+  async saveSharedPhoto(albumId: string, info: PhotoInfo, bytes: Uint8Array, peer: Device): Promise<void> { await this.storePhoto(info, bytes, peer, albumId); }
+  private async storePhoto(info: PhotoInfo, bytes: Uint8Array, peer: Device, albumId?: string): Promise<void> {
     photoInfoSchema.parse(info); deviceSchema.parse(peer);
     if (bytes.length !== info.size || await hash(bytes) !== info.id) throw new Error('Photo integrity check failed');
     const blob = new Blob([Uint8Array.from(bytes)], { type: info.mimeType });
     const thumb = await makeThumbnail(blob, info.width, info.height);
     await this.mutate(draft => {
+      if (albumId && (!draft.albums[albumId] || draft.albums[albumId].state.entries[info.id]?.purged)) throw new Error('This item was deleted from the shared album');
       const photo = draft.photos[info.id] ?? freshPhoto(info);
+      photo.sharedWith = [...new Set([...(photo.sharedWith ?? []), ...(albumId ? [albumId] : [])])];
+      photo.retained = photo.retained || !albumId;
       if (peer.id !== draft.device.id) photo.copies[peer.id] = { name: peer.name, lastSeen: Date.now() };
       draft.photos[info.id] = photo;
     }, async tx => {
@@ -159,7 +176,19 @@ export class BrowserLibrary implements Repository {
     await this.mutate(draft => { if (albumId) { const album = draft.albums[albumId]; if (!album) throw new Error('Album not found'); album.webrtc = config; album.relay = null; } if (!albumId || useForNewAlbums) draft.internet = { webrtc: config }; });
   }
   async changeMembership(albumId: string, ids: string[], present: boolean): Promise<void> { await this.mutate(draft => setMembership(draft, albumId, ids, present)); }
-  async deleteAlbum(id: string): Promise<void> { await this.mutate(draft => { delete draft.albums[id]; }); }
+  async deleteAlbum(id: string): Promise<void> { await this.mutate(draft => { delete draft.albums[id]; for (const photo of Object.values(draft.photos)) if (photo.sharedWith?.includes(id)) photo.retained = true; }); }
+  async deleteForEveryone(albumId: string, ids: string[]): Promise<void> {
+    let removed: string[] = [];
+    await this.mutate(draft => {
+      const album = draft.albums[albumId]; if (!album || !ids.length || ids.some(id => !album.state.entries[id])) throw new Error('Choose items from this shared album');
+      const revision = nextRevision(album.state, draft.device.id);
+      const newly = ids.filter(id => !album.state.entries[id]?.purged);
+      for (const id of newly) album.state.entries[id] = { present: false, purged: true, revision };
+      removed = applyPurges(draft, albumId, newly, true);
+    }, async tx => { for (const id of removed) { await tx.objectStore('originals').delete(id); await tx.objectStore('thumbnails').delete(id); } });
+    this.revokeUrls(removed);
+  }
+  private revokeUrls(ids: string[]): void { for (const id of ids) for (const key of [`thumb:${id}`, `original:${id}`]) { const url = this.urls.get(key); if (url) URL.revokeObjectURL(url); this.urls.delete(key); } }
   async changePhotos(ids: string[], change: Partial<Pick<Photo, 'favorite' | 'archived' | 'trashedAt'>>): Promise<void> { await this.mutate(draft => { for (const id of ids) if (draft.photos[id]) Object.assign(draft.photos[id], change); }); }
   async caption(id: string, caption: string): Promise<void> { await this.mutate(draft => { if (draft.photos[id]) draft.photos[id].info.caption = limited(caption, 1000); }); }
   async renameDevice(name: string): Promise<void> { await this.mutate(draft => { draft.device.name = limited(name.trim(), 80) || 'My laptop'; }); }
@@ -173,7 +202,7 @@ export class BrowserLibrary implements Repository {
     const key = `${full ? 'original' : 'thumb'}:${id}`;
     if (!this.urls.has(key)) {
       const blob = (!full ? await this.db.get('thumbnails', id) : undefined) ?? ((!full && this.catalog.photos[id]?.info.mimeType.startsWith('video/')) ? undefined : await this.db.get('originals', id));
-      if (blob) { if (!this.urls.has(key)) this.urls.set(key, URL.createObjectURL(blob)); }
+      if (blob && this.catalog.photos[id]) { if (!this.urls.has(key)) this.urls.set(key, URL.createObjectURL(blob)); }
     }
     return this.urls.get(key);
   }
@@ -195,7 +224,9 @@ export class BrowserLibrary implements Repository {
         const info = photoInfoSchema.parse({ id, fileName: limited(file.name, 240), mimeType, width, height, size: bytes.length, takenAt: Number.isFinite(captured) && captured >= 0 ? captured : Date.now(), caption: '' });
         const blob = new Blob([Uint8Array.from(bytes)], { type: mimeType }); const thumb = video?.thumbnail ?? await makeThumbnail(blob, width, height);
         await this.mutate(draft => {
-          draft.photos[id] = { ...(draft.photos[id] ?? freshPhoto(info)), trashedAt: null };
+          if (albumId && (!draft.albums[albumId] || draft.albums[albumId].state.entries[id]?.purged)) throw new Error('This original was deleted for everyone and cannot be re-added to this album');
+          const previous = draft.photos[id] ?? freshPhoto(info);
+          draft.photos[id] = { ...previous, trashedAt: null, retained: previous.retained || !albumId };
           if (albumId) setMembership(draft, albumId, [id], true);
         }, async tx => { await tx.objectStore('originals').put(blob, id); if (thumb) await tx.objectStore('thumbnails').put(thumb, id); });
         count++;
@@ -222,12 +253,22 @@ export class BrowserLibrary implements Repository {
   }
 }
 
-function freshPhoto(info: PhotoInfo): Photo { return { info, importedAt: Date.now(), favorite: false, archived: false, trashedAt: null, copies: {} }; }
+function freshPhoto(info: PhotoInfo): Photo { return { info, importedAt: Date.now(), favorite: false, archived: false, trashedAt: null, copies: {}, sharedWith: [], retained: false }; }
+function applyPurges(catalog: Catalog, albumId: string, ids: string[], requestedHere: boolean): string[] {
+  const used = new Set(Object.values(catalog.albums).flatMap(album => activeIds(album.state)));
+  const removed = ids.filter(id => { const photo = catalog.photos[id]; return photo && !used.has(id) && photo.sharedWith?.includes(albumId) && (requestedHere || !photo.retained); });
+  for (const id of removed) delete catalog.photos[id];
+  return removed;
+}
 function setMembership(catalog: Catalog, albumId: string, ids: string[], present: boolean): void {
   const album = catalog.albums[albumId]; if (!album) throw new Error('Album not found');
+  if (present && ids.some(id => album.state.entries[id]?.purged)) throw new Error('This original was deleted for everyone and cannot be re-added to this album');
   if (new Set([...Object.keys(album.state.entries), ...ids]).size > MAX_ALBUM_ITEMS) throw new Error('This album reached the 2,000-entry limit');
   const revision = nextRevision(album.state, catalog.device.id);
-  for (const id of ids) album.state.entries[id] = { present, revision };
+  for (const id of ids) {
+    if (!album.state.entries[id]?.purged) album.state.entries[id] = { present, revision };
+    const photo = catalog.photos[id]; if (photo) { photo.sharedWith = [...new Set([...(photo.sharedWith ?? []), albumId])]; photo.retained = photo.retained || !present; }
+  }
 }
 function mimeFor(file: File): string {
   if (file.type && file.type !== 'application/octet-stream') return file.type;

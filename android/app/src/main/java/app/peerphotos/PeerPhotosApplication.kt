@@ -9,4 +9,6 @@ class PeerPhotosApplication : Application(), ImageLoaderFactory {
     override fun newImageLoader() = ImageLoader.Builder(this).components { add(VideoFrameDecoder.Factory()) }.build()
     val library by lazy { Library(this) }
     val nearby by lazy { NearbySync(this, library) }
+    val updater by lazy { AppUpdater(this) }
+    override fun onCreate() { super.onCreate(); updater.schedule() }
 }

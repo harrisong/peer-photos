@@ -163,7 +163,48 @@ Local album deletion and connection defaults are not replicated album operations
 
 All times are epoch milliseconds. Identifiers contain 8–80 ASCII letters/digits/underscores/hyphens. Photo IDs are SHA-256 lowercase hex. Filenames are display metadata and never used as filesystem paths.
 
-Album state contains metadata plus an entry map `photoHash → {present, revision}`. Revision is a Lamport `(counter, actor)` pair, ordered first numerically, then by ASCII actor string. Every local mutation increments the maximum clock observed in that album. Metadata and each photo entry merge independently by maximum revision. A removal remains a `present:false` tombstone, preventing stale members from resurrecting it. Explicit re-additions receive newer revisions.
+Album state contains metadata plus an entry map `photoHash → {present, revision, purged?}`. Revision is a Lamport `(counter, actor)` pair, ordered first numerically, then by ASCII actor string. Every local mutation increments the maximum clock observed in that album. Metadata and ordinary photo entries merge independently by maximum revision. A membership removal remains a `present:false` tombstone, preventing stale members from resurrecting it. Explicit re-additions receive newer revisions.
+
+### Permanent album deletion capability (0.7)
+
+Inventories add `capabilities:["album-purge-v1"]`. An absent list means an older
+client. Updated clients reject inventories from a client without this capability
+when either local or remote album contains purged entries. This prevents a
+successful sync from implying deletion support on older apps; an old initiator
+cannot receive a new responder's inventory for a purged album. A new initiator's
+first inventory may reach an old responder before capability rejection. Older
+clients do not delete their originals and must be updated.
+
+`purged:true` requires `present:false`. It dominates every non-purged entry,
+regardless of revision; between two purged entries the higher revision wins.
+Purges are never converted back to ordinary entries or garbage-collected. The
+2,000-entry bound includes all tombstones. Album secrets remain the authorization
+boundary: any member can purge any known item in that album.
+
+Catalog format 2 adds **local-only** per-original `sharedWith` album grants and
+`retained` intent, plus a native `pendingPurges` file-deletion journal. Inventories
+only advertise originals granted to that album; a peer naming a locally-private
+hash cannot cause it to be uploaded or erased. Importing directly into an album,
+adding it locally, or durably receiving its bytes grants that album access.
+Importing independently, local ordinary membership removal, or leaving an album
+retains a personal copy. Migration infers grants from prior album entries and
+retains originals outside active albums.
+
+On a **newly learned** purge, delete the app-owned original/thumbnail only if it
+was granted to this album, has no active membership in any local album, and is
+not independently retained. The requesting device may remove its otherwise
+unneeded retained copy too. Processing only new markers protects a later
+independent import from repeated deletion. Other albums and external filesystem
+copies are never erased by this operation.
+
+Native catalog removal and pending journal entries commit before file removal;
+startup and inventory merge drain the journal. Browser deletion is one strict
+read/write transaction over catalog, originals and thumbnails. Receiving a file
+includes the album ID and checks current purge state under the same commit lock
+or transaction. If deletion commits before the receipt save, that late transfer
+cannot recreate the entry or receive an ACK. An ACK records a completed durable
+save, not a promise against subsequent deletion. Senders check purges between chunks;
+deletions learned after a transfer finishes take effect on the next sync.
 
 The album secret and local replica observations are never included in wire album state. Device names are self-asserted display names. All album-capability holders are equal contributors. Private favorite/archive/trash state never appears in inventories. Captions travel only as first-import metadata; later local caption edits are not a shared conflict-resolution stream.
 

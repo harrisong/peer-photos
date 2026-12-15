@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+
+- Added automatic Android GitHub Release checks, unmetered background downloads, and a native installer handoff in Library. APKs are checked against package/version/build metadata, SHA-256 and the installed signing certificate. Regular and Sync Test updates remain separate.
+- Added **Delete for everyone** for photos and videos in shared albums on Android, iOS and web, including browser multi-selection. Permanent album-scoped tombstones reach offline members through later peer sync and defeat stale/concurrent re-additions.
+- Delete unneeded app-owned originals after durable deletion commits; retain files used in other albums and independently kept copies. Gallery sources and exported/filesystem copies are preserved.
+- Added shared-delete capability checks, catalog migration, per-album original grants and native deletion recovery journals. Updated clients refuse completed sync with older clients for albums containing permanent deletions.
+- Added updater policy, offline/conflict, in-flight transfer, cross-tab transaction and native/browser deletion coverage.
+
 ## 0.6.0
 
 - Made foreground synchronization always automatic; removed its checkbox and retired old paused-album preferences.

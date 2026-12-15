@@ -410,6 +410,7 @@ struct PhotoViewer: View {
     @State private var details = false
     @State private var addToAlbum = false
     @State private var deleting = false
+    @State private var deletingEveryone = false
     @State private var error: String?
     @State private var shareURL: URL?
     private var photo: Photo? { library.catalog.photos[selected.isEmpty ? selection.id : selected] }
@@ -441,6 +442,7 @@ struct PhotoViewer: View {
                             Button(photo.archived ? "Unarchive" : "Archive", systemImage: "archivebox") { mutate { try library.changePhoto(photo.id) { $0.archived.toggle() } } }
                             if photo.trashedAt != nil { Button("Restore photo", systemImage: "arrow.uturn.backward") { mutate { try library.changePhoto(photo.id) { $0.trashedAt = nil } }; dismiss() } }
                             if let albumID { Button("Remove from album", systemImage: "rectangle.stack.badge.minus") { mutate { try library.changeMembership(albumID, ids: [photo.id], present: false) }; dismiss() } }
+                            if albumID != nil { Button("Delete for everyone", systemImage: "trash.slash", role: .destructive) { deletingEveryone = true } }
                             Button(photo.trashedAt == nil ? "Move to trash" : "Delete permanently", systemImage: "trash", role: .destructive) { deleting = true }
                         } label: { Label("More", systemImage: "ellipsis.circle") }
                     }
@@ -448,6 +450,8 @@ struct PhotoViewer: View {
             }
             .safeAreaInset(edge: .bottom) { if let photo { Text(photo.copies.isEmpty ? "Only on this device" : "\(photo.copies.count + 1) copies seen at last sync").font(.caption).foregroundStyle(.white.opacity(0.8)).padding(8).frame(maxWidth: .infinity).background(.black) } }
             .onAppear { selected = selection.id }
+            .onChange(of: photo?.id) { _, id in if id == nil { dismiss() } }
+            .onChange(of: albumID.flatMap { library.catalog.albums[$0]?.state.entries[selected]?.purged }) { _, purged in if purged == true { dismiss() } }
             .sheet(isPresented: $details) { if let photo { PhotoDetails(photoID: photo.id) } }
             .sheet(isPresented: $addToAlbum) {
                 NavigationStack { List(library.catalog.albums.values.sorted { $0.state.title < $1.state.title }) { album in Button(album.state.title) { if let photo { mutate { try library.changeMembership(album.id, ids: [photo.id], present: true) } }; addToAlbum = false } }.overlay { if library.catalog.albums.isEmpty { ContentUnavailableView("No albums yet", systemImage: "rectangle.stack", description: Text("Create an album in the Albums tab first.")) } }.navigationTitle("Add to album").toolbar { Button("Done") { addToAlbum = false } } }
@@ -456,6 +460,11 @@ struct PhotoViewer: View {
             .confirmationDialog(photo?.trashedAt == nil ? "Move this photo to trash?" : "Delete this device's original permanently?", isPresented: $deleting, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) { if let photo { mutate { if photo.trashedAt == nil { try library.changePhoto(photo.id) { $0.trashedAt = nowMillis() } } else { try library.deletePhoto(photo.id) } } }; dismiss() }
             } message: { Text("Other members keep their copies. Permanently deleted album photos may download again when syncing.") }
+            .confirmationDialog("Delete for everyone?", isPresented: $deletingEveryone, titleVisibility: .visible) {
+                Button("Delete for everyone", role: .destructive) {
+                    if let photo, let albumID { mutate { try library.deleteForEveryone(albumID, ids: [photo.id]); awaitMain { dismiss() } } }
+                }
+            } message: { Text("Permanently remove this item from this shared album. Updated members remove it and unneeded PeerPhotos copies when they reconnect. Other albums, independently kept copies, gallery originals and exports stay. This original cannot be re-added to this album. All members need PeerPhotos 0.7.0 or newer.") }
             .errorAlert($error)
         }
     }

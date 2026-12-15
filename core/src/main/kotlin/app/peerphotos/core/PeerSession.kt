@@ -70,11 +70,13 @@ class PeerSession(private val input: DataInputStream, private val output: DataOu
         require(message.type == "inventory")
         val inventory = requireNotNull(message.inventory)
         inventory.validate(); require(inventory.album.id == albumId); require(inventory.device.id != repository.inventory(albumId).device.id) { "Cannot sync with this same device" }
+        require(SHARED_DELETE_CAPABILITY in inventory.capabilities || (inventory.album.purgedIds().isEmpty() && repository.album(albumId)?.state?.purgedIds().isNullOrEmpty())) { "Update the other device to support shared deletions" }
         return inventory
     }
     private fun pull(remote: Inventory, merged: AlbumState) {
         remote.photos.filter { it.id in merged.activeIds() }.forEach { info ->
-            if (repository.hasPhoto(info.id)) { repository.recordCopy(info.id, remote.device); return@forEach }
+            if (repository.album(remote.album.id)?.state?.entries?.get(info.id)?.purged == true) return@forEach
+            if (repository.hasSharedPhoto(remote.album.id, info.id)) { repository.recordCopy(info.id, remote.device); return@forEach }
             progress(SyncProgress("Receiving ${info.fileName}", sent, received))
             send(Message("get", id = info.id))
             val start = readMessage(); require(start.type == "start" && start.id == info.id)
@@ -87,7 +89,7 @@ class PeerSession(private val input: DataInputStream, private val output: DataOu
             }
             val end = readMessage(); require(end.type == "end" && end.id == info.id)
             require(Crypto.hash(bytes) == info.id) { "Photo integrity check failed" }
-            repository.savePhoto(info, bytes, remote.device)
+            repository.saveSharedPhoto(remote.album.id, info, bytes, remote.device)
             received++; send(Message("ack", id = info.id))
         }
     }
@@ -107,6 +109,7 @@ class PeerSession(private val input: DataInputStream, private val output: DataOu
             send(Message("start", id = id))
             var offset = 0
             while (offset < bytes.size) {
+                require(repository.album(local.album.id)?.state?.entries?.get(id)?.purged == false) { "This item was deleted from the shared album" }
                 val end = minOf(offset + 65536, bytes.size)
                 writeEncrypted(byteArrayOf(2) + bytes.copyOfRange(offset, end)); offset = end
             }

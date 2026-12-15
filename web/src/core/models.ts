@@ -3,12 +3,13 @@ import { z } from 'zod';
 export const MAX_PHOTO_BYTES = 50 * 1024 * 1024;
 export const MAX_ALBUM_ITEMS = 2000;
 export const MAX_FRAME = 8 * 1024 * 1024;
+export const SHARED_DELETE_CAPABILITY = 'album-purge-v1';
 const unsafeKeys = new Set(['__proto__', 'constructor', 'prototype']);
 export const idSchema = z.string().regex(/^[A-Za-z0-9_-]{8,80}$/).refine(value => !unsafeKeys.has(value));
 export const hashSchema = z.string().regex(/^[a-f0-9]{64}$/);
 export const deviceSchema = z.object({ id: idSchema, name: z.string().min(1).max(80).refine(value => !!value.trim()) });
 export const revisionSchema = z.object({ counter: z.number().int().min(0).max(9_007_199_254_740_990), actor: idSchema });
-export const entrySchema = z.object({ present: z.boolean(), revision: revisionSchema });
+export const entrySchema = z.object({ present: z.boolean(), revision: revisionSchema, purged: z.boolean().optional() }).refine(entry => !entry.purged || !entry.present, 'Deleted originals cannot be present');
 export const albumStateSchema = z.object({
   id: idSchema, title: z.string().min(1).max(120).refine(value => !!value.trim()), description: z.string().max(1000),
   createdAt: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), revision: revisionSchema,
@@ -83,7 +84,7 @@ export const photoInfoSchema = z.object({
   width: z.number().int().min(1).max(100000), height: z.number().int().min(1).max(100000),
   size: z.number().int().min(1).max(MAX_PHOTO_BYTES), takenAt: z.number().int().min(0).max(8_640_000_000_000_000), caption: z.string().max(1000),
 });
-export const inventorySchema = z.object({ device: deviceSchema, album: albumStateSchema, photos: z.array(photoInfoSchema).max(MAX_ALBUM_ITEMS) }).superRefine((value, ctx) => {
+export const inventorySchema = z.object({ device: deviceSchema, album: albumStateSchema, photos: z.array(photoInfoSchema).max(MAX_ALBUM_ITEMS), capabilities: z.array(z.string().max(64)).max(16).optional() }).superRefine((value, ctx) => {
   const seen = new Set<string>();
   for (const photo of value.photos) {
     if (seen.has(photo.id) || !value.album.entries[photo.id]?.present) ctx.addIssue({ code: 'custom', message: 'Photo is duplicated or outside the shared album' });
@@ -108,17 +109,21 @@ export type Message = z.infer<typeof messageSchema>;
 export type PeerCopy = { name: string; lastSeen: number };
 export type Album = { state: AlbumState; secret: string; peers: Record<string, PeerCopy>; relay?: RelayConfig | null; webrtc?: ManagedConfig | null };
 export type ConnectionProfile = { relay?: RelayConfig | null; webrtc?: ManagedConfig | null };
-export type Photo = { info: PhotoInfo; importedAt: number; favorite: boolean; archived: boolean; trashedAt: number | null; copies: Record<string, PeerCopy> };
-export type Catalog = { version: 1; device: Device; albums: Record<string, Album>; photos: Record<string, Photo>; internet?: ConnectionProfile | null };
+export type Photo = { info: PhotoInfo; importedAt: number; favorite: boolean; archived: boolean; trashedAt: number | null; copies: Record<string, PeerCopy>; sharedWith?: string[]; retained?: boolean };
+export type Catalog = { version: 1 | 2; device: Device; albums: Record<string, Album>; photos: Record<string, Photo>; internet?: ConnectionProfile | null; pendingPurges?: string[] };
 
-export function activeIds(album: AlbumState): string[] { return Object.keys(album.entries).filter(id => album.entries[id]?.present); }
+export function activeIds(album: AlbumState): string[] { return Object.keys(album.entries).filter(id => album.entries[id]?.present && !album.entries[id]?.purged); }
+export function purgedIds(album: AlbumState): string[] { return Object.keys(album.entries).filter(id => album.entries[id]?.purged); }
 export function compareRevision(a: Revision, b: Revision): number { return a.counter - b.counter || (a.actor < b.actor ? -1 : a.actor > b.actor ? 1 : 0); }
 export function nextRevision(album: AlbumState, actor: string): Revision { return { counter: Math.max(album.revision.counter, ...Object.values(album.entries).map(entry => entry.revision.counter)) + 1, actor }; }
 export function mergeAlbum(local: AlbumState, remote: AlbumState): AlbumState {
   albumStateSchema.parse(remote);
   if (local.id !== remote.id) throw new Error('The peer connected a different album');
   const entries = { ...local.entries };
-  for (const [id, entry] of Object.entries(remote.entries)) if (!entries[id] || compareRevision(entry.revision, entries[id].revision) > 0) entries[id] = entry;
+  for (const [id, entry] of Object.entries(remote.entries)) {
+    const old = entries[id];
+    if (!old || (entry.purged && !old.purged) || (!!entry.purged === !!old.purged && compareRevision(entry.revision, old.revision) > 0)) entries[id] = entry;
+  }
   if (Object.keys(entries).length > MAX_ALBUM_ITEMS) throw new Error('This album reached the 2,000-entry limit');
   return { ...(compareRevision(local.revision, remote.revision) >= 0 ? local : remote), entries };
 }

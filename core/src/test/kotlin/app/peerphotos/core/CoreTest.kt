@@ -66,6 +66,27 @@ class CoreTest {
         assertFalse(concurrentAdd.merge(removed).entries.getValue(hash).present)
     }
 
+    @Test fun `shared purge dominates higher revisions and remains convergent after offline readds`() {
+        val id = "ab".repeat(32)
+        val purge = base.copy(entries = mapOf(id to AlbumEntry(false, Revision(2, actorA), purged = true)))
+        val stale = base.copy(entries = mapOf(id to AlbumEntry(true, Revision(999, actorB))))
+        val anotherPurge = base.copy(entries = mapOf(id to AlbumEntry(false, Revision(5, actorB), purged = true)))
+        assertEquals(purge.merge(stale), stale.merge(purge))
+        assertTrue(purge.merge(stale).activeIds().isEmpty())
+        assertEquals(purge.merge(stale).merge(anotherPurge), purge.merge(stale.merge(anotherPurge)))
+        assertEquals(anotherPurge, stale.merge(purge).merge(anotherPurge))
+        assertFails { purge.copy(entries = mapOf(id to AlbumEntry(true, Revision(2, actorA), purged = true))).validate() }
+        assertFalse(json.decodeFromString<AlbumEntry>("""{"present":true,"revision":{"counter":1,"actor":"$actorA"}}""").purged)
+    }
+
+    @Test fun `old clients cannot complete synchronization of albums containing shared purges`() {
+        val a = MemoryRepo(actorA, Album(base, secret)); val b = MemoryRepo(actorB, Album(base, secret))
+        val id = a.add(byteArrayOf(1, 3, 7))
+        a.value = a.value.copy(state = a.value.state.copy(entries = mapOf(id to AlbumEntry(false, Revision(2, actorA), purged = true))))
+        assertFails { exchange(a, b) }
+        assertEquals(0, a.receives); assertEquals(0, b.receives)
+    }
+
     @Test fun `relay invitation transports settings and uses the same room across platforms`() {
         val config = RelayConfig("wss://relay.example.com/ws", "test-relay-access-token")
         config.validate()

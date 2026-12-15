@@ -16,10 +16,17 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
         var values = URLResourceValues(); values.isExcludedFromBackup = true; try folder.setResourceValues(values)
         directory = folder; catalogURL = folder.appendingPathComponent("catalog.json")
-        let initial = FileManager.default.fileExists(atPath: catalogURL.path) ? try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: catalogURL)) : Catalog()
-        try check(initial.version == 1, "Update PeerPhotos to open your library")
+        var initial = FileManager.default.fileExists(atPath: catalogURL.path) ? try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: catalogURL)) : Catalog()
+        try check((1...2).contains(initial.version), "Update PeerPhotos to open your library")
+        let migrate = initial.version == 1 || initial.photos.values.contains { $0.sharedWith == nil }
+        initial.version = 2
+        for id in initial.photos.keys where initial.photos[id]?.sharedWith == nil {
+            initial.photos[id]?.sharedWith = Set(initial.albums.values.filter { $0.state.entries[id] != nil }.map(\.id))
+            initial.photos[id]?.retained = !initial.albums.values.contains { $0.state.activeIDs.contains(id) }
+        }
         current = initial; catalog = initial
-        if !FileManager.default.fileExists(atPath: catalogURL.path) { try JSONEncoder().encode(initial).write(to: catalogURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+        if migrate || !FileManager.default.fileExists(atPath: catalogURL.path) { try JSONEncoder().encode(initial).write(to: catalogURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+        try? drainPurges()
     }
     var snapshot: Catalog { lock.lock(); defer { lock.unlock() }; return current }
     func edit(_ change: (inout Catalog) throws -> Void) throws {
@@ -33,33 +40,44 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
     func thumbnail(_ id: String) -> URL { let url = directory.appendingPathComponent("\(id).jpg"); return FileManager.default.fileExists(atPath: url.path) ? url : original(id) }
     func album(_ id: String) -> Album? { snapshot.albums[id] }
     func hasPhoto(_ id: String) -> Bool { snapshot.photos[id] != nil && FileManager.default.fileExists(atPath: original(id).path) }
+    func hasSharedPhoto(_ albumID: String, id: String) -> Bool { snapshot.photos[id]?.sharedWith?.contains(albumID) == true && hasPhoto(id) }
     func readPhoto(_ id: String) throws -> Data { try Data(contentsOf: original(id)) }
     func inventory(_ albumID: String) throws -> Inventory {
         let state = snapshot
         guard let album = state.albums[albumID] else { throw PeerPhotosError("Join this album first") }
-        return Inventory(device: state.device, album: album.state, photos: album.state.activeIDs.compactMap { state.photos[$0] }.filter { $0.trashedAt == nil && FileManager.default.fileExists(atPath: original($0.id).path) }.map(\.info))
+        return Inventory(device: state.device, album: album.state, photos: album.state.activeIDs.compactMap { state.photos[$0] }.filter { $0.sharedWith?.contains(albumID) == true && $0.trashedAt == nil && FileManager.default.fileExists(atPath: original($0.id).path) }.map(\.info), capabilities: [sharedDeleteCapability])
     }
     func mergeInventory(_ inventory: Inventory) throws -> AlbumState {
+        lock.lock(); defer { lock.unlock() }
         try inventory.validate()
         var merged = inventory.album
         try edit { state in
             guard var local = state.albums[inventory.album.id] else { throw PeerPhotosError("Join this album first") }
-            merged = try local.state.merging(inventory.album); local.state = merged
+            merged = try local.state.merging(inventory.album)
+            let newly = merged.purgedIDs.subtracting(local.state.purgedIDs); local.state = merged
             local.peers[inventory.device.id] = PeerCopy(name: inventory.device.name, lastSeen: nowMillis())
             state.albums[local.id] = local
+            applyPurges(&state, albumID: local.id, ids: newly, requestedHere: false)
         }
+        try drainPurges()
         return merged
     }
     func recordCopy(_ id: String, peer: Device) throws { try edit { state in state.photos[id]?.copies[peer.id] = PeerCopy(name: peer.name, lastSeen: nowMillis()) } }
-    func savePhoto(_ info: PhotoInfo, bytes: Data, peer: Device) throws {
+    func savePhoto(_ info: PhotoInfo, bytes: Data, peer: Device) throws { try storePhoto(info, bytes: bytes, peer: peer, albumID: nil) }
+    func saveSharedPhoto(_ albumID: String, info: PhotoInfo, bytes: Data, peer: Device) throws { try storePhoto(info, bytes: bytes, peer: peer, albumID: albumID) }
+    private func storePhoto(_ info: PhotoInfo, bytes: Data, peer: Device, albumID: String?) throws {
         lock.lock(); defer { lock.unlock() }
+        if let albumID { try check(current.albums[albumID] != nil && current.albums[albumID]?.state.entries[info.id]?.purged != true, "This item was deleted from the shared album") }
         try info.validate(); try check(bytes.count == info.size && PeerPhotosCrypto.hash(bytes) == info.id, "Photo integrity check failed")
         if !FileManager.default.fileExists(atPath: original(info.id).path) { try bytes.write(to: original(info.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
         makeThumbnail(info.id, bytes: bytes, video: info.isVideo)
         try edit { state in
-            var photo = state.photos[info.id] ?? Photo(info: info, importedAt: nowMillis())
+            var photo = state.photos[info.id] ?? Photo(info: info, importedAt: nowMillis(), sharedWith: [], retained: false)
             if peer.id != state.device.id { photo.copies[peer.id] = PeerCopy(name: peer.name, lastSeen: nowMillis()) }
+            photo.sharedWith = (photo.sharedWith ?? []).union(albumID.map { [$0] } ?? [])
+            photo.retained = photo.retained == true || albumID == nil
             state.photos[info.id] = photo
+            state.pendingPurges?.remove(info.id)
         }
     }
     func createAlbum(_ title: String) throws -> String {
@@ -96,8 +114,12 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
     func changeMembership(_ albumID: String, ids: Set<String>, present: Bool) throws {
         try edit { state in
             guard var album = state.albums[albumID] else { throw PeerPhotosError("Album not found") }
+            try check(!present || ids.allSatisfy { album.state.entries[$0]?.purged != true }, "This original was deleted for everyone and cannot be re-added to this album")
             let revision = album.state.next(state.device.id)
-            for id in ids { album.state.entries[id] = AlbumEntry(present: present, revision: revision) }
+            for id in ids {
+                if album.state.entries[id]?.purged != true { album.state.entries[id] = AlbumEntry(present: present, revision: revision) }
+                if var photo = state.photos[id] { photo.sharedWith = (photo.sharedWith ?? []).union([albumID]); photo.retained = photo.retained == true || !present; state.photos[id] = photo }
+            }
             try check(album.state.entries.count <= maxAlbumItems, "An album can hold 2,000 photo entries in this release")
             state.albums[albumID] = album
         }
@@ -106,7 +128,41 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         try check(!title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         try edit { state in guard var album = state.albums[id] else { return }; album.state.title = title.limited(120); album.state.revision = album.state.next(state.device.id); state.albums[id] = album }
     }
-    func deleteAlbum(_ id: String) throws { try edit { $0.albums.removeValue(forKey: id) } }
+    func deleteAlbum(_ id: String) throws { try edit { state in
+        state.albums.removeValue(forKey: id)
+        for photoID in state.photos.keys where state.photos[photoID]?.sharedWith?.contains(id) == true { state.photos[photoID]?.retained = true }
+    } }
+    func deleteForEveryone(_ albumID: String, ids: Set<String>) throws {
+        lock.lock(); defer { lock.unlock() }
+        try edit { state in
+            guard var album = state.albums[albumID] else { throw PeerPhotosError("Album not found") }
+            try check(!ids.isEmpty && ids.allSatisfy { album.state.entries[$0] != nil })
+            let newly = ids.subtracting(album.state.purgedIDs); let revision = album.state.next(state.device.id); try revision.validate()
+            for id in newly { album.state.entries[id] = AlbumEntry(present: false, revision: revision, purged: true) }
+            state.albums[albumID] = album; applyPurges(&state, albumID: albumID, ids: newly, requestedHere: true)
+        }
+        try drainPurges()
+    }
+    private func applyPurges(_ state: inout Catalog, albumID: String, ids: Set<String>, requestedHere: Bool) {
+        let used = Set(state.albums.values.flatMap { $0.state.activeIDs })
+        for id in ids { if let photo = state.photos[id], !used.contains(id), photo.sharedWith?.contains(albumID) == true, requestedHere || photo.retained != true {
+            state.photos.removeValue(forKey: id); state.pendingPurges = (state.pendingPurges ?? []).union([id])
+        } }
+    }
+    private func drainPurges() throws {
+        lock.lock(); defer { lock.unlock() }
+        var done = Set<String>()
+        for id in current.pendingPurges ?? [] {
+            try check(validHash(id))
+            if current.photos[id] != nil { done.insert(id); continue }
+            do {
+                for file in [original(id), directory.appendingPathComponent("\(id).jpg")] where FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+                done.insert(id)
+            } catch { /* Keep the journal entry for the next sync/startup. */ }
+        }
+        if !done.isEmpty { try edit { $0.pendingPurges = ($0.pendingPurges ?? []).subtracting(done) } }
+        try check(current.pendingPurges?.isEmpty != false, "Original deletion is pending; check device storage and retry sync")
+    }
     func refreshLocalHost(_ config: ManagedConfig) throws {
         try config.validate(); try check(config.localOnly && config.localHostId == snapshot.device.id)
         let old = snapshot
@@ -136,7 +192,7 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
             let captured = (asset.creationDate?.dateValue ?? Date()).timeIntervalSince1970 * 1000
             let takenAt = captured.isFinite && (0...8_640_000_000_000_000).contains(captured) ? Int64(captured) : nowMillis()
             let info = PhotoInfo(id: PeerPhotosCrypto.hash(bytes), fileName: fileName.limited(240), mimeType: mime, width: Int(abs(size.width)), height: Int(abs(size.height)), size: bytes.count, takenAt: takenAt, caption: "")
-            try savePhoto(info, bytes: bytes, peer: snapshot.device); try changePhoto(info.id) { $0.trashedAt = nil }
+            try storePhoto(info, bytes: bytes, peer: snapshot.device, albumID: albumID); try changePhoto(info.id) { $0.trashedAt = nil }
             if let albumID { try changeMembership(albumID, ids: [info.id], present: true) }
             return
         }
@@ -149,7 +205,7 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         let captured = date.timeIntervalSince1970 * 1000
         let takenAt = captured.isFinite && (0...8_640_000_000_000_000).contains(captured) ? Int64(captured) : nowMillis()
         let info = PhotoInfo(id: PeerPhotosCrypto.hash(bytes), fileName: fileName.limited(240), mimeType: mime, width: width, height: height, size: bytes.count, takenAt: takenAt, caption: "")
-        try savePhoto(info, bytes: bytes, peer: snapshot.device)
+        try storePhoto(info, bytes: bytes, peer: snapshot.device, albumID: albumID)
         try changePhoto(info.id) { $0.trashedAt = nil }
         if let albumID { try changeMembership(albumID, ids: [info.id], present: true) }
     }

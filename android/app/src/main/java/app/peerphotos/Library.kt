@@ -23,9 +23,17 @@ class Library(private val context: Context, storageDirectory: File = File(contex
     private val mutable = MutableStateFlow(if (catalogFile.exists()) json.decodeFromString<Catalog>(catalogFile.readText()) else Catalog())
     val state = mutable.asStateFlow()
     init {
-        require(mutable.value.version == 1) { "Update PeerPhotos to open this library" }
+        require(mutable.value.version in 1..2) { "Update PeerPhotos to open this library" }
         directory.listFiles()?.filter { it.name.endsWith(".partial") }?.forEach { it.delete() }
-        if (!catalogFile.exists()) edit { it }
+        if (!catalogFile.exists() || mutable.value.version == 1 || mutable.value.photos.values.any { it.sharedWith == null }) edit { catalog ->
+            catalog.copy(version = 2, photos = catalog.photos.mapValues { (id, photo) ->
+                if (photo.sharedWith != null) photo else {
+                    val grants = catalog.albums.values.filter { id in it.state.entries }.map { it.state.id }.toSet()
+                    photo.copy(sharedWith = grants, retained = catalog.albums.values.none { id in it.state.activeIds() })
+                }
+            })
+        }
+        runCatching { drainPurges() }
     }
     @Synchronized fun edit(transform: (Catalog) -> Catalog) {
         val next = transform(mutable.value)
@@ -41,35 +49,41 @@ class Library(private val context: Context, storageDirectory: File = File(contex
     fun thumbnail(id: String): File { requireHash(id); return File(directory, "$id.jpg").takeIf { it.exists() } ?: original(id) }
     override fun album(id: String) = state.value.albums[id]
     override fun hasPhoto(id: String) = state.value.photos.containsKey(id) && original(id).exists()
+    override fun hasSharedPhoto(albumId: String, id: String) = albumId in state.value.photos[id]?.sharedWith.orEmpty() && hasPhoto(id)
     override fun readPhoto(id: String): ByteArray = original(id).readBytes()
     override fun inventory(albumId: String): Inventory {
         val snapshot = state.value
         val album = requireNotNull(snapshot.albums[albumId])
-        val photos = album.state.activeIds().mapNotNull { snapshot.photos[it] }.filter { it.trashedAt == null && original(it.info.id).exists() }.map { it.info }
-        return Inventory(snapshot.device, album.state, photos)
+        val photos = album.state.activeIds().mapNotNull { snapshot.photos[it] }.filter { albumId in it.sharedWith.orEmpty() && it.trashedAt == null && original(it.info.id).exists() }.map { it.info }
+        return Inventory(snapshot.device, album.state, photos, listOf(SHARED_DELETE_CAPABILITY))
     }
-    override fun mergeInventory(inventory: Inventory): AlbumState {
+    @Synchronized override fun mergeInventory(inventory: Inventory): AlbumState {
         inventory.validate()
         var result = inventory.album
         edit { catalog ->
             val local = requireNotNull(catalog.albums[inventory.album.id])
             result = local.state.merge(inventory.album)
-            catalog.copy(albums = catalog.albums + (local.state.id to local.copy(state = result, peers = local.peers + (inventory.device.id to PeerCopy(inventory.device.name, System.currentTimeMillis())))))
+            val updated = catalog.copy(albums = catalog.albums + (local.state.id to local.copy(state = result, peers = local.peers + (inventory.device.id to PeerCopy(inventory.device.name, System.currentTimeMillis())))))
+            applyPurges(updated, local.state.id, result.purgedIds() - local.state.purgedIds(), false)
         }
+        drainPurges()
         return result
     }
     override fun recordCopy(id: String, peer: Device) = edit { catalog ->
         val photo = catalog.photos[id] ?: return@edit catalog
         catalog.copy(photos = catalog.photos + (id to photo.copy(copies = photo.copies + (peer.id to PeerCopy(peer.name, System.currentTimeMillis())))))
     }
-    @Synchronized override fun savePhoto(info: PhotoInfo, bytes: ByteArray, peer: Device) {
+    override fun savePhoto(info: PhotoInfo, bytes: ByteArray, peer: Device) = storePhoto(info, bytes, peer, null)
+    override fun saveSharedPhoto(albumId: String, info: PhotoInfo, bytes: ByteArray, peer: Device) = storePhoto(info, bytes, peer, albumId)
+    @Synchronized private fun storePhoto(info: PhotoInfo, bytes: ByteArray, peer: Device, albumId: String?) {
+        if (albumId != null) require(state.value.albums[albumId]?.state?.entries?.get(info.id)?.purged != true && state.value.albums.containsKey(albumId)) { "This item was deleted from the shared album" }
         info.validate(); require(bytes.size == info.size && Crypto.hash(bytes) == info.id) { "Photo integrity check failed" }
         if (!original(info.id).exists()) atomicWrite(original(info.id), bytes)
         makeThumbnail(info.id, info.isVideo)
         edit { catalog ->
-            val old = catalog.photos[info.id] ?: Photo(info, System.currentTimeMillis())
+            val old = catalog.photos[info.id] ?: Photo(info, System.currentTimeMillis(), sharedWith = emptySet())
             val copies = if (peer.id == catalog.device.id) old.copies else old.copies + (peer.id to PeerCopy(peer.name, System.currentTimeMillis()))
-            catalog.copy(photos = catalog.photos + (info.id to old.copy(copies = copies)))
+            catalog.copy(photos = catalog.photos + (info.id to old.copy(copies = copies, sharedWith = old.sharedWith.orEmpty() + listOfNotNull(albumId), retained = old.retained || albumId == null)), pendingPurges = catalog.pendingPurges - info.id)
         }
     }
     fun createAlbum(title: String): String {
@@ -101,12 +115,38 @@ class Library(private val context: Context, storageDirectory: File = File(contex
     }
     fun changeMembership(albumId: String, ids: Set<String>, present: Boolean) = edit { catalog ->
         val album = requireNotNull(catalog.albums[albumId])
+        require(!present || ids.none { album.state.entries[it]?.purged == true }) { "This original was deleted for everyone and cannot be re-added to this album" }
         val revision = album.state.next(catalog.device.id)
-        val entries = album.state.entries + ids.associateWith { AlbumEntry(present, revision) }
+        val entries = album.state.entries + ids.associateWith { album.state.entries[it]?.takeIf { entry -> entry.purged } ?: AlbumEntry(present, revision) }
         require(entries.size <= MAX_ALBUM_ITEMS) { "An album can hold 2,000 photo entries in this release" }
-        catalog.copy(albums = catalog.albums + (albumId to album.copy(state = album.state.copy(entries = entries))))
+        catalog.copy(albums = catalog.albums + (albumId to album.copy(state = album.state.copy(entries = entries))), photos = catalog.photos.mapValues { (id, photo) -> if (id !in ids) photo else photo.copy(sharedWith = photo.sharedWith.orEmpty() + albumId, retained = photo.retained || !present) })
     }
-    fun deleteAlbum(id: String) = edit { it.copy(albums = it.albums - id) }
+    fun deleteAlbum(id: String) = edit { catalog -> catalog.copy(albums = catalog.albums - id, photos = catalog.photos.mapValues { (_, photo) -> if (id in photo.sharedWith.orEmpty()) photo.copy(retained = true) else photo }) }
+    @Synchronized fun deleteForEveryone(albumId: String, ids: Set<String>) {
+        edit { catalog ->
+            val album = requireNotNull(catalog.albums[albumId]); require(ids.isNotEmpty() && ids.all { it in album.state.entries })
+            val newly = ids - album.state.purgedIds(); val revision = album.state.next(catalog.device.id).also { it.validate() }
+            val entries = album.state.entries + newly.associateWith { AlbumEntry(false, revision, purged = true) }
+            applyPurges(catalog.copy(albums = catalog.albums + (albumId to album.copy(state = album.state.copy(entries = entries)))), albumId, newly, true)
+        }
+        drainPurges()
+    }
+    private fun applyPurges(catalog: Catalog, albumId: String, ids: Set<String>, requestedHere: Boolean): Catalog {
+        val stillUsed = catalog.albums.values.flatMap { it.state.activeIds() }.toSet()
+        val remove = ids.filter { id -> val photo = catalog.photos[id]; id !in stillUsed && photo != null && albumId in photo.sharedWith.orEmpty() && (requestedHere || !photo.retained) }.toSet()
+        return catalog.copy(photos = catalog.photos - remove, pendingPurges = catalog.pendingPurges + remove)
+    }
+    @Synchronized private fun drainPurges() {
+        val done = mutableSetOf<String>()
+        for (id in state.value.pendingPurges) {
+            requireHash(id)
+            if (state.value.photos.containsKey(id)) { done.add(id); continue }
+            val file = original(id); val preview = File(directory, "$id.jpg")
+            if ((!file.exists() || file.delete()) && (!preview.exists() || preview.delete())) done.add(id)
+        }
+        if (done.isNotEmpty()) edit { it.copy(pendingPurges = it.pendingPurges - done) }
+        check(state.value.pendingPurges.isEmpty()) { "Original deletion is pending; check device storage and retry sync" }
+    }
     fun refreshLocalHost(config: ManagedConfig) {
         require(config.localOnly && config.localHostId == state.value.device.id); config.validate()
         val old = state.value
@@ -153,7 +193,7 @@ class Library(private val context: Context, storageDirectory: File = File(contex
                     // container epoch. Use import time for dates outside our wire range.
                     val captured = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)?.let { value -> runCatching { SimpleDateFormat("yyyyMMdd'T'HHmmss.SSSX", Locale.US).apply { isLenient = false }.parse(value)?.time }.getOrNull() }?.takeIf { it in 0..8_640_000_000_000_000 } ?: System.currentTimeMillis()
                     val info = PhotoInfo(Crypto.hash(bytes), name.limited(240), mime, width, height, bytes.size, captured)
-                    savePhoto(info, bytes, state.value.device); changePhoto(info.id) { it.copy(trashedAt = null) }
+                    storePhoto(info, bytes, state.value.device, albumId); changePhoto(info.id) { it.copy(trashedAt = null) }
                     if (albumId != null) changeMembership(albumId, setOf(info.id), true)
                 } finally { metadata.release() }
             } finally { temporary.delete() }
@@ -164,7 +204,7 @@ class Library(private val context: Context, storageDirectory: File = File(contex
         val exif = runCatching { ExifInterface(bytes.inputStream()) }.getOrNull()
         val date = exif?.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)?.let { runCatching { SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).parse(it)?.time }.getOrNull() }?.takeIf { it in 0..8_640_000_000_000_000 } ?: System.currentTimeMillis()
         val info = PhotoInfo(Crypto.hash(bytes), name.limited(240), context.contentResolver.getType(uri) ?: dimensions.outMimeType ?: "image/jpeg", dimensions.outWidth, dimensions.outHeight, bytes.size, date)
-        savePhoto(info, bytes, state.value.device)
+        storePhoto(info, bytes, state.value.device, albumId)
         changePhoto(info.id) { it.copy(trashedAt = null) }
         if (albumId != null) changeMembership(albumId, setOf(info.id), true)
     }

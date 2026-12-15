@@ -1,6 +1,6 @@
 # Validation record
 
-## Current 0.6.0 identity
+## Current 0.7.0 identity
 
 - Android/iOS application ID: `app.peerphotos`.
 - Android companion ID: `app.peerphotos.synctest`.
@@ -12,6 +12,18 @@
 All three clients use the current protocol; compatibility aliases have been
 removed at the project owner's request. Verification results are recorded
 against this version as the build and browser suites are run.
+
+## 0.7.0 verification
+
+- Browser: 18 unit tests and TypeScript/production build passed. New storage
+  tests exercise stale cross-tab state, higher-revision offline re-additions,
+  receipts blocked during thumbnail work, private hash claims, multi-album
+  retention, independent reimport and transaction rollback after deletion failure.
+- Portable Swift: 16 tests passed, including legacy entry decoding and absorbing
+  purge merges. Native Swift app/test sources also passed parser validation.
+- Workflow actionlint and `git diff --check` passed.
+- Native full builds, Android instrumentation/iOS XCTest, browser E2E and
+  published artifact checks are recorded below when complete.
 
 ## 0.6.0 verification
 

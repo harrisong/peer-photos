@@ -11,12 +11,14 @@ android {
         applicationId = "app.peerphotos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 7
+        versionName = "0.7.0"
+        buildConfigField("boolean", "GITHUB_UPDATES", "false")
+        manifestPlaceholders["githubBuild"] = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull() ?: 0
         manifestPlaceholders["appLabel"] = "PeerPhotos"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("protocol/fixtures"))
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -35,6 +37,7 @@ android {
     }
     buildTypes {
         release { isMinifyEnabled = false }
+        debug { buildConfigField("boolean", "GITHUB_UPDATES", "true") }
         create("syncTest") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".synctest"
@@ -55,6 +58,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0")
     implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.1")
     implementation("androidx.exifinterface:exifinterface:1.4.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")

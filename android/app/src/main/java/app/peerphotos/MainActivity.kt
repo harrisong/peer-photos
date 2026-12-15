@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.net.Uri
 import android.view.WindowManager
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -33,6 +34,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -61,7 +63,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val syncing by app.nearby.busy.collectAsStateWithLifecycle()
             LaunchedEffect(syncing) { if (syncing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-            PeerPhotosTheme { PeerPhotosApp(app.library, app.nearby, incoming, { incoming = null }, incomingPhotos, { incomingPhotos = emptyList() }, ::shareText, ::sharePhoto) }
+            PeerPhotosTheme { PeerPhotosApp(app.library, app.nearby, app.updater, incoming, { incoming = null }, incomingPhotos, { incomingPhotos = emptyList() }, ::shareText, ::sharePhoto) }
         }
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); receiveIntent(intent) }
@@ -70,7 +72,7 @@ class MainActivity : ComponentActivity() {
             incomingPhotos = (if (intent.action == Intent.ACTION_SEND_MULTIPLE) intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty() else listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))).filter { it.scheme == "content" }.distinct().take(50)
         } else incoming = intent?.dataString
     }
-    override fun onStart() { super.onStart(); app.nearby.start() }
+    override fun onStart() { super.onStart(); app.nearby.start(); app.updater.onForeground() }
     override fun onStop() { app.nearby.stop(); window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); super.onStop() }
     private fun shareText(text: String) { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text) }, "Invite to album")) }
     private fun sharePhoto(photo: Photo) {
@@ -85,7 +87,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun PeerPhotosApp(library: Library, nearby: NearbySync, incoming: String?, consumeLink: () -> Unit, incomingPhotos: List<Uri>, consumePhotos: () -> Unit, share: (String) -> Unit, sharePhoto: (Photo) -> Unit) {
+@Composable private fun PeerPhotosApp(library: Library, nearby: NearbySync, updater: AppUpdater, incoming: String?, consumeLink: () -> Unit, incomingPhotos: List<Uri>, consumePhotos: () -> Unit, share: (String) -> Unit, sharePhoto: (Photo) -> Unit) {
     val catalog by library.state.collectAsStateWithLifecycle()
     val busy by nearby.busy.collectAsStateWithLifecycle()
     val autoStates by nearby.automatic.states.collectAsStateWithLifecycle()
@@ -165,6 +167,13 @@ class MainActivity : ComponentActivity() {
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            val update by updater.state.collectAsStateWithLifecycle()
+            if (updater.supported && update.phase == "ready" && tab != 3) Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("PeerPhotos update ready", Modifier.weight(1f))
+                    TextButton(onClick = { tab = 3; albumId = null }) { Text("View update") }
+                }
+            }
             if (importing || busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             when {
                 album == null && tab == 0 && collection == "All photos" && phoneSource -> {
@@ -213,7 +222,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 tab == 2 -> NearbyScreen(catalog, library, nearby, share, syncAlbumId)
-                else -> LibraryScreen(catalog, onCollection = { collection = it; tab = 0; phoneSource = false }, onRename = { name -> work { library.edit { it.copy(device = it.device.copy(name = name.trim().limited(80).ifBlank { "My Android" })) } } }, internet = { connectionAlbum = null; connectionSettings = true })
+                else -> LibraryScreen(catalog, updater, onCollection = { collection = it; tab = 0; phoneSource = false }, onRename = { name -> work { library.edit { it.copy(device = it.device.copy(name = name.trim().limited(80).ifBlank { "My Android" })) } } }, internet = { connectionAlbum = null; connectionSettings = true })
             }
         }
     }
@@ -417,7 +426,7 @@ class MainActivity : ComponentActivity() {
     }, confirmButton = { TextButton(onClick = { save() }) { Text("Save") } }, dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
 }
 
-@Composable private fun LibraryScreen(catalog: Catalog, onCollection: (String) -> Unit, onRename: (String) -> Unit, internet: () -> Unit) {
+@Composable private fun LibraryScreen(catalog: Catalog, updater: AppUpdater, onCollection: (String) -> Unit, onRename: (String) -> Unit, internet: () -> Unit) {
     var rename by remember { mutableStateOf(false) }
     LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("Made for your memories.\nOwned by you.", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
@@ -431,6 +440,7 @@ class MainActivity : ComponentActivity() {
         } }
         item { HorizontalDivider(); ListItem(modifier = Modifier.clickable { rename = true }, headlineContent = { Text(catalog.device.name) }, supportingContent = { Text("Your name on nearby devices") }, leadingContent = { Icon(Icons.Outlined.Smartphone, null) }, trailingContent = { Icon(Icons.Outlined.Edit, null) }) }
         item { ListItem(modifier = Modifier.clickable(onClick = internet), headlineContent = { Text("Internet sharing") }, supportingContent = { Text(if (catalog.internet == null) "Set up once for new albums" else "Saved connection · Used for new albums") }, leadingContent = { Icon(Icons.Outlined.Public, null) }) }
+        if (updater.supported) item { UpdateCard(updater) }
         item { Text("About your copies", style = MaterialTheme.typography.titleMedium); Text("A shared album is backed up only after another device saves its photos. Copy counts show the last successful sync, not whether a device still has the file. Deleting PeerPhotos removes this device's library.", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item { Text("Search is local and uses filenames, captions, dates, and album names. Trash is kept until you delete it permanently. Private favorites and archive choices stay on this device.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
@@ -466,6 +476,7 @@ class MainActivity : ComponentActivity() {
     var info by remember { mutableStateOf(false) }
     var addToAlbum by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var deletingEveryone by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = Color(0xFF111318), contentColor = Color.White) {
             Column(Modifier.systemBarsPadding()) {
@@ -490,6 +501,7 @@ class MainActivity : ComponentActivity() {
                 }
                 if (photo.trashedAt != null) TextButton(onClick = { work { library.changePhoto(photo.info.id) { it.copy(trashedAt = null) } }; dismiss() }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Restore photo") }
                 if (albumId != null) TextButton(onClick = { work { library.changeMembership(albumId, setOf(photo.info.id), false) }; dismiss() }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Remove from this album") }
+                if (albumId != null) TextButton(onClick = { deletingEveryone = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Delete for everyone", color = MaterialTheme.colorScheme.error) }
             }
         }
     }
@@ -504,6 +516,44 @@ class MainActivity : ComponentActivity() {
     }
     if (addToAlbum) AlertDialog(onDismissRequest = { addToAlbum = false }, title = { Text("Add to album") }, text = { Column { if (catalog.albums.isEmpty()) Text("Create an album in the Albums tab first."); catalog.albums.values.forEach { album -> TextButton(onClick = { work { library.changeMembership(album.state.id, setOf(photo.info.id), true) }; addToAlbum = false }) { Text(album.state.title) } } } }, confirmButton = { TextButton(onClick = { addToAlbum = false }) { Text("Done") } })
     if (deleting) AlertDialog(onDismissRequest = { deleting = false }, title = { Text(if (photo.trashedAt == null) "Move to trash?" else "Delete permanently?") }, text = { Text(if (photo.trashedAt == null) "You can restore this photo from your library's Trash. Other members keep their copies." else "This removes this device's original. Other members keep their copies; syncing the album may download it again.") }, confirmButton = { TextButton(onClick = { work { if (photo.trashedAt == null) library.changePhoto(photo.info.id) { it.copy(trashedAt = System.currentTimeMillis()) } else library.deletePhoto(photo.info.id) }; deleting = false; dismiss() }) { Text("Delete") } }, dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } })
+    if (deletingEveryone && albumId != null) AlertDialog(onDismissRequest = { deletingEveryone = false }, title = { Text("Delete for everyone?") }, text = { Text("Permanently remove this item from this shared album. Updated members remove it and unneeded PeerPhotos copies when they reconnect. Other albums, independently kept copies, gallery originals and exports stay. This original cannot be re-added to this album. All members need PeerPhotos 0.7.0 or newer.") }, confirmButton = { TextButton(onClick = { work { library.deleteForEveryone(albumId, setOf(photo.info.id)) }; deletingEveryone = false; dismiss() }) { Text("Delete for everyone") } }, dismissButton = { TextButton(onClick = { deletingEveryone = false }) { Text("Cancel") } })
+}
+
+@Composable private fun UpdateCard(updater: AppUpdater) {
+    val state by updater.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var error by remember { mutableStateOf<String?>(null) }
+    var installing by remember { mutableStateOf(false) }
+    fun install() { scope.launch {
+        installing = true; error = null
+        try { context.startActivity(updater.installationIntent()) }
+        catch (failure: Exception) { error = failure.message ?: "Could not open Android's installer" }
+        finally { installing = false }
+    } }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (context.packageManager.canRequestPackageInstalls()) install()
+        else error = "Allow updates from PeerPhotos in Android settings, then tap Install."
+    }
+    Card { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("App updates · ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
+        Text(state.message)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Automatic checks · Wi-Fi downloads", Modifier.weight(1f))
+            Switch(state.automatic, updater::setAutomatic)
+        }
+        Text("Updates come from GitHub Releases. Android asks you to confirm installation; your library is kept.", style = MaterialTheme.typography.bodySmall)
+        if (state.phase == "downloading") LinearProgressIndicator(progress = { state.progress }, modifier = Modifier.fillMaxWidth())
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = state.phase !in listOf("checking", "downloading") && !installing, onClick = updater::checkNow) { Text("Check now") }
+            if (state.update != null && state.phase !in listOf("checking", "downloading", "ready")) Button(onClick = updater::downloadNow) { Text("Download") }
+            if (state.phase == "ready") Button(enabled = !installing, onClick = {
+                if (context.packageManager.canRequestPackageInstalls()) install()
+                else try { permission.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))) } catch (failure: Exception) { error = failure.message }
+            }) { Text("Install update") }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    } }
 }
 
 private fun formatBytes(bytes: Long): String = when { bytes >= 1024 * 1024 * 1024 -> "%.1f GB".format(bytes / 1024.0 / 1024 / 1024); bytes >= 1024 * 1024 -> "%.1f MB".format(bytes / 1024.0 / 1024); else -> "${bytes / 1024} KB" }

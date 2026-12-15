@@ -1,0 +1,4 @@
+Delete photos and videos for everyone in a shared album. Permanent deletion markers reach updated members when they reconnect.
+Keep originals used by other albums, independently kept copies, gallery sources and exports.
+Recover interrupted app-owned file deletions and prevent stale transfers from restoring deleted items.
+GitHub development APKs also support automatic update checks and Wi-Fi downloads with Android installer confirmation.
