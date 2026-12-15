@@ -29,7 +29,7 @@ The `Web app` GitHub Actions workflow tests the browser and native-protocol inte
 
 ## Sync photos from your phone
 
-1. Use PeerPhotos 0.8.0 on the phone and put photos/videos into a shared album.
+1. Use PeerPhotos 0.8.0 or newer on the phone and put photos/videos into a shared album.
 2. New albums use Trystero discovery automatically. [Connection settings](../docs/TRYSTERO_AND_INSIGHTS.md) support custom discovery relays and TURN.
 3. Share the album invitation from the phone and paste it into **Join album** on the laptop. Invitations containing connection settings configure the browser automatically.
 4. Synchronization is always enabled for configured albums while the apps are open.
@@ -45,12 +45,14 @@ See [Offline Wi-Fi](../docs/OFFLINE_WIFI.md).
 
 Browsers use Trystero/WebRTC or a WSS relay instead of Bonjour/Android NSD and raw TCP. Nostr discovery needs no API key; restrictive networks may need TURN credentials. Explicit legacy connections remain supported. Local viewing/import works offline.
 
-## Faces and Places
+## People, Faces and Places
 
 Images are analyzed locally for face regions and EXIF GPS coordinates. **Faces**
 filters photos with detections; the viewer displays face outlines. **Places**
-and an image's **View map** button show embedded coordinates. Original bytes are
-unchanged and no person-identification database is created.
+and an image's **View map** button show embedded coordinates. **People** groups
+faces automatically on this device. Name a group to search its photos by person;
+move a face or merge groups to correct mistaken matches. Names and descriptors
+stay in this browser profile; original bytes are unchanged. See [People](../docs/PEOPLE.md).
 
 The bundled vision model/runtime are cached for offline analysis. Map tiles
 require connectivity or an existing browser cache. Images without GPS metadata
@@ -88,9 +90,9 @@ Use one stable HTTPS origin for your library. Changing hostname, scheme or port 
 
 ## Features
 
-Photo timeline, album covers, multi-select organization, favorites, archive/trash/restore, captions, local filename/date/album search, original downloads, folder export, invitation links, managed WebRTC/TURN and relay configuration, transfer status/cancellation, offline app shell, responsive layout, dark mode, and installable PWA metadata.
+Photo timeline, album covers, multi-select organization, favorites, archive/trash/restore, captions, local filename/date/album/person search, People groups and corrections, GPS maps, original downloads, folder export, invitation links, managed WebRTC/TURN and relay configuration, transfer status/cancellation, offline app shell, responsive layout, dark mode, and installable PWA metadata.
 
-Limits match the mobile protocol: 50 MiB per original, 2,000 entries per album and foreground one-peer sessions. Photos and videos can be imported, played/viewed, synchronized and saved to the configured folder. Video/HEIC decoding depends on the browser's codecs; unsupported received originals can still be downloaded. Import requires readable dimensions. Editing, semantic/face search and background replication are not implemented.
+Limits match the mobile protocol: 50 MiB per original, 2,000 entries per album and foreground one-peer sessions. Photos and videos can be imported, played/viewed, synchronized and saved to the configured folder. Video/HEIC decoding depends on the browser's codecs; unsupported received originals can still be downloaded. Import requires readable dimensions. Editing, semantic object search and background replication are not implemented.
 
 ## Browser relay authentication
 
@@ -103,6 +105,7 @@ This transport wraps the same native PSK handshake, directional HKDF-SHA256/AES-
 ```sh
 npm --prefix relay ci
 npm --prefix web ci
+npm --prefix network ci
 ./gradlew :core:prepareBrowserInterop
 npm --prefix web test
 npm --prefix web run build

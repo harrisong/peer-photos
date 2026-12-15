@@ -7,7 +7,7 @@ final class PeopleIndexTests: XCTestCase {
         let library = try Library(storageDirectory: directory); let recognizer = FaceRecognizer(); recognizer.start()
         defer { recognizer.stop(); try? FileManager.default.removeItem(at: directory) }
         var ids: [String] = []
-        for name in ["face-gps", "face-gps-rotated"] {
+        for name in ["face-gps", "face-gps-rotated", "other-face"] {
             let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "jpg")); let bytes = try Data(contentsOf: url); let id = PeerPhotosCrypto.hash(bytes); ids.append(id)
             try library.importPhoto(bytes: bytes, fileName: name + ".jpg", albumID: nil)
             let insights = analyzeImage(library.original(id)); XCTAssertFalse(insights.faces.isEmpty)
@@ -18,6 +18,7 @@ final class PeopleIndexTests: XCTestCase {
         }
         let first = library.snapshot.photos[ids[0]]!.faceIndex!.faces[0]; let second = library.snapshot.photos[ids[1]]!.faceIndex!.faces[0]
         XCTAssertEqual(first.personId, second.personId)
+        XCTAssertNotEqual(first.personId, library.snapshot.photos[ids[2]]!.faceIndex!.faces[0].personId)
         try library.renamePerson(first.personId, name: "Casey")
         let reopened = try Library(storageDirectory: directory); XCTAssertEqual(reopened.snapshot.people?[first.personId]?.name, "Casey")
         try library.assignFace(ids[1], faceID: second.id, personID: nil, name: "Robin")

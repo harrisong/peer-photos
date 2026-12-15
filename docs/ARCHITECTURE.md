@@ -4,7 +4,7 @@
 
 SwiftUI and Jetpack Compose render their platform's UI directly. Photo import uses system pickers; Android additionally browses MediaStore after runtime photo-access permission, including Android 14 selected-photo access. It copies originals only after selection. Sharing uses the system share sheet. iOS image zoom uses `UIScrollView`; Android uses Compose gestures and a native pager.
 
-The Kotlin JVM core holds Android's serializable models, validators, invitations, crypto, managed signaling and stream-based session. Android uses TCP, OkHttp WebSockets and the native WebRTC SDK. iOS has matching Swift models/session logic over Network.framework TCP, URLSession WebSockets and the WebRTC Swift package. JavaScript uses browser WebRTC/WebCrypto. No JavaScript runtime or UI bridge is involved in the mobile apps.
+The Kotlin JVM core holds Android's serializable models, validators, invitations, crypto, managed signaling and stream-based session. Android uses TCP, OkHttp WebSockets and the native WebRTC SDK. iOS has matching Swift models/session logic over Network.framework TCP, URLSession WebSockets and the WebRTC Swift package. JavaScript uses browser WebRTC/WebCrypto. The native apps also bundle a private Trystero networking runtime and a separate local face-descriptor runtime in WebView/WKWebView; their interfaces remain native Compose/SwiftUI.
 
 ## Local storage
 
@@ -21,6 +21,14 @@ catalog.json             Album state, identity, photo metadata, local preference
 ```
 
 Catalog mutations are serialized under a lock and persisted via atomic replacement, then published to Compose StateFlow/SwiftUI. Original saves precede the corresponding catalog save; interruption can leave an unreferenced original, never an acknowledged missing file. Reimport/retransfer can reuse it. Android cleans interrupted `.partial` files on startup. The OS can still erase the app sandbox on uninstall; no recovery account exists.
+
+Catalog format 4 adds local People records and per-photo face descriptors with
+generation IDs. Serial foreground indexers compute aligned descriptors from
+bounded upright crops. Assignments, names and merges are committed under the
+same storage lock/transaction as other edits; late results check the generation
+and cannot overwrite manual assignments or recreate deleted records. Shared
+inventories contain neither People names nor descriptors. Unused unnamed groups
+are pruned with catalog edits. See [PEOPLE.md](PEOPLE.md).
 
 App-owned export copies are temporary/cache files. Other gallery apps' backups are independent: PeerPhotos cannot prevent a source photo or explicitly exported photo from being uploaded by those apps. A separate password-protected encrypted vault is not implemented.
 
@@ -89,7 +97,7 @@ closing RTC connections. See [managed setup](MANAGED_WEBRTC.md).
 
 ## Extending toward Google Photos parity
 
-1. **On-device intelligence:** Apple Vision and Android on-device models for local embeddings, text recognition, face grouping and semantic search; avoid cloud inference APIs.
+1. **On-device intelligence:** extend existing local face grouping with text recognition and semantic object search.
 2. **Editing:** non-destructive edit recipes with independent versioned metadata, rendered by Core Image and Android image tooling.
 3. **Larger libraries:** migrate the catalog to indexed SQLite/Room tables, stream hashing/disk writes, thumbnail scheduling and storage management.
 4. **Richer media:** Live Photo component manifests, transcoding unsupported codecs and larger streaming imports.

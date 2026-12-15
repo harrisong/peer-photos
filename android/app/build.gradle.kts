@@ -13,7 +13,7 @@ val installNetworking by tasks.registering(Exec::class) {
 val buildNetworking by tasks.registering(Exec::class) {
     dependsOn(installNetworking)
     workingDir(rootProject.file("network"))
-    inputs.files(rootProject.fileTree("network/src"), rootProject.file("network/build.mjs"), rootProject.file("network/licenses.mjs"), rootProject.file("network/package-lock.json"), rootProject.file("licenses/maplibre-native.txt"))
+    inputs.files(rootProject.fileTree("network/src"), rootProject.file("network/build.mjs"), rootProject.file("network/licenses.mjs"), rootProject.file("network/package-lock.json"), rootProject.fileTree("licenses"), rootProject.file("LICENSE"))
     outputs.dir(rootProject.file("network/dist"))
     commandLine("npm", "run", "build")
 }

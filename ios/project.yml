@@ -48,6 +48,8 @@ targets:
         buildPhase: resources
       - path: ../protocol/fixtures/zero-gps.jpg
         buildPhase: resources
+      - path: ../protocol/fixtures/other-face.jpg
+        buildPhase: resources
     dependencies:
       - target: PeerPhotos
 schemes:

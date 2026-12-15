@@ -26,6 +26,9 @@
   inference loads only those models and performs no remote downloads.
   Names and 128-float descriptors stay in local catalogs. The browser checks
   both offline matching and absence of third-party/analytics requests.
+  Weight SHA-256 values:
+  - Landmark tiny: `b98e9f2f7da76f8a6dda9741a36ed485b224b889d552de2b2c1bb16217f67bfc`
+  - Recognition: `b413e420d6840b2775fba32008db6f3cddb07d485967fb42cfcf379c16a8c589`
 
 Native networking assets include `third-party-licenses.txt`, generated from the
 locked dependencies. The web build also includes that file with MediaPipe's
@@ -42,3 +45,9 @@ https://github.com/scikit-image/scikit-image/blob/v0.22.0/skimage/data/astronaut
 `tools/make-insights-fixtures.py` adds **synthetic** GPS coordinates and creates
 the orientation variant. The coordinates do not describe the subject's location.
 `zero-gps.jpg` is an original solid-color fixture for testing valid `(0, 0)` GPS.
+
+`protocol/fixtures/other-face.jpg` is the public-domain U.S. Navy portrait of
+Grace Hopper, by James S. Davis (1984), distributed with Matplotlib v3.10.0:
+https://github.com/matplotlib/matplotlib/blob/v3.10.0/lib/matplotlib/mpl-data/sample_data/grace_hopper.jpg
+Provenance/license: https://commons.wikimedia.org/wiki/File:Grace_Hopper.jpg
+It provides a distinct-person negative match for native/browser inference tests.

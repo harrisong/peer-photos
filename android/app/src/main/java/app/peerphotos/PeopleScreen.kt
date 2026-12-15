@@ -34,14 +34,8 @@ fun personGroups(catalog: Catalog) = catalog.photos.values.filter { it.trashedAt
 @Composable fun FacePortrait(occurrence: FaceOccurrence, library: Library, modifier: Modifier = Modifier) {
     val bitmap by produceState<Bitmap?>(null, occurrence.face.id) {
         value = withContext(Dispatchers.IO) { runCatching {
-            val file = library.thumbnail(occurrence.photo.info.id)
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeFile(file.path, bounds)
-            var sample = 1; while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 600) sample *= 2
-            val image = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return@runCatching null
-            val face = occurrence.face.box
-            val x = (face.x * image.width).toInt().coerceIn(0, image.width - 1); val y = (face.y * image.height).toInt().coerceIn(0, image.height - 1)
-            val width = (face.width * image.width).toInt().coerceIn(1, image.width - x); val height = (face.height * image.height).toInt().coerceIn(1, image.height - y)
-            Bitmap.createBitmap(image, x, y, width, height).also { if (it !== image) image.recycle() }
+            val bytes = faceCrop(library.original(occurrence.photo.info.id), occurrence.face.box) ?: return@runCatching null
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         }.getOrNull() }
     }
     Surface(modifier.clip(CircleShape), color = MaterialTheme.colorScheme.secondaryContainer) {

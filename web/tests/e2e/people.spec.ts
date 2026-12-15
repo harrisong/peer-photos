@@ -36,3 +36,16 @@ test('faces group automatically, names persist, and wrong matches can be split a
   await expect(page.getByRole('button', { name: /^View .*person-photo.jpg$/ })).toHaveCount(2);
   expect(errors).toEqual([]);
 });
+
+test('different people stay in separate automatic groups', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.goto('/');
+  await page.locator('#import-photos').setInputFiles([
+    { name: 'Person-A.jpg', mimeType: 'image/jpeg', buffer: readFileSync(resolve('../protocol/fixtures/face-gps.jpg')) },
+    { name: 'Person-B.jpg', mimeType: 'image/jpeg', buffer: readFileSync(resolve('../protocol/fixtures/other-face.jpg')) },
+  ]);
+  await page.getByRole('button', { name: 'People', exact: true }).click();
+  await expect(page.locator('.person-card')).toHaveCount(2, { timeout: 90000 });
+  await expect(page.getByText(/Grouping faces ·/)).toHaveCount(0);
+  await expect(page.locator('.person-card').filter({ hasText: '1 photo' })).toHaveCount(2);
+});

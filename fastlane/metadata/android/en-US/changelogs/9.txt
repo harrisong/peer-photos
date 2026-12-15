@@ -1,0 +1,1 @@
+People groups faces automatically on this device. Name people, browse their photos and search by name. Correct mistakes by moving a face, creating a separate person or merging groups. Models work offline; names and face descriptors stay local. Shared albums and original-file encryption are preserved.

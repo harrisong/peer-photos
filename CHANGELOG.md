@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0
+
+- Added automatic on-device face grouping and People galleries on Android, iOS and web. Name people once and find their photos with local name search.
+- Added per-face reassignment, separate-person correction and group merging. Manual corrections take precedence over in-flight matching.
+- Bundled aligned 128-dimensional face descriptors and landmark/recognition models for offline matching. Names, descriptors and assignments remain local; originals and encrypted transfers are unchanged.
+- Added catalog-format-4 migration, stale-result/deletion guards, correction persistence, native model integration tests and browser offline/no-analytics checks.
+- Fixed web OpenStreetMap tile-policy identification with an origin-only Referer, normal caching and explicit viewport fitting. GPS indexing preserves the current map camera.
+
 ## 0.8.0
 
 - Added Trystero 0.27 peer discovery with public Nostr relays, optional custom discovery relays and configurable STUN/TURN. Native phone UIs use a bundled networking bridge and the existing encrypted original-file protocol.
