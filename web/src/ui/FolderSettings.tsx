@@ -11,7 +11,7 @@ export function FolderSettings({ folders }: { folders: FolderSync }) {
     <p>Automatically save imported and received photos as normal files on this computer. Choose Pictures or any folder you prefer.</p>
     {state.folder && <p><strong>Destination: {state.folder}</strong></p>}
     <p role="status">{state.message}</p>
-    {state.supported ? <div className="modal-actions">
+    {state.supported ? <div className="panel-actions">
       <button className="button primary" disabled={choosing} onClick={() => perform(() => folders.choose())}>{state.folder ? 'Change folder' : 'Choose Pictures or another folder'}</button>
       {state.folder && state.phase === 'permission' && <button className="button primary" disabled={choosing} onClick={() => perform(() => folders.allow())}>Allow folder access</button>}
       {state.folder && <><button className="button secondary" disabled={choosing || state.phase === 'saving'} onClick={() => perform(() => folders.recheck())}>Save all originals now</button><button className="button subtle" disabled={choosing} onClick={() => perform(() => folders.disconnect())}>Stop saving to folder</button></>}
