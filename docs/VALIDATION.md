@@ -34,7 +34,7 @@ against this version as the build and browser suites are run.
   detection/GPS extraction and rotated/zero-coordinate fixtures. Final main-branch
   publication checks are recorded after deployment.
 
-## Published 0.8.0 web verification
+## Published 0.8.0 verification
 
 - Main-branch web CI [49496274185](https://github.com/harrisong/peer-photos/actions/runs/49496274185)
   passed and deployed `3bf8919cd13c5e2358d33c8b523c1bef08b19cca`.
@@ -47,7 +47,16 @@ against this version as the build and browser suites are run.
   connection timeout after two successful branch runs. The WKWebView networking
   runtime is now attached transparently to the active app window to avoid
   off-window suspension; navigation errors and peer-connection failures are
-  reported promptly. This lifecycle change is undergoing native revalidation.
+  reported promptly. Native CI
+  [49499419059](https://github.com/harrisong/peer-photos/actions/runs/49499419059)
+  subsequently passed all Android/iOS jobs, including the Trystero transfer test.
+- Android build 42 (`0c62f878bab82e91f812be74bde3069fcff59b78`) published both
+  version-code-8 APKs. Downloaded artifacts matched SHA256SUMS and updates.json
+  sizes/hashes/build numbers, and retained certificate SHA-256
+  `76fd722e5e7a7116e1bf70c32cbd54f1ca19f9e1b5c81ff2c15502bc7662a221`.
+- Web CI [49499419002](https://github.com/harrisong/peer-photos/actions/runs/49499419002)
+  passed and deployed the same lifecycle-fix commit. Source tag `v0.8.0` points
+  to `0c62f878bab82e91f812be74bde3069fcff59b78`, matching Android build 42.
 
 ## 0.7.0 verification
 
