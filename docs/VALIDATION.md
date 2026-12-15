@@ -1,6 +1,6 @@
 # Validation record
 
-## Current 0.8.0 identity
+## Current 0.9.0 identity
 
 - Android/iOS application ID: `app.peerphotos`.
 - Android companion ID: `app.peerphotos.synctest`.
@@ -12,6 +12,49 @@
 All three clients use the current protocol; compatibility aliases have been
 removed at the project owner's request. Verification results are recorded
 against this version as the build and browser suites are run.
+
+## 0.9.0 pre-publication verification
+
+- 27 Kotlin core tests, 19 portable Swift tests and 23 browser unit tests passed.
+  People coverage includes conservative/ambiguous matching, distinct faces in
+  one photo, naming during inference, split/merge corrections, stale generations
+  and deleted-photo protection. Merging pending groups protects both sides.
+- Network and browser production builds passed. Android debug APK,
+  instrumentation compilation and debug lint passed; final native source/test
+  changes also passed Kotlin compilation.
+- All 23 browser E2E scenarios passed across the full run and targeted reruns.
+  Four initial transfer checks lacked the local coturn executable on PATH;
+  they passed with the installed coturn binary/libraries. One rerun lost its
+  shared preview server when the other test run exited and passed with its own
+  server. Direct ICE, real TURN, automatic sync and propagated deletion passed.
+- Real descriptors group the rotated/same-person fixtures together and keep a
+  second public-domain subject separate. Browser names persist after reload;
+  split/merge and name search work through the UI. Matching completes with the
+  network offline and makes no third-party/analytics requests.
+- People grids and photo naming controls fit 320, 390, 768 and 1400-pixel layouts.
+- The live map fix was verified with intercepted tile responses: all tile
+  requests carried `Referer: https://harrisong.github.io/`, including when the
+  app URL had private query/fragment values. No live OSM tile requests were
+  needed for this browser check. Map deployment CI `49502748212` and native CI
+  `49502748210` passed.
+- Feature-branch web CI
+  [49505892623](https://github.com/harrisong/peer-photos/actions/runs/49505892623)
+  passed the full suite and the GitHub Pages-base build for `53bea9c`, including
+  the distinct-person inference check.
+- Initial native CI `49505486322` passed Android build/lint and instrumentation,
+  including bundled face-descriptor inference, rotated-image grouping, naming
+  persistence and manual separation. Xcode required a long Swift collection
+  expression to be split into typed steps; the corrected code also passed all
+  19 portable Swift tests.
+- Native CI `49505871622` also passed Android build/lint and instrumentation
+  with the distinct-person fixture. Its iOS failure was the same expression
+  already corrected in `41f7ef9`.
+- Corrected native CI
+  [49507629291](https://github.com/harrisong/peer-photos/actions/runs/49507629291)
+  passed all jobs for `41f7ef9e3bac7fd7e5250bfc21dfe24921432ba9`: Android build/lint
+  variants and instrumented tests, iOS build/XCTest, portable Swift and relay.
+  Both native clients exercised the bundled recognition models against matching
+  and distinct-person fixtures, saved names, reopening, and manual correction.
 
 ## 0.8.0 verification
 
