@@ -21,7 +21,7 @@ export class SyncController {
   async start(albumId: string): Promise<void> {
     if (this.busy) return;
     const album = this.library.album(albumId);
-    if (!album || (!album.relay && !album.webrtc)) { this.update({ phase: 'error', message: 'Set up managed WebRTC or a relay for this album, or join an invitation containing its settings.' }); return; }
+    if (!album || (!album.relay && !album.webrtc && !album.trystero)) { this.update({ phase: 'error', message: 'Choose Trystero discovery or join an album invitation to connect.' }); return; }
     this.cancelled = false;
     this.update({ phase: 'connecting', albumId, message: 'Connecting for internet sync…', sent: 0, received: 0, bytesSent: 0, bytesReceived: 0 });
     const run = async (): Promise<void> => {
@@ -33,7 +33,14 @@ export class SyncController {
         if (!this.automatic && 'wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen').catch(() => undefined);
         if (this.cancelled) throw new Error('Sync cancelled');
         let client: boolean;
-        if (album.webrtc) {
+        if (album.trystero) {
+          const { TrysteroTransport } = await import('../../../network/src/transport');
+          if (this.cancelled) throw new Error('Sync cancelled');
+          const config = album.trystero;
+          const transport = new TrysteroTransport({ albumId, secret: album.secret, deviceId: this.library.device.id, config: { ...config, iceServers: config.iceServers.map(server => ({ urls: server.urls, username: server.username ?? undefined, credential: server.credential ?? undefined })) } }, reserve,
+            message => this.update({ phase: reserved ? 'syncing' : 'waiting', message }));
+          this.transport = transport; client = await transport.connect();
+        } else if (album.webrtc) {
           const transport = new WebRtcTransport(album, this.library.device, message => this.update({ phase: reserved ? 'syncing' : message.startsWith('Waiting') ? 'waiting' : 'connecting', message }), reserve);
           this.transport = transport; client = await transport.connect();
         } else {

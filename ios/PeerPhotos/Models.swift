@@ -69,8 +69,8 @@ struct AlbumState: Codable, Equatable {
         return result
     }
 }
-struct Album: Codable, Identifiable { var state: AlbumState; var secret: String; var peers: [String: PeerCopy] = [:]; var relay: RelayConfig? = nil; var webrtc: ManagedConfig? = nil; var id: String { state.id } }
-struct ConnectionProfile: Codable { var relay: RelayConfig? = nil; var webrtc: ManagedConfig? = nil }
+struct Album: Codable, Identifiable { var state: AlbumState; var secret: String; var peers: [String: PeerCopy] = [:]; var relay: RelayConfig? = nil; var webrtc: ManagedConfig? = nil; var trystero: TrysteroConfig? = nil; var id: String { state.id } }
+struct ConnectionProfile: Codable { var relay: RelayConfig? = nil; var webrtc: ManagedConfig? = nil; var trystero: TrysteroConfig? = nil }
 struct PhotoInfo: Codable, Equatable {
     var id: String; var fileName: String; var mimeType: String
     var width: Int; var height: Int; var size: Int; var takenAt: Int64; var caption: String
@@ -84,10 +84,20 @@ struct PhotoInfo: Codable, Equatable {
 struct Photo: Codable, Identifiable {
     var info: PhotoInfo; var importedAt: Int64; var favorite = false; var archived = false; var trashedAt: Int64? = nil; var copies: [String: PeerCopy] = [:]
     var sharedWith: Set<String>? = nil; var retained: Bool? = nil
+    var insights: MediaInsights? = nil
     var id: String { info.id }
 }
-struct Catalog: Codable { var version = 2; var device = Device(); var albums: [String: Album] = [:]; var photos: [String: Photo] = [:]; var internet: ConnectionProfile? = nil; var pendingPurges: Set<String>? = nil }
-struct Invitation: Codable { var version = 1; var album: AlbumState; var secret: String; var relay: RelayConfig? = nil; var webrtc: ManagedConfig? = nil }
+struct GeoPoint: Codable, Equatable {
+    var latitude: Double; var longitude: Double; var altitude: Double? = nil
+    var valid: Bool { latitude.isFinite && longitude.isFinite && (-90...90).contains(latitude) && (-180...180).contains(longitude) && (altitude?.isFinite ?? true) }
+}
+struct FaceBox: Codable, Equatable {
+    var x: Double; var y: Double; var width: Double; var height: Double
+    var valid: Bool { [x, y, width, height].allSatisfy(\.isFinite) && x >= 0 && y >= 0 && width > 0 && height > 0 && x + width <= 1.000001 && y + height <= 1.000001 }
+}
+struct MediaInsights: Codable { var version = 1; var location: GeoPoint? = nil; var faces: [FaceBox] = []; var error: String? = nil }
+struct Catalog: Codable { var version = 3; var device = Device(); var albums: [String: Album] = [:]; var photos: [String: Photo] = [:]; var internet: ConnectionProfile? = nil; var pendingPurges: Set<String>? = nil }
+struct Invitation: Codable { var version = 1; var album: AlbumState; var secret: String; var relay: RelayConfig? = nil; var webrtc: ManagedConfig? = nil; var trystero: TrysteroConfig? = nil }
 struct Inventory: Codable {
     var device: Device; var album: AlbumState; var photos: [PhotoInfo]
     var capabilities: [String]? = nil
@@ -105,7 +115,7 @@ enum Invites {
     static func create(_ album: Album) throws -> URL {
         var header = album.state; header.entries = [:]
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        let encoded = try encoder.encode(Invitation(version: album.webrtc?.localOnly == true ? 3 : album.webrtc == nil ? 1 : 2, album: header, secret: album.secret, relay: album.relay, webrtc: album.webrtc)).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let encoded = try encoder.encode(Invitation(version: album.trystero != nil ? 4 : album.webrtc?.localOnly == true ? 3 : album.webrtc == nil ? 1 : 2, album: header, secret: album.secret, relay: album.relay, webrtc: album.webrtc, trystero: album.trystero)).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         return URL(string: "peerphotos://join?invite=\(encoded)")!
     }
     static func parse(_ text: String) throws -> Invitation {
@@ -118,11 +128,12 @@ enum Invites {
         base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
         guard let data = Data(base64Encoded: base64) else { throw PeerPhotosError("Invalid album link") }
         let invitation = try JSONDecoder().decode(Invitation.self, from: data)
-        try check((1...3).contains(invitation.version) && (invitation.version >= 2) == (invitation.webrtc != nil) && (invitation.version == 3) == (invitation.webrtc?.localOnly == true), "Update PeerPhotos to open this invitation")
+        try check((1...4).contains(invitation.version) && (2...3).contains(invitation.version) == (invitation.webrtc != nil) && (invitation.version == 3) == (invitation.webrtc?.localOnly == true) && (invitation.version == 4) == (invitation.trystero != nil), "Update PeerPhotos to open this invitation")
         try invitation.album.validate(); try check(invitation.album.entries.isEmpty && validHash(invitation.secret))
         try invitation.relay?.validate()
         try invitation.webrtc?.validate()
-        try check(invitation.webrtc == nil || invitation.relay == nil, "Choose one internet connection method per album")
+        try invitation.trystero?.validate()
+        try check([invitation.webrtc != nil, invitation.relay != nil, invitation.trystero != nil].filter { $0 }.count <= 1, "Choose one internet connection method per album")
         return invitation
     }
 }

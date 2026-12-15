@@ -49,8 +49,8 @@ test('managed settings accept the provider URLs username and credential fields',
   await page.goto('/'); await page.getByRole('button', { name: 'Albums', exact: true }).click(); await page.getByRole('button', { name: 'New album' }).click();
   await page.getByLabel('Album name', { exact: true }).fill('Connection settings'); await page.getByRole('dialog').getByRole('button', { name: 'Create album', exact: true }).click();
   await expect(page.getByRole('dialog')).not.toBeVisible(); await page.getByRole('button', { name: 'Sync album' }).click();
-  await page.getByRole('button', { name: 'Set up', exact: true }).click();
-  const dialog = page.getByRole('dialog'); await dialog.getByLabel('Metered signaling publishable key').fill(publishableKey);
+   await page.getByRole('button', { name: 'Edit', exact: true }).click();
+   const dialog = page.getByRole('dialog'); await dialog.getByLabel('Connection method').selectOption('managed'); await dialog.getByLabel('Metered signaling publishable key').fill(publishableKey);
   await dialog.getByRole('combobox', { name: 'TURN configuration', exact: true }).selectOption('fields');
   await dialog.getByLabel('TURN / STUN URLs').fill('stun:stun.example.com:3478\nturn:turn.example.com:3478');
   await dialog.getByLabel('TURN username', { exact: true }).fill('my-username'); await dialog.getByLabel('TURN credential (password)').fill('my-password');

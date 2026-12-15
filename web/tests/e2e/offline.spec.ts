@@ -11,7 +11,7 @@ async function offlineApp(context: BrowserContext) {
     const url = new URL(route.request().url());
     if (url.hostname !== 'peerphotos.test') { external.push(url.href); return route.abort(); }
     const path = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
-    try { await route.fulfill({ body: readFileSync(resolve('dist', path)), contentType: path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : path.endsWith('.svg') ? 'image/svg+xml' : path.endsWith('.json') || path.endsWith('.webmanifest') ? 'application/json' : 'text/html' }); }
+    try { await route.fulfill({ body: readFileSync(resolve('dist', path)), contentType: path.endsWith('.wasm') ? 'application/wasm' : path.endsWith('.tflite') ? 'application/octet-stream' : path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : path.endsWith('.svg') ? 'image/svg+xml' : path.endsWith('.json') || path.endsWith('.webmanifest') ? 'application/json' : 'text/html' }); }
     catch { await route.fulfill({ status: 404, body: '' }); }
   });
   // Public signaling is unavailable; the local ws:// connection uses the real

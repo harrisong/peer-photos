@@ -1,0 +1,8 @@
+.photo-insights{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;padding:8px 18px;color:var(--muted);font-size:11px;border-top:1px solid var(--line)}
+.photo-insights>span{display:flex;align-items:center;gap:6px}.photo-insights .button{font-size:11px;min-height:32px;padding:5px 8px}
+.photo-image-full{position:relative;width:100%;height:100%}.photo-image-full>img{width:100%;height:100%;object-fit:contain;user-select:none;pointer-events:none}
+.face-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.face-overlay rect{fill:none;stroke:#7cf9be;stroke-width:2;filter:drop-shadow(0 1px 2px #0008)}
+.photo-map{height:min(65vh,600px);min-height:300px;width:100%;border:1px solid var(--line);border-radius:14px;background:#dce4e8;z-index:0}
+.places>p{margin:0 0 12px}.place-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.place-list button{display:flex;flex-direction:column;align-items:flex-start;gap:3px;max-width:100%;overflow-wrap:anywhere}.place-list small{font-size:10px;color:var(--muted)}
+.leaflet-popup-content{line-height:1.6}.leaflet-popup-content strong{overflow-wrap:anywhere}.leaflet-control-attribution{font-size:10px!important}
+@media(max-width:650px){.photo-insights{padding:7px 11px;font-size:10px;gap:5px}.photo-insights .button{font-size:10px}.photo-map{min-height:280px}.viewer-body{height:52vh}}

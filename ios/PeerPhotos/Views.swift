@@ -24,7 +24,7 @@ struct RootView: View {
     }
 }
 
-enum PhotoCollection: String { case all = "All photos", favorites = "Favorites", archive = "Archive", trash = "Trash" }
+enum PhotoCollection: String { case all = "All photos", favorites = "Favorites", faces = "Photos with faces", archive = "Archive", trash = "Trash" }
 
 struct GalleryView: View {
     @EnvironmentObject var library: Library
@@ -48,6 +48,7 @@ struct GalleryView: View {
             else { switch collection {
             case .all: visible = photo.trashedAt == nil && !photo.archived
             case .favorites: visible = photo.trashedAt == nil && photo.favorite
+            case .faces: visible = photo.trashedAt == nil && !photo.archived && photo.insights?.faces.isEmpty == false
             case .archive: visible = photo.trashedAt == nil && photo.archived
             case .trash: visible = photo.trashedAt != nil
             } }
@@ -302,7 +303,10 @@ struct NearbyView: View {
             }
             if let album {
                 Section {
-                    if let managed = album.webrtc {
+                    if album.trystero != nil {
+                        LabeledContent("Discovery", value: "Trystero")
+                        Button("Internet sync", systemImage: "globe") { nearby.connectInternet(albumID: album.id) }.disabled(nearby.busy)
+                    } else if let managed = album.webrtc {
                         LabeledContent(managed.localOnly ? "Offline Wi-Fi" : "Managed WebRTC", value: URL(string: managed.signalingUrl)?.host ?? "Metered")
                         Button("Internet sync", systemImage: "globe") { nearby.connectInternet(albumID: album.id) }.disabled(nearby.busy)
                     } else if let relay = album.relay {
@@ -352,6 +356,8 @@ struct LibraryView: View {
             }
             Section {
                 NavigationLink { GalleryView(collection: .favorites) } label: { Label("Favorites", systemImage: "star") }
+                NavigationLink { GalleryView(collection: .faces) } label: { Label("Faces", systemImage: "face.smiling") }
+                NavigationLink { PlacesView() } label: { Label("Places", systemImage: "map") }
                 NavigationLink { GalleryView(collection: .archive) } label: { Label("Archive", systemImage: "archivebox") }
                 NavigationLink { GalleryView(collection: .trash) } label: { Label("Trash", systemImage: "trash") }
             }
@@ -411,6 +417,7 @@ struct PhotoViewer: View {
     @State private var addToAlbum = false
     @State private var deleting = false
     @State private var deletingEveryone = false
+    @State private var mapping = false
     @State private var error: String?
     @State private var shareURL: URL?
     private var photo: Photo? { library.catalog.photos[selected.isEmpty ? selection.id : selected] }
@@ -420,7 +427,7 @@ struct PhotoViewer: View {
                 Color.black.ignoresSafeArea()
                 TabView(selection: $selected) {
                     ForEach(selection.ids, id: \.self) { id in
-                        if let item = library.catalog.photos[id] { Group { if item.info.isVideo { VideoOriginal(url: library.original(id), active: selected == id) } else { ZoomPhoto(url: library.original(id)) } }.tag(id).accessibilityLabel(item.info.fileName) }
+                        if let item = library.catalog.photos[id] { Group { if item.info.isVideo { VideoOriginal(url: library.original(id), active: selected == id) } else { ZoomPhoto(url: library.original(id), faces: item.insights?.faces ?? []) } }.tag(id).accessibilityLabel(item.info.fileName) }
                     }
                 }.tabViewStyle(.page(indexDisplayMode: .never))
             }
@@ -439,6 +446,7 @@ struct PhotoViewer: View {
                         Button { details = true } label: { Label("Details", systemImage: "info.circle") }
                         Spacer()
                         Menu {
+                            if photo.insights?.location != nil { Button("View GPS map", systemImage: "map") { mapping = true } }
                             Button(photo.archived ? "Unarchive" : "Archive", systemImage: "archivebox") { mutate { try library.changePhoto(photo.id) { $0.archived.toggle() } } }
                             if photo.trashedAt != nil { Button("Restore photo", systemImage: "arrow.uturn.backward") { mutate { try library.changePhoto(photo.id) { $0.trashedAt = nil } }; dismiss() } }
                             if let albumID { Button("Remove from album", systemImage: "rectangle.stack.badge.minus") { mutate { try library.changeMembership(albumID, ids: [photo.id], present: false) }; dismiss() } }
@@ -453,6 +461,7 @@ struct PhotoViewer: View {
             .onChange(of: photo?.id) { _, id in if id == nil { dismiss() } }
             .onChange(of: albumID.flatMap { library.catalog.albums[$0]?.state.entries[selected]?.purged }) { _, purged in if purged == true { dismiss() } }
             .sheet(isPresented: $details) { if let photo { PhotoDetails(photoID: photo.id) } }
+            .sheet(isPresented: $mapping) { if let photo { NavigationStack { PlacesView(photoIDs: [photo.id]).toolbar { Button("Done") { mapping = false } } } } }
             .sheet(isPresented: $addToAlbum) {
                 NavigationStack { List(library.catalog.albums.values.sorted { $0.state.title < $1.state.title }) { album in Button(album.state.title) { if let photo { mutate { try library.changeMembership(album.id, ids: [photo.id], present: true) } }; addToAlbum = false } }.overlay { if library.catalog.albums.isEmpty { ContentUnavailableView("No albums yet", systemImage: "rectangle.stack", description: Text("Create an album in the Albums tab first.")) } }.navigationTitle("Add to album").toolbar { Button("Done") { addToAlbum = false } } }
             }
@@ -487,6 +496,14 @@ struct PhotoDetails: View {
                         Text(photoDate(photo.info.takenAt).formatted(date: .long, time: .shortened))
                     }
                     Section("Caption (local)") { TextField("Add a caption", text: $caption, axis: .vertical).lineLimit(3...6) }
+                    Section("Local image analysis") {
+                        if let insights = photo.insights {
+                            Text(insights.error == nil ? "\(insights.faces.count) faces detected" : "Face analysis unavailable")
+                            if let point = insights.location { NavigationLink { PlacesView(photoIDs: [photo.id]) } label: { Label(String(format: "%.6f, %.6f", point.latitude, point.longitude), systemImage: "map") } }
+                            else { Text("No GPS metadata").foregroundStyle(.secondary) }
+                            if insights.error != nil { Button("Retry face analysis") { do { try library.changePhoto(photo.id) { $0.insights = nil } } catch { self.error = error.localizedDescription } } }
+                        } else { Text(photo.info.isVideo ? "Image analysis applies to photos" : "Analyzing on this device…") }
+                    }
                     Section("Copies last seen") {
                         Label("This device · original stored locally", systemImage: "checkmark.shield")
                         ForEach(photo.copies.keys.sorted(), id: \.self) { id in if let copy = photo.copies[id] { LabeledContent(copy.name, value: photoDate(copy.lastSeen).formatted(date: .abbreviated, time: .omitted)) } }
@@ -516,6 +533,7 @@ private struct VideoOriginal: View {
 
 struct ZoomPhoto: UIViewRepresentable {
     var url: URL
+    var faces: [FaceBox] = []
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIView(context: Context) -> UIScrollView {
         let view = UIScrollView(); view.minimumZoomScale = 1; view.maximumZoomScale = 5; view.delegate = context.coordinator; view.showsVerticalScrollIndicator = false; view.showsHorizontalScrollIndicator = false
@@ -524,6 +542,7 @@ struct ZoomPhoto: UIViewRepresentable {
         return view
     }
     func updateUIView(_ view: UIScrollView, context: Context) {
+        context.coordinator.image.faces = faces
         if context.coordinator.url != url {
             context.coordinator.url = url; view.setZoomScale(1, animated: false)
             let coordinator = context.coordinator
@@ -532,7 +551,19 @@ struct ZoomPhoto: UIViewRepresentable {
         if view.zoomScale == 1 { context.coordinator.image.frame = view.bounds }
     }
     final class Coordinator: NSObject, UIScrollViewDelegate {
-        let image = UIImageView(); var url: URL?
+        final class FaceImage: UIImageView {
+            var faces: [FaceBox] = [] { didSet { setNeedsLayout() } }
+            private let marks = CAShapeLayer()
+            override init(frame: CGRect) { super.init(frame: frame); marks.fillColor = UIColor.clear.cgColor; marks.strokeColor = UIColor.systemMint.cgColor; marks.lineWidth = 2; layer.addSublayer(marks) }
+            required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+            override func layoutSubviews() {
+                super.layoutSubviews(); guard let image else { marks.path = nil; return }
+                let rect = AVMakeRect(aspectRatio: image.size, insideRect: bounds); let path = CGMutablePath()
+                for face in faces { path.addRect(CGRect(x: rect.minX + CGFloat(face.x) * rect.width, y: rect.minY + CGFloat(face.y) * rect.height, width: CGFloat(face.width) * rect.width, height: CGFloat(face.height) * rect.height)) }
+                marks.path = path
+            }
+        }
+        let image = FaceImage(frame: .zero); var url: URL?
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { image }
         @objc func doubleTap(_ gesture: UITapGestureRecognizer) { guard let scroll = gesture.view as? UIScrollView else { return }; scroll.setZoomScale(scroll.zoomScale > 1 ? 1 : 2.5, animated: true) }
     }

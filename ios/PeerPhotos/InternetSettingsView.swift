@@ -5,8 +5,11 @@ struct InternetSettingsView: View {
     @EnvironmentObject var nearby: NearbySync
     @Environment(\.dismiss) private var dismiss
     var album: Album? = nil
-    private var profile: ConnectionProfile? { if let album, album.relay != nil || album.webrtc != nil { return ConnectionProfile(relay: album.relay, webrtc: album.webrtc) }; return library.catalog.internet }
+    private var profile: ConnectionProfile? { if let album, album.trystero != nil || album.relay != nil || album.webrtc != nil { return ConnectionProfile(relay: album.relay, webrtc: album.webrtc, trystero: album.trystero) }; return library.catalog.internet }
     @State private var useDefault = true
+    @State private var trystero = true
+    @State private var strategy = "nostr"
+    @State private var discoveryURLs = ""
     @State private var managed = true
     @State private var localOnly = false
     @State private var hostHere = true
@@ -38,7 +41,20 @@ struct InternetSettingsView: View {
                         Text(hostHere ? "This device will host local signaling. Keep PeerPhotos open, save, then share a fresh invitation." : "Local host: \(profile?.webrtc?.signalingUrl ?? "")")
                         if !hostHere { Button("Host this group on this device") { hostHere = true } }
                     }
-                } else { Section { Picker("Connection method", selection: $managed) { Text("Managed WebRTC — Metered").tag(true); Text("Self-hosted PeerPhotos relay").tag(false) } }
+                } else {
+                Section { Toggle("Trystero peer discovery", isOn: $trystero) }
+                if trystero {
+                    Section {
+                        Text("Trystero introduces album members through encrypted signaling. Nostr discovery needs no account or API key. Originals travel peer to peer over WebRTC.")
+                        Picker("Discovery relays", selection: $strategy) { Text("Public Nostr relays").tag("nostr"); Text("Custom Trystero relay").tag("ws-relay") }
+                        TextField("Relay URLs (optional for Nostr)", text: $discoveryURLs, axis: .vertical).lineLimit(2...4).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    }
+                    DisclosureGroup("STUN / TURN configuration") {
+                        TextField("ICE server JSON", text: $iceJSON, axis: .vertical).lineLimit(3...8).textInputAutocapitalization(.never).autocorrectionDisabled().font(.system(.footnote, design: .monospaced))
+                        Toggle("Force TURN relay", isOn: $force)
+                        Text("Restrictive networks may need TURN URLs, username and credential.").font(.footnote)
+                    }
+                } else { Section { Picker("Connection method", selection: $managed) { Text("Legacy WebRTC — Metered").tag(true); Text("Self-hosted PeerPhotos relay").tag(false) } }
                 if managed {
                     Section {
                         TextField("Signaling key: pk_live_…", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -63,6 +79,7 @@ struct InternetSettingsView: View {
                     } header: { Text("Self-hosted relay") } footer: { Text("Get these settings from your PeerPhotos relay operator.") }
                 }
                 }
+                }
                 Section { Text("New invitations include these connection settings. Share a fresh invitation after changes. Photos stay on your devices, encrypted end to end.") }
                 if album != nil { Toggle("Use this connection for new albums", isOn: $useDefault) }
                 if profile != nil { Button(album == nil ? "Remove saved default" : "Disable internet sharing here", role: .destructive) { save(disable: true) } }
@@ -71,6 +88,7 @@ struct InternetSettingsView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Save") { save() } } }
             .onAppear {
                 localOnly = profile?.webrtc?.localOnly == true
+                trystero = profile?.trystero != nil || (profile?.webrtc == nil && profile?.relay == nil)
                 hostHere = !localOnly || profile?.webrtc?.localHostId == library.snapshot.device.id
                 managed = profile?.webrtc != nil || profile?.relay == nil
                 if let config = profile?.webrtc {
@@ -80,11 +98,23 @@ struct InternetSettingsView: View {
                     prefix = config.channelPrefix; signaling = config.signalingUrl; force = config.forceRelay
                 }
                 url = profile?.relay?.url ?? ""; token = profile?.relay?.accessToken ?? ""
+                if trystero {
+                    let config = profile?.trystero ?? TrysteroConfig(); strategy = config.strategy; discoveryURLs = config.relayUrls.joined(separator: "\n"); force = config.forceRelay
+                    let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                    iceJSON = (try? encoder.encode(config.iceServers)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+                }
             }
             .errorAlert($error)
         }
     }
     private func save(disable: Bool = false) {
+        if trystero && !localOnly && !disable {
+            do {
+                let config = TrysteroConfig(strategy: strategy, relayUrls: discoveryURLs.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }, iceServers: try parseIceServers(iceJSON), forceRelay: force, localOnly: profile?.trystero?.localOnly ?? false)
+                try library.setTrystero(album?.id, config: config, useForNewAlbums: useDefault); dismiss()
+            } catch { self.error = error.localizedDescription }
+            return
+        }
         if localOnly && !disable {
             Task { do {
                 if hostHere || profile?.webrtc?.localOnly != true { try await nearby.useLocalWifi(albumID: album?.id, useForNewAlbums: useDefault) }

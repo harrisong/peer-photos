@@ -13,7 +13,7 @@ export function AddPeople({ album, library, close, copied }: { album: Album; lib
   if (setup) return <InternetSettings album={album} library={library} close={() => setSetup(false)} />;
   return <Modal title={`Add people · ${album.state.title}`} close={close}>
     <p className="dialog-copy">Send an invitation. They open it and tap Join. Photos sync automatically while your apps are open.</p>
-    {album.webrtc || album.relay ? <p className="invite-status">{album.webrtc?.localOnly ? 'Offline Wi-Fi connection included ✓' : 'Internet connection included ✓'}</p> : <button className="button primary" onClick={() => setSetup(true)}>Set up internet sharing</button>}
+    {album.trystero || album.webrtc || album.relay ? <p className="invite-status">{album.trystero ? 'Trystero discovery included ✓' : album.webrtc?.localOnly ? 'Offline Wi-Fi connection included ✓' : 'Internet connection included ✓'}</p> : <button className="button primary" onClick={() => setSetup(true)}>Set up internet sharing</button>}
     <div className="modal-actions">
       {typeof navigator.share === 'function' && <button className="button primary" onClick={() => { void navigator.share({ title: album.state.title, url: link }).catch(error => { if (error.name !== 'AbortError') setError('Use Copy invitation to share this link.'); }); }}>Share invitation</button>}
       <button className="button primary" onClick={() => { void navigator.clipboard.writeText(link).then(copied).catch(() => setError('Select the link below and copy it.')); }}>Copy invitation</button>
@@ -25,6 +25,6 @@ export function AddPeople({ album, library, close, copied }: { album: Album; lib
     {Object.entries(album.peers).map(([id, peer]) => <p key={id}>{peer.name}<small className="muted"> · Last synced {new Date(peer.lastSeen).toLocaleString()}</small></p>)}
     <p className="form-note">Anyone with the invitation can join, contribute and invite others.</p>
     {error && <p role="alert" className="form-error">{error}</p>}
-    <div className="modal-actions"><button className="button secondary" onClick={close}>Done</button></div>
+    <div className="modal-actions"><button className="button secondary" onClick={() => setSetup(true)}>Edit connection settings</button><button className="button secondary" onClick={close}>Done</button></div>
   </Modal>;
 }

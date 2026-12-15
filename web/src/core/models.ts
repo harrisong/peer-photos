@@ -66,6 +66,22 @@ export function isLocalIce(candidate: string): boolean {
 export type IceServer = z.infer<typeof iceServerSchema>;
 export type ManagedConfig = z.infer<typeof managedSchema>;
 export type ManagedConfigInput = z.input<typeof managedSchema>;
+export const trysteroSchema = z.object({
+  strategy: z.enum(['nostr', 'ws-relay']).default('nostr'), relayUrls: z.array(z.string().max(2048)).max(8).default([]),
+  iceServers: z.array(iceServerSchema).max(16).default([{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }]),
+  forceRelay: z.boolean().default(false), localOnly: z.boolean().default(false),
+}).superRefine((config, context) => {
+  const issue = (message: string) => context.addIssue({ code: 'custom', message });
+  if (config.strategy === 'ws-relay' && !config.relayUrls.length) issue('A self-hosted Trystero room needs a relay URL');
+  if (config.localOnly && (config.strategy !== 'ws-relay' || config.iceServers.length || config.forceRelay)) issue('Offline Trystero uses only a local relay and no ICE services');
+  for (const value of config.relayUrls) {
+    try { const url = new URL(value); const literal = value.match(/^ws:\/\/([^/:?#]+)(?::[0-9]+)?(?:\/|$)/)?.[1] ?? '';
+      if (!url.hostname || url.username || url.password || url.search || url.hash || (url.port && Number(url.port) < 1) || (config.localOnly ? url.protocol !== 'ws:' || !isLocalIPv4(literal) : url.protocol !== 'wss:')) issue('Use a secure relay, or a private IPv4 relay in offline mode');
+    } catch { issue('Invalid Trystero relay URL'); }
+  }
+  if (config.forceRelay && !config.iceServers.some(server => server.urls.some(url => /^turns?:/.test(url)))) issue('Force TURN needs TURN credentials');
+});
+export type TrysteroConfig = z.infer<typeof trysteroSchema>;
 export function parseIceServers(input: string | unknown): IceServer[] {
   if (input === undefined || input === null || input === '') return [];
   let value: unknown = input;
@@ -91,7 +107,7 @@ export const inventorySchema = z.object({ device: deviceSchema, album: albumStat
     seen.add(photo.id);
   }
 });
-export const invitationSchema = z.object({ version: z.union([z.literal(1), z.literal(2), z.literal(3)]), album: albumStateSchema, secret: hashSchema, relay: relaySchema.nullish(), webrtc: managedSchema.nullish() }).refine(value => !Object.keys(value.album.entries).length && (value.version >= 2) === !!value.webrtc && (value.version === 3) === !!value.webrtc?.localOnly && !(value.webrtc && value.relay), 'Invalid invitation connection settings');
+export const invitationSchema = z.object({ version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]), album: albumStateSchema, secret: hashSchema, relay: relaySchema.nullish(), webrtc: managedSchema.nullish(), trystero: trysteroSchema.nullish() }).refine(value => !Object.keys(value.album.entries).length && (value.version === 2 || value.version === 3) === !!value.webrtc && (value.version === 3) === !!value.webrtc?.localOnly && (value.version === 4) === !!value.trystero && [value.webrtc, value.relay, value.trystero].filter(Boolean).length <= 1, 'Invalid invitation connection settings');
 export const messageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('inventory'), inventory: inventorySchema }),
   ...(['get', 'start', 'end', 'ack'] as const).map(type => z.object({ type: z.literal(type), id: hashSchema })),
@@ -107,10 +123,13 @@ export type Inventory = z.infer<typeof inventorySchema>;
 export type Invitation = z.infer<typeof invitationSchema>;
 export type Message = z.infer<typeof messageSchema>;
 export type PeerCopy = { name: string; lastSeen: number };
-export type Album = { state: AlbumState; secret: string; peers: Record<string, PeerCopy>; relay?: RelayConfig | null; webrtc?: ManagedConfig | null };
-export type ConnectionProfile = { relay?: RelayConfig | null; webrtc?: ManagedConfig | null };
-export type Photo = { info: PhotoInfo; importedAt: number; favorite: boolean; archived: boolean; trashedAt: number | null; copies: Record<string, PeerCopy>; sharedWith?: string[]; retained?: boolean };
-export type Catalog = { version: 1 | 2; device: Device; albums: Record<string, Album>; photos: Record<string, Photo>; internet?: ConnectionProfile | null; pendingPurges?: string[] };
+export type Album = { state: AlbumState; secret: string; peers: Record<string, PeerCopy>; relay?: RelayConfig | null; webrtc?: ManagedConfig | null; trystero?: TrysteroConfig | null };
+export type ConnectionProfile = { relay?: RelayConfig | null; webrtc?: ManagedConfig | null; trystero?: TrysteroConfig | null };
+export type GeoPoint = { latitude: number; longitude: number; altitude?: number };
+export type FaceBox = { x: number; y: number; width: number; height: number };
+export type MediaInsights = { version: 1; location?: GeoPoint; faces: FaceBox[]; error?: string };
+export type Photo = { info: PhotoInfo; importedAt: number; favorite: boolean; archived: boolean; trashedAt: number | null; copies: Record<string, PeerCopy>; sharedWith?: string[]; retained?: boolean; insights?: MediaInsights };
+export type Catalog = { version: 1 | 2 | 3; device: Device; albums: Record<string, Album>; photos: Record<string, Photo>; internet?: ConnectionProfile | null; pendingPurges?: string[] };
 
 export function activeIds(album: AlbumState): string[] { return Object.keys(album.entries).filter(id => album.entries[id]?.present && !album.entries[id]?.purged); }
 export function purgedIds(album: AlbumState): string[] { return Object.keys(album.entries).filter(id => album.entries[id]?.purged); }

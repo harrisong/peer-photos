@@ -21,6 +21,7 @@ class NearbySync(context: Context, private val library: Library) {
     private val multicast = wifi.createMulticastLock("peerphotos-discovery").apply { setReferenceCounted(false) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val rtcFactory = AndroidRtcFactory(context)
+    private val trystero = TrysteroRuntime(context)
     private val localHost = LocalWifiHost(library, if (context.packageName.endsWith(".synctest")) 48489 else 48488)
     private val mutablePeers = MutableStateFlow<List<NearbyPeer>>(emptyList())
     val peers = mutablePeers.asStateFlow()
@@ -30,7 +31,7 @@ class NearbySync(context: Context, private val library: Library) {
     private var listenerJob: Job? = null
     private val sockets = ConcurrentHashMap.newKeySet<Socket>()
     private val sessionActive = AtomicBoolean(false)
-    val automatic = AutomaticSync(library, rtcFactory, { sessionActive.compareAndSet(false, true).also { if (it) busy.value = true } }, { sessionActive.set(false); busy.value = false }, { status.value = it })
+    val automatic = AutomaticSync(library, rtcFactory, { sessionActive.compareAndSet(false, true).also { if (it) busy.value = true } }, { sessionActive.set(false); busy.value = false }, { status.value = it }, trystero = trystero)
     private var serviceName = "PeerPhotos-${library.state.value.device.id.take(8)}"
     @Volatile private var running = false
     private val registration = object : NsdManager.RegistrationListener {
@@ -53,6 +54,7 @@ class NearbySync(context: Context, private val library: Library) {
     fun start() {
         if (running) return
         running = true
+        trystero.resume()
         localHost.resume()
         scope.launch {
             try {
@@ -78,6 +80,7 @@ class NearbySync(context: Context, private val library: Library) {
     fun stop() {
         running = false
         automatic.stop()
+        trystero.close()
         localHost.stop()
         runCatching { manager.stopServiceDiscovery(discovery) }; runCatching { manager.unregisterService(registration) }
         server?.close(); server = null; listenerJob?.cancel(); sockets.forEach { runCatching { it.close() } }
@@ -86,7 +89,7 @@ class NearbySync(context: Context, private val library: Library) {
     }
     fun connectInternet(albumId: String) {
         val album = library.album(albumId) ?: return
-        if (album.relay == null && album.webrtc == null) { status.value = "Set up internet sharing for this album first"; return }
+        if (album.relay == null && album.webrtc == null && album.trystero == null) { status.value = "Set up internet sharing for this album first"; return }
         automatic.retry(albumId)
     }
     fun useLocalWifi(albumId: String?, useForNewAlbums: Boolean) {

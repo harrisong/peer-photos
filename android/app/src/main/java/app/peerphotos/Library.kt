@@ -6,6 +6,11 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.media.MediaMetadataRetriever
 import android.provider.OpenableColumns
+import android.provider.MediaStore
+import android.os.Build
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import androidx.exifinterface.media.ExifInterface
 import app.peerphotos.core.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,10 +28,14 @@ class Library(private val context: Context, storageDirectory: File = File(contex
     private val mutable = MutableStateFlow(if (catalogFile.exists()) json.decodeFromString<Catalog>(catalogFile.readText()) else Catalog())
     val state = mutable.asStateFlow()
     init {
-        require(mutable.value.version in 1..2) { "Update PeerPhotos to open this library" }
+        require(mutable.value.version in 1..3) { "Update PeerPhotos to open this library" }
+        val upgradeDiscovery = mutable.value.version < 3
         directory.listFiles()?.filter { it.name.endsWith(".partial") }?.forEach { it.delete() }
-        if (!catalogFile.exists() || mutable.value.version == 1 || mutable.value.photos.values.any { it.sharedWith == null }) edit { catalog ->
-            catalog.copy(version = 2, photos = catalog.photos.mapValues { (id, photo) ->
+        if (!catalogFile.exists() || upgradeDiscovery || mutable.value.photos.values.any { it.sharedWith == null }) edit { catalog ->
+            catalog.copy(version = 3,
+                albums = if (upgradeDiscovery) catalog.albums.mapValues { (_, album) -> if (album.trystero == null && album.relay == null && album.webrtc?.localOnly != true) album.copy(trystero = trysteroFrom(album.webrtc), webrtc = null) else album } else catalog.albums,
+                internet = if (upgradeDiscovery && catalog.internet?.webrtc?.localOnly == false) ConnectionProfile(trystero = trysteroFrom(catalog.internet?.webrtc)) else catalog.internet,
+                photos = catalog.photos.mapValues { (id, photo) ->
                 if (photo.sharedWith != null) photo else {
                     val grants = catalog.albums.values.filter { id in it.state.entries }.map { it.state.id }.toSet()
                     photo.copy(sharedWith = grants, retained = catalog.albums.values.none { id in it.state.activeIds() })
@@ -89,7 +98,7 @@ class Library(private val context: Context, storageDirectory: File = File(contex
     fun createAlbum(title: String): String {
         require(title.isNotBlank())
         val id = newId()
-        edit { catalog -> catalog.copy(albums = catalog.albums + (id to Album(AlbumState(id, title.trim().limited(120), createdAt = System.currentTimeMillis(), revision = Revision(1, catalog.device.id)), Crypto.randomHex(), relay = catalog.internet?.relay, webrtc = catalog.internet?.webrtc))) }
+        edit { catalog -> catalog.copy(albums = catalog.albums + (id to Album(AlbumState(id, title.trim().limited(120), createdAt = System.currentTimeMillis(), revision = Revision(1, catalog.device.id)), Crypto.randomHex(), relay = catalog.internet?.relay, webrtc = catalog.internet?.webrtc, trystero = catalog.internet?.trystero ?: if (catalog.internet?.relay == null && catalog.internet?.webrtc == null) TrysteroConfig() else null))) }
         return id
     }
     fun join(invite: Invitation): String {
@@ -97,22 +106,29 @@ class Library(private val context: Context, storageDirectory: File = File(contex
             val existing = catalog.albums[invite.album.id]
             require(existing == null || existing.secret == invite.secret) { "Invitation does not match this album" }
             if (existing != null) catalog.copy(albums = catalog.albums + (invite.album.id to existing.copy(
-                relay = if (invite.webrtc != null) null else invite.relay ?: existing.relay,
-                webrtc = if (invite.relay != null) null else invite.webrtc ?: existing.webrtc,
-            ))) else catalog.copy(albums = catalog.albums + (invite.album.id to Album(invite.album, invite.secret, relay = invite.relay, webrtc = invite.webrtc)))
+                relay = if (invite.webrtc != null || invite.trystero != null) null else invite.relay ?: existing.relay,
+                webrtc = if (invite.relay != null || invite.trystero != null) null else invite.webrtc ?: existing.webrtc,
+                trystero = if (invite.webrtc != null || invite.relay != null) null else invite.trystero ?: existing.trystero,
+            ))) else catalog.copy(albums = catalog.albums + (invite.album.id to Album(invite.album, invite.secret, relay = invite.relay, webrtc = invite.webrtc, trystero = invite.trystero ?: if (invite.webrtc == null && invite.relay == null) TrysteroConfig() else null)))
         }
         return invite.album.id
     }
     fun setRelay(albumId: String?, relay: RelayConfig?, useForNewAlbums: Boolean = false) {
         relay?.validate()
         edit { catalog -> catalog.copy(internet = if (albumId == null || useForNewAlbums) relay?.let { ConnectionProfile(relay = it) } else catalog.internet,
-            albums = if (albumId == null) catalog.albums else catalog.albums + (albumId to requireNotNull(catalog.albums[albumId]).copy(relay = relay, webrtc = null))) }
+            albums = if (albumId == null) catalog.albums else catalog.albums + (albumId to requireNotNull(catalog.albums[albumId]).copy(relay = relay, webrtc = null, trystero = null))) }
     }
     fun setManaged(albumId: String?, config: ManagedConfig, useForNewAlbums: Boolean = false) {
         config.validate()
         edit { catalog -> catalog.copy(internet = if (albumId == null || useForNewAlbums) ConnectionProfile(webrtc = config) else catalog.internet,
-            albums = if (albumId == null) catalog.albums else catalog.albums + (albumId to requireNotNull(catalog.albums[albumId]).copy(webrtc = config, relay = null))) }
+            albums = if (albumId == null) catalog.albums else catalog.albums + (albumId to requireNotNull(catalog.albums[albumId]).copy(webrtc = config, relay = null, trystero = null))) }
     }
+    fun setTrystero(albumId: String?, config: TrysteroConfig, useForNewAlbums: Boolean = false) {
+        config.validate()
+        edit { catalog -> catalog.copy(internet = if (albumId == null || useForNewAlbums) ConnectionProfile(trystero = config) else catalog.internet,
+            albums = if (albumId == null) catalog.albums else catalog.albums + (albumId to requireNotNull(catalog.albums[albumId]).copy(trystero = config, webrtc = null, relay = null))) }
+    }
+    private fun trysteroFrom(old: ManagedConfig?) = TrysteroConfig(iceServers = old?.iceServers?.takeIf { it.isNotEmpty() } ?: TrysteroConfig().iceServers, forceRelay = old?.forceRelay ?: false)
     fun changeMembership(albumId: String, ids: Set<String>, present: Boolean) = edit { catalog ->
         val album = requireNotNull(catalog.albums[albumId])
         require(!present || ids.none { album.state.entries[it]?.purged == true }) { "This original was deleted for everyone and cannot be re-added to this album" }
@@ -173,7 +189,9 @@ class Library(private val context: Context, storageDirectory: File = File(contex
                 require(cursor.isNull(1) || cursor.getLong(1) <= MAX_PHOTO_BYTES) { "$name exceeds 50 MB" }
             }
         }
-        val bytes = context.contentResolver.openInputStream(uri)!!.use { stream ->
+        val source = if (Build.VERSION.SDK_INT >= 29 && uri.authority == "media" && ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED) MediaStore.setRequireOriginal(uri) else uri
+        val input = runCatching { context.contentResolver.openInputStream(source) }.getOrElse { context.contentResolver.openInputStream(uri) }
+        val bytes = requireNotNull(input).use { stream ->
             val out = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(65536)
             while (true) { val count = stream.read(buffer); if (count < 0) break; require(out.size() + count <= MAX_PHOTO_BYTES) { "Photo exceeds 50 MB" }; out.write(buffer, 0, count) }

@@ -15,7 +15,8 @@ import java.util.concurrent.TimeUnit
 /** One lightweight rendezvous per album; a shared non-blocking gate admits one transfer. */
 class AutomaticSync(private val library: Library, private val factory: RtcFactory,
     private val reserve: () -> Boolean, private val release: () -> Unit, private val progress: (String) -> Unit,
-    private val client: () -> OkHttpClient = { OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).pingInterval(25, TimeUnit.SECONDS).build() }) {
+    private val client: () -> OkHttpClient = { OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).pingInterval(25, TimeUnit.SECONDS).build() },
+    private val trystero: TrysteroRuntime? = null) {
     private class Worker(val config: String) {
         @Volatile var transport: Closeable? = null
         @Volatile var next = 0L
@@ -43,7 +44,7 @@ class AutomaticSync(private val library: Library, private val factory: RtcFactor
     }
     @Synchronized private fun reconcile() {
         val catalog = library.state.value
-        val albums = catalog.albums.values.filter { it.webrtc != null || it.relay != null }.associateBy { it.state.id }
+        val albums = catalog.albums.values.filter { it.trystero != null || it.webrtc != null || it.relay != null }.associateBy { it.state.id }
         for ((id, worker) in workers) if (albums[id]?.let { configuration(it) } != worker.config) {
             worker.stopped = true; worker.transport?.close(); worker.job?.cancel(); workers.remove(id, worker)
         }
@@ -56,7 +57,7 @@ class AutomaticSync(private val library: Library, private val factory: RtcFactor
     }
     fun retry(id: String) { workers[id]?.next = 0; start() }
     fun cancelActive() { activeAlbum?.let { workers[it]?.transport?.close() } }
-    private fun configuration(album: Album) = "${album.secret}|${album.webrtc}|${album.relay}"
+    private fun configuration(album: Album) = "${album.secret}|${album.webrtc}|${album.relay}|${album.trystero}"
     private fun acquire(id: String, worker: Worker) = synchronized(worker) {
         if (worker.stopped || !worker.accepting || !reserve()) throw IOException("Another album is syncing; queued for retry")
         worker.reserved.set(true); activeAlbum = id
@@ -69,7 +70,16 @@ class AutomaticSync(private val library: Library, private val factory: RtcFactor
             val album = library.album(id) ?: return
             status(id, "Waiting for another device")
             val report: (String) -> Unit = { text -> if (!worker.stopped) { status(id, if (text.startsWith("Waiting")) "Waiting for another device" else text); if (worker.reserved.get()) progress(text) } }
-            if (album.webrtc != null) {
+            if (album.trystero != null) {
+                TrysteroTransport(requireNotNull(trystero), album, library.state.value.device, { acquire(id, worker); true }, report).use { connection ->
+                    worker.transport = connection
+                    if (worker.stopped) throw CancellationException()
+                    val caller = connection.awaitConnection()
+                    val session = PeerSession(connection.stream.input, connection.stream.output, library) { report("${connection.path} · ${it.message} · ${it.sent} sent, ${it.received} received") }
+                    if (caller) session.connect(id) else session.accept(id)
+                    connection.finish()
+                }
+            } else if (album.webrtc != null) {
                 val gated = RtcFactory { servers, force, caller, events -> acquire(id, worker); factory.create(servers, force, caller, events) }
                 ManagedSignaling(album, library.state.value.device, gated, report, client()).use { connection ->
                     worker.transport = connection

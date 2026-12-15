@@ -51,7 +51,7 @@ struct NearbyPeer: Identifiable {
     func cancelSync() { automatic.cancelActive(); transport?.close() }
     func connectInternet(albumID: String) {
         guard !busy, let album = library.album(albumID) else { return }
-        guard album.webrtc != nil || album.relay != nil else { status = "Set up internet sharing first"; return }
+        guard album.trystero != nil || album.webrtc != nil || album.relay != nil else { status = "Set up internet sharing first"; return }
         automatic.retry(albumID)
     }
     private func localConfiguration() async throws -> ManagedConfig {

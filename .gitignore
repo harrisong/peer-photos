@@ -12,6 +12,7 @@ node_modules/
 .DS_Store
 coverage/
 web/dist/
+network/dist/
 web/test-results/
 web/playwright-report/
 .env*

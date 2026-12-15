@@ -7,6 +7,7 @@ on:
       - 'web/**'
       - 'relay/**'
       - 'core/**'
+      - 'network/**'
       - 'gradle/**'
       - '*.gradle.kts'
       - 'gradle.properties'
@@ -16,6 +17,7 @@ on:
       - 'web/**'
       - 'relay/**'
       - 'core/**'
+      - 'network/**'
       - 'gradle/**'
       - '*.gradle.kts'
       - 'gradle.properties'
@@ -43,6 +45,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - run: npm --prefix web ci
+      - run: npm --prefix network ci && npm --prefix network run build
       - run: npm --prefix relay ci
       - run: npm --prefix relay test
       - name: Install local TURN server for forced-relay tests

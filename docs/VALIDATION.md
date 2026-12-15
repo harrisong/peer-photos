@@ -37,8 +37,20 @@ against this version as the build and browser suites are run.
   compilation passed. The real APK metadata generated valid `updates.json` for
   both packages. Install permission is present in debug/Sync Test and absent
   from the source/F-Droid release variant.
-- Android instrumentation/iOS XCTest, final browser CI and published artifact checks
-  are recorded below when complete.
+- Native CI [49482269160](https://github.com/harrisong/peer-photos/actions/runs/49482269160)
+  passed all Android build/lint variants, Android instrumentation, iOS build/XCTest
+  and portable Swift checks. An earlier run failed downloading the emulator
+  system image; subsequent native runs passed.
+- Web CI [49482269000](https://github.com/harrisong/peer-photos/actions/runs/49482269000)
+  passed the full suite and deployed commit `7d166ec4764318a69a45e50583057f6328db0679`.
+  Live Chromium verified deletion, database version 2, removal of original bytes,
+  and responsive confirmation controls at 320, 390, 768 and 1400 pixels without
+  page errors.
+- [Android build 37](https://github.com/harrisong/peer-photos/releases/tag/android-build-37)
+  published version code 7 (`0.7.0` and `0.7.0-synctest`). Both downloaded APKs
+  matched SHA256SUMS and their update-index sizes/hashes/build numbers, and passed
+  APK signature verification with the existing certificate
+  `76fd722e5e7a7116e1bf70c32cbd54f1ca19f9e1b5c81ff2c15502bc7662a221`.
 
 ## 0.6.0 verification
 

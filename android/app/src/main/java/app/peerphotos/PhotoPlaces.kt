@@ -1,0 +1,66 @@
+package app.peerphotos
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.peerphotos.core.Photo
+import org.maplibre.android.MapLibre
+import org.maplibre.android.annotations.MarkerOptions
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.Style
+
+@Composable fun PhotoPlaces(photos: List<Photo>, open: (String) -> Unit, modifier: Modifier = Modifier) {
+    val located = photos.filter { it.insights?.location?.valid() == true }
+    if (located.isEmpty()) { Column(modifier.padding(24.dp)) { Text("No GPS-tagged photos yet", style = MaterialTheme.typography.titleLarge); Text("Photos with embedded latitude and longitude appear here after local indexing. Some gallery apps remove GPS tags when sharing files.", Modifier.padding(top = 12.dp)) }; return }
+    val context = LocalContext.current; val owner = LocalLifecycleOwner.current
+    val view = remember { MapLibre.getInstance(context); MapView(context).apply { onCreate(null) } }
+    var map by remember { mutableStateOf<MapLibreMap?>(null) }; var ready by remember { mutableStateOf(false) }
+    val currentOpen by rememberUpdatedState(open)
+    val markerPhotos = remember { mutableMapOf<Long, String>() }
+    DisposableEffect(view, owner) {
+        var active = true; var fallback = false
+        view.getMapAsync { value -> if (active) {
+            map = value
+            value.setOnMarkerClickListener { marker -> markerPhotos[marker.id]?.let(currentOpen); true }
+            view.addOnDidFailLoadingMapListener { if (active && !fallback) { fallback = true; value.setStyle(Style.Builder().fromJson("""{"version":8,"sources":{},"layers":[{"id":"background","type":"background","paint":{"background-color":"#dce4e8"}}]}""")) { if (active) ready = true } } }
+            value.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/liberty")) { if (active) ready = true }
+        } }
+        val observer = LifecycleEventObserver { _, event -> when (event) { Lifecycle.Event.ON_START -> view.onStart(); Lifecycle.Event.ON_RESUME -> view.onResume(); Lifecycle.Event.ON_PAUSE -> view.onPause(); Lifecycle.Event.ON_STOP -> view.onStop(); else -> Unit } }
+        owner.lifecycle.addObserver(observer)
+        onDispose { active = false; owner.lifecycle.removeObserver(observer); view.onPause(); view.onStop(); view.onDestroy() }
+    }
+    val signature = located.joinToString { "${it.info.id}:${it.insights?.location}" }
+    LaunchedEffect(map, ready, signature) {
+        val value = map ?: return@LaunchedEffect; if (!ready) return@LaunchedEffect
+        value.clear(); markerPhotos.clear()
+        val points = located.map { photo ->
+            val location = photo.insights!!.location!!; val point = LatLng(location.latitude, location.longitude)
+            val marker = value.addMarker(MarkerOptions().position(point).title(photo.info.fileName).snippet("%.6f, %.6f".format(location.latitude, location.longitude)))
+            markerPhotos[marker.id] = photo.info.id; point
+        }
+        if (points.size == 1) value.moveCamera(CameraUpdateFactory.newLatLngZoom(points.first(), 13.0))
+        else value.moveCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(points).build(), 48))
+    }
+    Column(modifier.fillMaxSize()) {
+        Text("${located.size} GPS-tagged photos · map tiles load when online", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
+        AndroidView(factory = { view }, modifier = Modifier.fillMaxWidth().weight(1f))
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 200.dp)) { items(located, key = { it.info.id }) { photo ->
+            val location = photo.insights!!.location!!
+            ListItem(modifier = Modifier.clickable { open(photo.info.id) }, headlineContent = { Text(photo.info.fileName) }, supportingContent = { Text("%.6f, %.6f".format(location.latitude, location.longitude) + (location.altitude?.let { " · %.0f m".format(it) } ?: "")) })
+        } }
+    }
+}

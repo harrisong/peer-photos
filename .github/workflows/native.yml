@@ -23,6 +23,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -145,6 +148,7 @@ jobs:
           node-version: '22'
       - run: npm --prefix relay ci
       - run: brew install xcodegen
+      - run: npm --prefix network ci && npm --prefix network run build
       - run: xcodegen generate --spec ios/project.yml --project ios
       - name: Select an available iPhone simulator
         run: |
@@ -159,6 +163,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

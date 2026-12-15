@@ -10,6 +10,7 @@ import Combine
         init(config: Data) { self.config = config }
     }
     private let library: Library
+    private let trystero = TrysteroRuntime()
     private let reserve: () -> Bool; private let release: () -> Void; private let progress: (String) -> Void
     private var workers: [String: Worker] = [:]
     private var monitor: Task<Void, Never>?
@@ -18,6 +19,7 @@ import Combine
         self.library = library; self.reserve = reserve; self.release = release; self.progress = progress
     }
     func start() {
+        trystero.resume()
         guard monitor == nil else { return }
         monitor = Task { [weak self] in while !Task.isCancelled { self?.reconcile(); do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { break } } }
     }
@@ -25,13 +27,14 @@ import Combine
         monitor?.cancel(); monitor = nil
         for worker in workers.values { worker.stopped = true; worker.close?(); worker.task?.cancel() }
         workers = [:]
+        trystero.close()
     }
     func retry(_ id: String) { workers[id]?.next = .distantPast; start() }
     func cancelActive() { if let id = activeAlbum { workers[id]?.close?() } }
-    private func configuration(_ album: Album) -> Data { let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]; return (try? encoder.encode(ConnectionProfile(relay: album.relay, webrtc: album.webrtc))) ?? Data() }
+    private func configuration(_ album: Album) -> Data { let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]; return (try? encoder.encode(ConnectionProfile(relay: album.relay, webrtc: album.webrtc, trystero: album.trystero))) ?? Data() }
     private func reconcile() {
         let catalog = library.snapshot
-        let albums = catalog.albums.filter { $0.value.webrtc != nil || $0.value.relay != nil }
+        let albums = catalog.albums.filter { $0.value.trystero != nil || $0.value.webrtc != nil || $0.value.relay != nil }
         for (id, worker) in workers where albums[id].map(configuration) != worker.config {
             worker.stopped = true; worker.close?(); worker.task?.cancel(); workers.removeValue(forKey: id)
         }
@@ -64,7 +67,10 @@ import Combine
         } }
         do {
             let connection: SyncTransport; let caller: Bool
-            if album.webrtc != nil {
+            if album.trystero != nil {
+                let rtc = try TrysteroTransport(runtime: trystero, album: album, device: library.snapshot.device, reserve: { self.acquire(id, worker) }, progress: report)
+                worker.close = { rtc.close() }; connection = rtc; caller = try await rtc.connect()
+            } else if album.webrtc != nil {
                 let rtc = try ManagedWebRtc(album: album, device: library.snapshot.device, reserve: { self.acquire(id, worker) }, progress: report)
                 worker.close = { rtc.close() }; connection = rtc; caller = try await rtc.connect()
             } else {
@@ -79,6 +85,7 @@ import Combine
                 if caller { try await session.connect(albumID: id) } else { try await session.accept(expectedAlbumID: id) }
             }.value
             if let rtc = connection as? ManagedWebRtc { await rtc.finish() }
+            if let rtc = connection as? TrysteroTransport { try await rtc.finish() }
             succeeded = true
         } catch { if !worker.stopped { states[id] = "\(error.localizedDescription) · Will retry automatically" } }
     }

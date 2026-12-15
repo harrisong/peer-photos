@@ -17,9 +17,15 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         var values = URLResourceValues(); values.isExcludedFromBackup = true; try folder.setResourceValues(values)
         directory = folder; catalogURL = folder.appendingPathComponent("catalog.json")
         var initial = FileManager.default.fileExists(atPath: catalogURL.path) ? try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: catalogURL)) : Catalog()
-        try check((1...2).contains(initial.version), "Update PeerPhotos to open your library")
-        let migrate = initial.version == 1 || initial.photos.values.contains { $0.sharedWith == nil }
-        initial.version = 2
+        try check((1...3).contains(initial.version), "Update PeerPhotos to open your library")
+        let migrate = initial.version < 3 || initial.photos.values.contains { $0.sharedWith == nil }
+        if initial.version < 3 {
+            for id in initial.albums.keys { if var album = initial.albums[id], album.trystero == nil, album.relay == nil, album.webrtc?.localOnly != true {
+                album.trystero = trysteroFrom(album.webrtc); album.webrtc = nil; initial.albums[id] = album
+            } }
+            if initial.internet?.webrtc?.localOnly == false { initial.internet = ConnectionProfile(trystero: trysteroFrom(initial.internet?.webrtc)) }
+        }
+        initial.version = 3
         for id in initial.photos.keys where initial.photos[id]?.sharedWith == nil {
             initial.photos[id]?.sharedWith = Set(initial.albums.values.filter { $0.state.entries[id] != nil }.map(\.id))
             initial.photos[id]?.retained = !initial.albums.values.contains { $0.state.activeIDs.contains(id) }
@@ -83,31 +89,32 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
     func createAlbum(_ title: String) throws -> String {
         let id = newID(); let secret = try PeerPhotosCrypto.randomHex()
         try check(!title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "Give your album a name")
-        try edit { state in state.albums[id] = Album(state: AlbumState(id: id, title: title.limited(120), description: "", createdAt: nowMillis(), revision: Revision(counter: 1, actor: state.device.id), entries: [:]), secret: secret, relay: state.internet?.relay, webrtc: state.internet?.webrtc) }
+        try edit { state in state.albums[id] = Album(state: AlbumState(id: id, title: title.limited(120), description: "", createdAt: nowMillis(), revision: Revision(counter: 1, actor: state.device.id), entries: [:]), secret: secret, relay: state.internet?.relay, webrtc: state.internet?.webrtc, trystero: state.internet?.trystero ?? (state.internet?.relay == nil && state.internet?.webrtc == nil ? TrysteroConfig() : nil)) }
         return id
     }
     func join(_ invite: Invitation) throws -> String {
         try edit { state in
             if var existing = state.albums[invite.album.id] {
                 try check(existing.secret == invite.secret, "Invitation does not match this album")
-                existing.relay = invite.webrtc != nil ? nil : invite.relay ?? existing.relay
-                existing.webrtc = invite.relay != nil ? nil : invite.webrtc ?? existing.webrtc
+                existing.relay = invite.webrtc != nil || invite.trystero != nil ? nil : invite.relay ?? existing.relay
+                existing.webrtc = invite.relay != nil || invite.trystero != nil ? nil : invite.webrtc ?? existing.webrtc
+                existing.trystero = invite.webrtc != nil || invite.relay != nil ? nil : invite.trystero ?? existing.trystero
                 state.albums[invite.album.id] = existing
-            } else { state.albums[invite.album.id] = Album(state: invite.album, secret: invite.secret, relay: invite.relay, webrtc: invite.webrtc) }
+            } else { state.albums[invite.album.id] = Album(state: invite.album, secret: invite.secret, relay: invite.relay, webrtc: invite.webrtc, trystero: invite.trystero ?? (invite.relay == nil && invite.webrtc == nil ? TrysteroConfig() : nil)) }
         }
         return invite.album.id
     }
     func setRelay(_ albumID: String?, relay: RelayConfig?, useForNewAlbums: Bool = false) throws {
         try relay?.validate()
         try edit { state in
-            if let albumID { state.albums[albumID]?.relay = relay; state.albums[albumID]?.webrtc = nil }
+            if let albumID { state.albums[albumID]?.relay = relay; state.albums[albumID]?.webrtc = nil; state.albums[albumID]?.trystero = nil }
             if albumID == nil || useForNewAlbums { state.internet = relay.map { ConnectionProfile(relay: $0) } }
         }
     }
     func setManaged(_ albumID: String?, config: ManagedConfig, useForNewAlbums: Bool = false) throws {
         try config.validate()
         try edit { state in
-            if let albumID { state.albums[albumID]?.webrtc = config; state.albums[albumID]?.relay = nil }
+            if let albumID { state.albums[albumID]?.webrtc = config; state.albums[albumID]?.relay = nil; state.albums[albumID]?.trystero = nil }
             if albumID == nil || useForNewAlbums { state.internet = ConnectionProfile(webrtc: config) }
         }
     }
@@ -122,6 +129,13 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
             }
             try check(album.state.entries.count <= maxAlbumItems, "An album can hold 2,000 photo entries in this release")
             state.albums[albumID] = album
+        }
+    }
+    func setTrystero(_ albumID: String?, config: TrysteroConfig, useForNewAlbums: Bool = false) throws {
+        try config.validate()
+        try edit { state in
+            if let albumID { state.albums[albumID]?.trystero = config; state.albums[albumID]?.relay = nil; state.albums[albumID]?.webrtc = nil }
+            if albumID == nil || useForNewAlbums { state.internet = ConnectionProfile(trystero: config) }
         }
     }
     func renameAlbum(_ id: String, title: String) throws {

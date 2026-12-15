@@ -1,5 +1,31 @@
 import Foundation
 
+struct TrysteroConfig: Codable, Equatable {
+    var strategy = "nostr"; var relayUrls: [String] = []
+    var iceServers = [IceServer(urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"])]
+    var forceRelay = false; var localOnly = false
+    func validate() throws {
+        try check(["nostr", "ws-relay"].contains(strategy) && relayUrls.count <= 8)
+        try check(strategy != "ws-relay" || !relayUrls.isEmpty, "A self-hosted Trystero room needs a relay URL")
+        try check(!localOnly || (strategy == "ws-relay" && iceServers.isEmpty && !forceRelay), "Offline Trystero uses only a local relay and no ICE services")
+        for value in relayUrls {
+            guard let url = URLComponents(string: value) else { throw PeerPhotosError("Invalid Trystero relay URL") }
+            try check(value.utf16.count <= 2048 && !(url.host ?? "").isEmpty && url.user == nil && url.password == nil && url.query == nil && url.fragment == nil && (url.port == nil || (1...65535).contains(url.port!)))
+            try check(localOnly ? url.scheme == "ws" && isLocalIPv4(url.host ?? "") : url.scheme == "wss", "Use a secure relay, or a private IPv4 relay in offline mode")
+        }
+        try check(iceServers.count <= 16); try iceServers.forEach { try $0.validate() }
+        try check(!forceRelay || iceServers.contains(where: \.hasTurn), "Force TURN needs TURN credentials")
+    }
+}
+func trysteroFrom(_ old: ManagedConfig?) -> TrysteroConfig { TrysteroConfig(iceServers: old?.iceServers.isEmpty == false ? old!.iceServers : TrysteroConfig().iceServers, forceRelay: old?.forceRelay ?? false) }
+extension TrysteroConfig {
+    private enum CodingKeys: String, CodingKey { case strategy, relayUrls, iceServers, forceRelay, localOnly }
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self); let defaults = TrysteroConfig()
+        self.init(strategy: try values.decodeIfPresent(String.self, forKey: .strategy) ?? defaults.strategy, relayUrls: try values.decodeIfPresent([String].self, forKey: .relayUrls) ?? [], iceServers: try values.decodeIfPresent([IceServer].self, forKey: .iceServers) ?? defaults.iceServers, forceRelay: try values.decodeIfPresent(Bool.self, forKey: .forceRelay) ?? false, localOnly: try values.decodeIfPresent(Bool.self, forKey: .localOnly) ?? false)
+    }
+}
+
 struct IceServer: Codable, Equatable {
     var urls: [String]
     var username: String? = nil

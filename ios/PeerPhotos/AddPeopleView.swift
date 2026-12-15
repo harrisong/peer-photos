@@ -15,8 +15,9 @@ struct AddPeopleView: View {
                 if let album, let link = try? Invites.webLink(album) {
                     Section {
                         Text("Send an invitation. They open it and tap Join. Photos sync automatically while your apps are open.")
-                        if album.webrtc == nil && album.relay == nil { Button("Set up internet sharing") { configuring = true } }
-                        else { Label(album.webrtc?.localOnly == true ? "Offline Wi-Fi connection included" : "Internet connection included", systemImage: "checkmark.circle.fill").foregroundStyle(.teal) }
+                        if album.trystero == nil && album.webrtc == nil && album.relay == nil { Button("Set up internet sharing") { configuring = true } }
+                        else { Label(album.trystero != nil ? "Trystero discovery included" : album.webrtc?.localOnly == true ? "Offline Wi-Fi connection included" : "Internet connection included", systemImage: "checkmark.circle.fill").foregroundStyle(.teal) }
+                        Button("Edit connection settings") { configuring = true }
                         ShareLink(item: link) { Label("Share invitation", systemImage: "square.and.arrow.up") }
                         Button("Copy link") { UIPasteboard.general.url = link }
                         Button(showQR ? "Hide QR code" : "Show QR code") { showQR.toggle() }
@@ -53,6 +54,6 @@ struct AlbumSyncStatus: View {
     @ObservedObject var automatic: AutomaticSync
     let album: Album
     var body: some View {
-        Text(album.webrtc == nil && album.relay == nil ? "Set up internet sharing to connect automatically" : automatic.states[album.id] ?? "Waiting for another device").font(.footnote).foregroundStyle(.secondary)
+        Text(album.trystero == nil && album.webrtc == nil && album.relay == nil ? "Set up internet sharing to connect automatically" : automatic.states[album.id] ?? "Waiting for another device").font(.footnote).foregroundStyle(.secondary)
     }
 }

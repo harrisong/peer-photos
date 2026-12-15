@@ -4,6 +4,23 @@ plugins {
     kotlin("plugin.serialization")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val installNetworking by tasks.registering(Exec::class) {
+    workingDir(rootProject.file("network"))
+    inputs.files(rootProject.file("network/package.json"), rootProject.file("network/package-lock.json"))
+    outputs.dir(rootProject.file("network/node_modules"))
+    commandLine("npm", "ci")
+}
+val buildNetworking by tasks.registering(Exec::class) {
+    dependsOn(installNetworking)
+    workingDir(rootProject.file("network"))
+    inputs.files(rootProject.fileTree("network/src"), rootProject.file("network/build.mjs"), rootProject.file("network/licenses.mjs"), rootProject.file("network/package-lock.json"), rootProject.file("licenses/maplibre-native.txt"))
+    outputs.dir(rootProject.file("network/dist"))
+    commandLine("npm", "run", "build")
+}
+val bundleNetworking by tasks.registering(Copy::class) {
+    dependsOn(buildNetworking)
+    from(rootProject.file("network/dist")); into(layout.buildDirectory.dir("generated/network-assets/trystero"))
+}
 android {
     namespace = "app.peerphotos"
     compileSdk = 35
@@ -11,8 +28,8 @@ android {
         applicationId = "app.peerphotos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.7.0"
+        versionCode = 8
+        versionName = "0.8.0"
         buildConfigField("boolean", "GITHUB_UPDATES", "false")
         manifestPlaceholders["githubBuild"] = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull() ?: 0
         manifestPlaceholders["appLabel"] = "PeerPhotos"
@@ -20,6 +37,7 @@ android {
     }
     buildFeatures { compose = true; buildConfig = true }
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("protocol/fixtures"))
+    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/network-assets"))
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -47,6 +65,7 @@ android {
         }
     }
 }
+tasks.named("preBuild") { dependsOn(bundleNetworking) }
 dependencies {
     implementation(project(":core"))
     implementation(platform("androidx.compose:compose-bom:2025.04.01"))
@@ -66,6 +85,7 @@ dependencies {
     implementation("io.coil-kt:coil-video:2.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.github.webrtc-sdk:android:150.7871.10")
+    implementation("org.maplibre.gl:android-sdk:12.3.1")
     implementation("com.google.zxing:core:3.5.3")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

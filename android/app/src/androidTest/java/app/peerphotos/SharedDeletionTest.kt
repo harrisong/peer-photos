@@ -80,7 +80,7 @@ class SharedDeletionTest {
         val installed = AppUpdater.installedIdentity(context)
         val archive = context.packageManager.getPackageArchiveInfo(context.applicationInfo.sourceDir, AppUpdater.packageFlags())!!
         assertEquals(installed, AppUpdater.identity(archive))
-        assertEquals("app.peerphotos", installed.packageName); assertEquals(7L, installed.versionCode)
+        assertEquals("app.peerphotos", installed.packageName); assertEquals(BuildConfig.VERSION_CODE.toLong(), installed.versionCode)
         assertTrue(installed.signers.isNotEmpty())
     }
 }

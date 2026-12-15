@@ -46,8 +46,8 @@ fun requireHash(value: String) = require(value.matches(Regex("[a-f0-9]{64}"))) {
         return (if (revision >= remote.revision) this else remote).copy(entries = result)
     }
 }
-@Serializable data class Album(val state: AlbumState, val secret: String, val peers: Map<String, PeerCopy> = emptyMap(), val relay: RelayConfig? = null, val webrtc: ManagedConfig? = null)
-@Serializable data class ConnectionProfile(val relay: RelayConfig? = null, val webrtc: ManagedConfig? = null)
+@Serializable data class Album(val state: AlbumState, val secret: String, val peers: Map<String, PeerCopy> = emptyMap(), val relay: RelayConfig? = null, val webrtc: ManagedConfig? = null, val trystero: TrysteroConfig? = null)
+@Serializable data class ConnectionProfile(val relay: RelayConfig? = null, val webrtc: ManagedConfig? = null, val trystero: TrysteroConfig? = null)
 @Serializable data class PhotoInfo(
     val id: String, val fileName: String, val mimeType: String,
     val width: Int, val height: Int, val size: Int, val takenAt: Long, val caption: String = "",
@@ -66,14 +66,15 @@ fun requireHash(value: String) = require(value.matches(Regex("[a-f0-9]{64}"))) {
     val archived: Boolean = false, val trashedAt: Long? = null, val copies: Map<String, PeerCopy> = emptyMap(),
     // Local grants prevent remote hash claims from exposing/deleting an unrelated private copy.
     val sharedWith: Set<String>? = null, val retained: Boolean = false,
+    val insights: MediaInsights? = null,
 )
 @Serializable data class Catalog(
-    val version: Int = 2, val device: Device = Device(),
+    val version: Int = 3, val device: Device = Device(),
     val albums: Map<String, Album> = emptyMap(), val photos: Map<String, Photo> = emptyMap(),
     val internet: ConnectionProfile? = null,
     val pendingPurges: Set<String> = emptySet(),
 )
-@Serializable data class Invitation(val version: Int = 1, val album: AlbumState, val secret: String, val relay: RelayConfig? = null, val webrtc: ManagedConfig? = null)
+@Serializable data class Invitation(val version: Int = 1, val album: AlbumState, val secret: String, val relay: RelayConfig? = null, val webrtc: ManagedConfig? = null, val trystero: TrysteroConfig? = null)
 @Serializable data class Inventory(val device: Device, val album: AlbumState, val photos: List<PhotoInfo>, val capabilities: List<String> = emptyList()) {
     fun validate() {
         device.validate(); album.validate(); require(photos.size <= MAX_ALBUM_ITEMS)

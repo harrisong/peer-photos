@@ -4,7 +4,7 @@ import { activeIds, deviceSchema, limited, managedSchema, MAX_ALBUM_ITEMS, MAX_P
 import { hash, randomHex } from '../core/crypto';
 import type { Repository } from '../core/session';
 import type { ManagedConfigInput } from '../core/models';
-import { purgedIds, SHARED_DELETE_CAPABILITY } from '../core/models';
+import { purgedIds, SHARED_DELETE_CAPABILITY, trysteroSchema, type TrysteroConfig, type MediaInsights } from '../core/models';
 
 interface VaultDB extends DBSchema {
   state: { key: string; value: Catalog | number };
@@ -33,7 +33,7 @@ export class BrowserLibrary implements Repository {
     // Keep the database name and original stores, upgrading the connection version in place.
     let connection: IDBPDatabase<VaultDB> | undefined; let blocked = false;
     const db = await new Promise<IDBPDatabase<VaultDB>>((resolve, reject) => {
-      void openDB<VaultDB>('peerphotos-browser-v1', 2, {
+      void openDB<VaultDB>('peerphotos-browser-v1', 3, {
         upgrade(db, oldVersion) { if (oldVersion < 1) { db.createObjectStore('state'); db.createObjectStore('originals'); db.createObjectStore('thumbnails'); } },
         blocked() { blocked = true; reject(new Error('Close other PeerPhotos tabs, then tap Try again to upgrade your library.')); },
         blocking() { connection?.close(); },
@@ -42,14 +42,19 @@ export class BrowserLibrary implements Repository {
     const tx = db.transaction('state', 'readwrite');
     let catalog = await tx.store.get('catalog') as Catalog | undefined;
     if (!catalog) {
-      catalog = { version: 2, device: { id: crypto.randomUUID(), name: 'My laptop' }, albums: {}, photos: {} };
+      catalog = { version: 3, device: { id: crypto.randomUUID(), name: 'My laptop' }, albums: {}, photos: {} };
       await tx.store.put(catalog, 'catalog'); await tx.store.put(0, 'revision');
     }
-    if (catalog.version !== 1 && catalog.version !== 2) { tx.abort(); throw new Error('This library needs a newer PeerPhotos version.'); }
+    if (![1, 2, 3].includes(catalog.version)) { tx.abort(); throw new Error('This library needs a newer PeerPhotos version.'); }
     deviceSchema.parse(catalog.device);
     let revision = (await tx.store.get('revision') as number | undefined) ?? 0;
     // Retire the old opt-out. Configured albums always sync while foregrounded.
-    let migrated = catalog.version === 1; catalog.version = 2;
+    let migrated = catalog.version < 3;
+    if (catalog.version < 3) {
+      for (const album of Object.values(catalog.albums)) if (!album.trystero && !album.relay && !album.webrtc?.localOnly) { album.trystero = trysteroFrom(album.webrtc); album.webrtc = null; }
+      if (catalog.internet?.webrtc && !catalog.internet.webrtc.localOnly) catalog.internet = { trystero: trysteroFrom(catalog.internet.webrtc) };
+    }
+    catalog.version = 3;
     for (const album of Object.values(catalog.albums)) {
       if ('autoSync' in album) { delete (album as typeof album & { autoSync?: unknown }).autoSync; migrated = true; }
     }
@@ -158,7 +163,7 @@ export class BrowserLibrary implements Repository {
     const id = crypto.randomUUID(); const secret = randomHex();
     await this.mutate(draft => {
       if (!title.trim()) throw new Error('Give the album a name');
-      draft.albums[id] = { state: { id, title: limited(title.trim(), 120), description: '', createdAt: Date.now(), revision: { counter: 1, actor: draft.device.id }, entries: {} }, secret, peers: {}, relay: draft.internet?.relay, webrtc: draft.internet?.webrtc };
+      draft.albums[id] = { state: { id, title: limited(title.trim(), 120), description: '', createdAt: Date.now(), revision: { counter: 1, actor: draft.device.id }, entries: {} }, secret, peers: {}, relay: draft.internet?.relay, webrtc: draft.internet?.webrtc, trystero: draft.internet?.trystero ?? (!draft.internet?.relay && !draft.internet?.webrtc ? trysteroSchema.parse({}) : null) };
     });
     return id;
   }
@@ -166,7 +171,11 @@ export class BrowserLibrary implements Repository {
     await this.mutate(draft => {
       const old = draft.albums[invitation.album.id];
       if (old && old.secret !== invitation.secret) throw new Error('This invitation conflicts with your existing album');
-      draft.albums[invitation.album.id] = old ? { ...old, relay: invitation.webrtc ? null : invitation.relay ?? old.relay, webrtc: invitation.relay ? null : invitation.webrtc ?? old.webrtc } : { state: invitation.album, secret: invitation.secret, peers: {}, relay: invitation.relay, webrtc: invitation.webrtc };
+      draft.albums[invitation.album.id] = old ? { ...old,
+        relay: invitation.webrtc || invitation.trystero ? null : invitation.relay ?? old.relay,
+        webrtc: invitation.relay || invitation.trystero ? null : invitation.webrtc ?? old.webrtc,
+        trystero: invitation.relay || invitation.webrtc ? null : invitation.trystero ?? old.trystero,
+      } : { state: invitation.album, secret: invitation.secret, peers: {}, relay: invitation.relay, webrtc: invitation.webrtc, trystero: invitation.trystero ?? (!invitation.relay && !invitation.webrtc ? trysteroSchema.parse({}) : null) };
     });
     return invitation.album.id;
   }
@@ -178,12 +187,18 @@ export class BrowserLibrary implements Repository {
   }
   async setRelay(albumId: string | undefined, config: RelayConfig | null, useForNewAlbums = false): Promise<void> {
     if (config) relaySchema.parse(config);
-    await this.mutate(draft => { if (albumId) { const album = draft.albums[albumId]; if (!album) throw new Error('Album not found'); album.relay = config; album.webrtc = null; } if (!albumId || useForNewAlbums) draft.internet = config ? { relay: config } : null; });
+    await this.mutate(draft => { if (albumId) { const album = draft.albums[albumId]; if (!album) throw new Error('Album not found'); album.relay = config; album.webrtc = null; album.trystero = null; } if (!albumId || useForNewAlbums) draft.internet = config ? { relay: config } : null; });
     }
   async setManaged(albumId: string | undefined, value: ManagedConfigInput, useForNewAlbums = false): Promise<void> {
     const config = managedSchema.parse(value);
-    await this.mutate(draft => { if (albumId) { const album = draft.albums[albumId]; if (!album) throw new Error('Album not found'); album.webrtc = config; album.relay = null; } if (!albumId || useForNewAlbums) draft.internet = { webrtc: config }; });
+    await this.mutate(draft => { if (albumId) { const album = draft.albums[albumId]; if (!album) throw new Error('Album not found'); album.webrtc = config; album.relay = null; album.trystero = null; } if (!albumId || useForNewAlbums) draft.internet = { webrtc: config }; });
+    }
+  async setTrystero(albumId: string | undefined, value: TrysteroConfig, useForNewAlbums = false): Promise<void> {
+    const config = trysteroSchema.parse(value);
+    await this.mutate(draft => { if (albumId) { const album = draft.albums[albumId]; if (!album) throw new Error('Album not found'); album.trystero = config; album.webrtc = null; album.relay = null; } if (!albumId || useForNewAlbums) draft.internet = { trystero: config }; });
   }
+  async saveInsights(id: string, insights: MediaInsights): Promise<void> { await this.mutate(draft => { const photo = draft.photos[id]; if (photo && !photo.insights) photo.insights = insights; }); }
+  async resetInsights(id: string): Promise<void> { await this.mutate(draft => { if (draft.photos[id]) delete draft.photos[id].insights; }); }
   async changeMembership(albumId: string, ids: string[], present: boolean): Promise<void> { await this.mutate(draft => setMembership(draft, albumId, ids, present)); }
   async deleteAlbum(id: string): Promise<void> { await this.mutate(draft => { delete draft.albums[id]; for (const photo of Object.values(draft.photos)) if (photo.sharedWith?.includes(id)) photo.retained = true; }); }
   async deleteForEveryone(albumId: string, ids: string[]): Promise<void> {
@@ -263,6 +278,7 @@ export class BrowserLibrary implements Repository {
 }
 
 function freshPhoto(info: PhotoInfo): Photo { return { info, importedAt: Date.now(), favorite: false, archived: false, trashedAt: null, copies: {}, sharedWith: [], retained: false }; }
+function trysteroFrom(old?: ManagedConfig | null): TrysteroConfig { return { strategy: 'nostr', relayUrls: [], iceServers: old?.iceServers.length ? old.iceServers : trysteroSchema.parse({}).iceServers, forceRelay: old?.forceRelay ?? false, localOnly: false }; }
 function applyPurges(catalog: Catalog, albumId: string, ids: string[], requestedHere: boolean): string[] {
   const used = new Set(Object.values(catalog.albums).flatMap(album => activeIds(album.state)));
   const removed = ids.filter(id => { const photo = catalog.photos[id]; return photo && !used.has(id) && photo.sharedWith?.includes(albumId) && (requestedHere || !photo.retained); });

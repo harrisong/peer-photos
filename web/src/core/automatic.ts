@@ -47,8 +47,8 @@ export class AutomaticSync {
       }
       this.leader = true;
     }
-    const albums = Object.values(this.library.catalog.albums).filter(album => album.webrtc || album.relay);
-    const configs = new Map(albums.map(album => [album.state.id, JSON.stringify([album.secret, album.webrtc, album.relay])]));
+    const albums = Object.values(this.library.catalog.albums).filter(album => album.trystero || album.webrtc || album.relay);
+    const configs = new Map(albums.map(album => [album.state.id, JSON.stringify([album.secret, album.webrtc, album.relay, album.trystero])]));
     for (const [id, worker] of this.workers) if (configs.get(id) !== worker.config) { worker.stopped = true; worker.unsubscribe(); worker.controller.cancel(); this.workers.delete(id); }
     for (const album of albums) {
       const id = album.state.id;

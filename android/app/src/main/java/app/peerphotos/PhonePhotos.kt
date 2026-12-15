@@ -43,6 +43,7 @@ object PhonePhotos {
         else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
     fun canRead(context: Context) = permissions().any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
+    fun importPermissions() = permissions() + if (Build.VERSION.SDK_INT >= 29) arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION) else emptyArray()
     fun limited(context: Context) = Build.VERSION.SDK_INT >= 33 && (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED)
     fun folders(context: Context): List<PhoneFolder> {
         val result = linkedMapOf<String, String>()
@@ -77,6 +78,7 @@ object PhonePhotos {
     var error by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf(emptySet<Uri>()) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted = PhonePhotos.canRead(context); revision++ }
+    val metadataPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { add(selected.toList()); selected = emptySet() }
     DisposableEffect(context, lifecycle) {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) { override fun onChange(selfChange: Boolean) { revision++ } }
         context.contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
@@ -101,13 +103,16 @@ object PhonePhotos {
         if (!granted) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Browse photos and videos in Camera, Screenshots and other folders. Choose items to add; browsing does not share them.")
-                Button(onClick = { permission.launch(PhonePhotos.permissions()) }) { Text("Allow photo access") }
+                Button(onClick = { permission.launch(PhonePhotos.importPermissions()) }) { Text("Allow photo access") }
                 OutlinedButton(onClick = systemPicker) { Text("Choose with Android photo picker") }
             }
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${selected.size} selected · up to 50", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                Button(enabled = selected.isNotEmpty(), onClick = { add(selected.toList()); selected = emptySet() }) { Text("Add photos") }
+                Button(enabled = selected.isNotEmpty(), onClick = {
+                    if (Build.VERSION.SDK_INT >= 29 && ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_MEDIA_LOCATION) != PackageManager.PERMISSION_GRANTED) metadataPermission.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
+                    else { add(selected.toList()); selected = emptySet() }
+                }) { Text("Add photos") }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
                 if (PhonePhotos.limited(context)) TextButton(onClick = { permission.launch(PhonePhotos.permissions()) }) { Text("Manage selected-photo access") }
