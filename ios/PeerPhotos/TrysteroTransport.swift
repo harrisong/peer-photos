@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import WebKit
+import UIKit
 
 /// Serves only packaged networking code on loopback, giving WKWebView a secure localhost origin.
 private final class NetworkingAssets: @unchecked Sendable {
@@ -10,7 +11,7 @@ private final class NetworkingAssets: @unchecked Sendable {
     func start(ready: @escaping (UInt16) -> Void, failure: @escaping (String) -> Void) throws {
         guard let url = Bundle.main.url(forResource: "trystero", withExtension: "js") else { throw PeerPhotosError("Bundled Trystero runtime is missing") }
         let script = try Data(contentsOf: url)
-        let html = Data("<!doctype html><meta charset=utf-8><script src='/trystero.js'></script>".utf8)
+        let html = Data("<!doctype html><meta charset=utf-8><style>html,body{margin:0;background:transparent}</style><script src='/trystero.js'></script>".utf8)
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         let listener = try NWListener(using: parameters); self.listener = listener
@@ -74,7 +75,15 @@ private final class NetworkingAssets: @unchecked Sendable {
         self.port = port
         let config = WKWebViewConfiguration(); config.websiteDataStore = .nonPersistent()
         config.userContentController.add(self, name: "peerphotos")
-        let web = WKWebView(frame: .zero, configuration: config); web.navigationDelegate = self; self.web = web
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: config)
+        web.navigationDelegate = self; web.isOpaque = false; web.backgroundColor = .clear
+        web.isUserInteractionEnabled = false; web.accessibilityElementsHidden = true; web.scrollView.backgroundColor = .clear
+        self.web = web
+        // WebKit can suspend an unattached view even while the app is foregrounded.
+        // Keep the networking document in the active window; it has no visible UI.
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.filter { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }.flatMap(\.windows).first(where: \.isKeyWindow)
+        if let window { web.frame.origin = CGPoint(x: window.safeAreaInsets.left, y: window.safeAreaInsets.top); window.addSubview(web) }
         web.load(URLRequest(url: URL(string: "http://localhost:\(port)/index.html")!))
     }
     private func send(_ value: [String: Any]) {
@@ -94,12 +103,14 @@ private final class NetworkingAssets: @unchecked Sendable {
         decisionHandler(url?.host == "localhost" && url?.port == port.map(Int.init) && url?.path == "/index.html" ? .allow : .cancel)
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { fail("Networking process stopped. Reopen PeerPhotos to reconnect.") }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { fail(error.localizedDescription) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fail(error.localizedDescription) }
     private func fail(_ message: String) { for (id, listener) in listeners { listener(["type": "error", "id": id, "message": message]) } }
     func close() {
         active = false
         fail("Sync cancelled"); listeners.removeAll(); pending.removeAll(); ready = false
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "peerphotos")
-        web?.stopLoading(); web = nil; assets?.stop(); assets = nil; port = nil
+        web?.stopLoading(); web?.removeFromSuperview(); web = nil; assets?.stop(); assets = nil; port = nil
     }
 }
 

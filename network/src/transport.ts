@@ -55,9 +55,15 @@ export class TrysteroTransport {
       if (this.queued + bytes.length > maximumQueue) return this.fail(new Error('Peer exceeded the receive buffer limit'));
       this.queue.push(bytes); this.queued += bytes.length; this.wake?.();
     });
-    room.onPeerJoin(({ peerId }) => { void this.offer(peerId).catch(error => this.fail(error)); });
+    room.onPeerJoin(({ peerId }) => { this.progress('Trystero peer connected; preparing album sync'); void this.offer(peerId).catch(error => this.fail(error)); });
     room.onPeerLeave(({ peerId }) => { if (peerId === this.peer) this.fail(new Error('The other device disconnected')); });
-    room.onError(error => { if (error.code === 'identity-failed' || (error.code === 'relay-failed' && !this.connected)) this.fail(new Error(error.message)); });
+    room.onError(error => {
+      if (error.code === 'identity-failed' || (error.code === 'relay-failed' && !this.connected)) this.fail(new Error(error.message));
+      else if (!this.connected && ['peer-connect-failed', 'handshake-failed'].includes(error.code)) {
+        this.progress(`Trystero connection attempt: ${error.message}`);
+        this.after(3000, () => { if (!this.connected && !Object.keys(room.getPeers()).length) this.fail(new Error(error.message)); });
+      }
+    });
     this.after(330000, () => { if (!this.connected) this.fail(new Error('No album member is available yet. Keep the other app open.')); });
     this.self = (await room.getSelf()).peerId;
     this.progress(config.localOnly ? 'Waiting for an album member on local Wi-Fi' : 'Waiting for an album member through Trystero');

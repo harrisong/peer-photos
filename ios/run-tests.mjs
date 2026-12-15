@@ -17,4 +17,7 @@ try {
   execFileSync('xcrun', ['simctl', 'spawn', id, 'launchctl', 'setenv', 'PEERPHOTOS_TRYSTERO_URL', trystero.url]);
   const child = spawn('xcodebuild', ['-project', 'ios/PeerPhotos.xcodeproj', '-scheme', 'PeerPhotos', '-destination', `platform=iOS Simulator,id=${id}`, 'CODE_SIGNING_ALLOWED=NO', 'test'], { stdio: 'inherit', env: { ...process.env, TEST_RUNNER_PEERPHOTOS_SIGNAL_URL: fixture.url, PEERPHOTOS_SIGNAL_URL: fixture.url, SIMCTL_CHILD_PEERPHOTOS_SIGNAL_URL: fixture.url, PEERPHOTOS_TRYSTERO_URL: trystero.url, TEST_RUNNER_PEERPHOTOS_TRYSTERO_URL: trystero.url, SIMCTL_CHILD_PEERPHOTOS_TRYSTERO_URL: trystero.url } });
   process.exitCode = await new Promise((resolve, reject) => { child.on('error', reject); child.on('exit', code => resolve(code ?? 1)); });
-} finally { await fixture.close(); await trystero.close(); }
+} finally {
+  console.log('Trystero fixture message counts:', trystero.messages.reduce((counts, message) => { counts[message.type ?? message[0]] = (counts[message.type ?? message[0]] ?? 0) + 1; return counts; }, {}));
+  await fixture.close(); await trystero.close();
+}

@@ -34,6 +34,21 @@ against this version as the build and browser suites are run.
   detection/GPS extraction and rotated/zero-coordinate fixtures. Final main-branch
   publication checks are recorded after deployment.
 
+## Published 0.8.0 web verification
+
+- Main-branch web CI [49496274185](https://github.com/harrisong/peer-photos/actions/runs/49496274185)
+  passed and deployed `3bf8919cd13c5e2358d33c8b523c1bef08b19cca`.
+- A fresh Chromium session on the live site verified HTTP 200, a detected face
+  overlay, GPS map coordinates, a 390-pixel mobile layout, and a version-4
+  invitation using default Nostr discovery. No page errors or vision analytics
+  requests were observed.
+- Main native run `49496274028` passed Android builds/instrumentation and
+  published Android build 41. Its iOS run encountered an intermittent Trystero
+  connection timeout after two successful branch runs. The WKWebView networking
+  runtime is now attached transparently to the active app window to avoid
+  off-window suspension; navigation errors and peer-connection failures are
+  reported promptly. This lifecycle change is undergoing native revalidation.
+
 ## 0.7.0 verification
 
 - Browser: 19 unit tests and TypeScript/production build passed. New storage

@@ -23,8 +23,8 @@ final class InsightsAndTrysteroTests: XCTestCase {
         try a.savePhoto(PhotoInfo(id: hash, fileName: "original.jpg", mimeType: "image/jpeg", width: 100, height: 100, size: bytes.count, takenAt: 1700000000000, caption: ""), bytes: bytes, peer: a.snapshot.device)
         try a.changeMembership(id, ids: [hash], present: true)
         let runtimeA = TrysteroRuntime(); let runtimeB = TrysteroRuntime()
-        let first = try TrysteroTransport(runtime: runtimeA, album: a.album(id)!, device: a.snapshot.device, reserve: { true }, progress: { _ in })
-        let second = try TrysteroTransport(runtime: runtimeB, album: b.album(id)!, device: b.snapshot.device, reserve: { true }, progress: { _ in })
+        let first = try TrysteroTransport(runtime: runtimeA, album: a.album(id)!, device: a.snapshot.device, reserve: { true }, progress: { print("Trystero A: \($0)") })
+        let second = try TrysteroTransport(runtime: runtimeB, album: b.album(id)!, device: b.snapshot.device, reserve: { true }, progress: { print("Trystero B: \($0)") })
         defer { first.close(); second.close(); runtimeA.close(); runtimeB.close() }
         async let readyA = first.connect(); async let readyB = second.connect(); let roles = try await (readyA, readyB)
         XCTAssertNotEqual(roles.0, roles.1)
