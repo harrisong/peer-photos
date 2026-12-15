@@ -79,6 +79,11 @@ so a late background result cannot recreate an item deleted for everyone.
 Derived annotations are not extra inventory fields; recipients analyze their
 own copy of the original.
 
+Web OSM tile requests send the app's origin as their HTTP Referer, retain normal
+browser caching and request tiles for the viewed map only. GPS indexing updates
+markers without automatically panning through new regions; **Show all locations**
+fits the viewport when requested. Tiles are not included in offline prefetching.
+
 ## Building
 
 Node 22+ is required for the bundled networking code. Android's Gradle pre-build

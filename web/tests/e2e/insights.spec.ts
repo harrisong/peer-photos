@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { hash } from './helpers.mjs';
+import { hash, png } from './helpers.mjs';
 
 test('local face detection and EXIF GPS indexing survive reload and render map coordinates', async ({ page }) => {
   test.setTimeout(90000);
@@ -58,4 +58,30 @@ test('face analysis makes no third-party or analytics requests', async ({ page }
   await expect(page.getByLabel('Local image analysis')).toContainText(/[1-9]\d* faces? detected/, { timeout: 60000 });
   await page.clock.fastForward(61000);
   expect(external).toEqual([]);
+});
+
+test('map tile requests identify the site without leaking private URL data', async ({ page }) => {
+  const requests: { url: string; referer?: string }[] = [];
+  await page.route('https://tile.openstreetmap.org/**', async route => {
+    requests.push({ url: route.request().url(), referer: route.request().headers()['referer'] });
+    await route.fulfill({ contentType: 'image/png', body: png(1, 32, 32), headers: { 'Cache-Control': 'public, max-age=604800' } });
+  });
+  await page.goto('/?private-query=secret#private-fragment=secret');
+  await page.locator('#import-photos').setInputFiles({ name: 'Map-policy.jpg', mimeType: 'image/jpeg', buffer: readFileSync(resolve('../protocol/fixtures/face-gps.jpg')) });
+  await page.getByRole('button', { name: 'View Map-policy.jpg' }).click();
+  await page.getByRole('button', { name: /View map/ }).click();
+  await expect.poll(() => requests.length).toBeGreaterThan(0);
+  expect(requests.every(request => request.referer === 'http://127.0.0.1:4173/')).toBe(true);
+  expect(requests.every(request => /^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/.test(request.url))).toBe(true);
+  await expect(page.locator('.leaflet-control-attribution')).toContainText('OpenStreetMap');
+  await expect(page.getByRole('button', { name: 'Show all locations' })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close dialog' }).click();
+  await page.getByRole('button', { name: 'Places', exact: true }).click();
+  await expect(page.getByLabel('Photo locations map')).toBeVisible();
+  const initialTiles = new Set(requests.map(request => request.url)); const initialCount = requests.length;
+  await page.locator('#import-photos').setInputFiles({ name: 'Far-away.jpg', mimeType: 'image/jpeg', buffer: readFileSync(resolve('../protocol/fixtures/zero-gps.jpg')) });
+  await expect(page.locator('.place-list')).toContainText('0.00000, 0.00000');
+  expect(requests.slice(initialCount).every(request => initialTiles.has(request.url))).toBe(true);
+  await page.getByRole('button', { name: 'Show all locations' }).click();
+  await expect.poll(() => requests.some(request => !initialTiles.has(request.url))).toBe(true);
 });
