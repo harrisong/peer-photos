@@ -31,7 +31,7 @@ export function App() {
   return <LibraryApp library={library} />;
 }
 
-function BrandMark() { return <span className="brand-mark" aria-hidden="true"><i /><i /><i /><i /></span>; }
+function BrandMark() { return <img src={`${import.meta.env.BASE_URL}icon.svg`} width="34" height="34" alt="" aria-hidden="true" />; }
 
 function LibraryApp({ library }: { library: BrowserLibrary }) {
   const { catalog } = useSyncExternalStore(library.subscribe, library.getSnapshot);

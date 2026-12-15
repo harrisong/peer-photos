@@ -2,6 +2,7 @@
 
 ## 0.9.0
 
+- Refreshed the original app logo with layered photo cards, an indigo sky and mint sun. Added matching web, iOS, Android adaptive/themed and store icons with editable Apache-2.0 SVG sources.
 - Added automatic on-device face grouping and People galleries on Android, iOS and web. Name people once and find their photos with local name search.
 - Added per-face reassignment, separate-person correction and group merging. Manual corrections take precedence over in-flight matching.
 - Bundled aligned 128-dimensional face descriptors and landmark/recognition models for offline matching. Names, descriptors and assignments remain local; originals and encrypted transfers are unchanged.

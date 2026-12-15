@@ -2,7 +2,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; min-height: 100svh; display: grid; place-items: center; padding: 28px; }
 main { max-width: 460px; text-align: center; }
-.mark { width: 88px; height: 88px; margin: auto auto 32px; display: grid; place-items: center; border-radius: 28px; background: #e6e9ff; color: #4d5edb; font-size: 60px; }
+.mark { width: 88px; height: 88px; margin: auto auto 32px; display: block; }
 .eyebrow { font-size: 12px; letter-spacing: .18em; font-weight: 700; color: #646d8a; }
 h1 { font-size: clamp(32px, 7vw, 46px); line-height: 1.12; letter-spacing: -.04em; margin: 18px 0; overflow-wrap: anywhere; }
 p { line-height: 1.65; color: #626a81; }

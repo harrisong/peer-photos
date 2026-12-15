@@ -1,1 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108"><rect width="108" height="108" rx="26" fill="#f7f7fc"/><rect x="24" y="24" width="28" height="28" rx="7" fill="#5364de"/><rect x="56" y="24" width="28" height="28" rx="7" fill="#f3b664"/><rect x="24" y="56" width="28" height="28" rx="7" fill="#66b69c"/><rect x="56" y="56" width="28" height="28" rx="7" fill="#d78096"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title description">
+  <title id="title">PeerPhotos</title>
+  <desc id="description">Overlapping photo cards with an indigo sky, open white landscape, and mint sun.</desc>
+  <rect id="background" width="128" height="128" rx="30" fill="#F1F0FF"/>
+  <g id="mark">
+    <path fill="#A8A6F5" d="M35 24 L79 29 Q90 30 89 41 L84 83 Q83 94 72 93 L28 88 Q17 87 18 76 L23 34 Q24 23 35 24 Z"/>
+    <path fill="#5357E8" d="M54 35 H84 Q102 35 102 53 V85 Q102 103 84 103 H54 Q36 103 36 85 V53 Q36 35 54 35 Z"/>
+    <path fill="#91F2CE" d="M88 55 A7 7 0 1 1 74 55 A7 7 0 1 1 88 55 Z"/>
+    <path fill="#FFFFFF" d="M36 83 L54 65 Q57 62 60 65 L74 79 L81 72 Q84 69 87 72 L102 87 Q101 103 84 103 H54 Q36 103 36 85 Z"/>
+  </g>
+</svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>PeerPhotos monochrome mark</title>
+  <g id="mark">
+    <path fill="none" stroke="#000000" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" d="M28 85 L25 85 Q19 84 20 76 L25 35 Q26 27 34 28 L78 33"/>
+    <path fill="#000000" fill-rule="evenodd" d="M54 35 H84 Q102 35 102 53 V85 Q102 103 84 103 H54 Q36 103 36 85 V53 Q36 35 54 35 Z M88 55 A7 7 0 1 1 74 55 A7 7 0 1 1 88 55 Z M44 84 L57 71 L74 88 L84 78 L94 88 Q92 95 84 95 H54 Q46 95 44 88 Z"/>
+  </g>
+</svg>
