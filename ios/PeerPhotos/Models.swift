@@ -86,6 +86,7 @@ struct Photo: Codable, Identifiable {
     var sharedWith: Set<String>? = nil; var retained: Bool? = nil
     var insights: MediaInsights? = nil
     var faceIndex: FaceIndex? = nil
+    var deviceAssetID: String? = nil
     var id: String { info.id }
 }
 struct GeoPoint: Codable, Equatable {

@@ -23,7 +23,7 @@ Pictures or other filesystem folder.
 
 | Capability | Implementation |
 | --- | --- |
-| Native photo library | Android phone-photo folders/selected-photo access, system multi-select pickers, original bytes copied into private storage |
+| Native photo library | The Photos tab shows accessible Android and iPhone photos alongside saved photos, newest first. Browsing does not copy originals or add them to an album. |
 | Timeline | Date grouping, lazy photo grids, local thumbnails, full-screen swipe/pinch viewer |
 | Organization | Shared albums, album rename, add/remove existing photos, favorites, archive, recoverable local trash |
 | Search | Filename, caption, date, album and person name; entirely local |

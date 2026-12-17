@@ -225,7 +225,7 @@ class Library(private val context: Context, storageDirectory: File = File(contex
                     // container epoch. Use import time for dates outside our wire range.
                     val captured = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)?.let { value -> runCatching { SimpleDateFormat("yyyyMMdd'T'HHmmss.SSSX", Locale.US).apply { isLenient = false }.parse(value)?.time }.getOrNull() }?.takeIf { it in 0..8_640_000_000_000_000 } ?: System.currentTimeMillis()
                     val info = PhotoInfo(Crypto.hash(bytes), name.limited(240), mime, width, height, bytes.size, captured)
-                    storePhoto(info, bytes, state.value.device, albumId); changePhoto(info.id) { it.copy(trashedAt = null) }
+                    storePhoto(info, bytes, state.value.device, albumId); changePhoto(info.id) { it.copy(trashedAt = null, deviceUri = deviceUri(uri) ?: it.deviceUri) }
                     if (albumId != null) changeMembership(albumId, setOf(info.id), true)
                 } finally { metadata.release() }
             } finally { temporary.delete() }
@@ -237,8 +237,13 @@ class Library(private val context: Context, storageDirectory: File = File(contex
         val date = exif?.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)?.let { runCatching { SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).parse(it)?.time }.getOrNull() }?.takeIf { it in 0..8_640_000_000_000_000 } ?: System.currentTimeMillis()
         val info = PhotoInfo(Crypto.hash(bytes), name.limited(240), context.contentResolver.getType(uri) ?: dimensions.outMimeType ?: "image/jpeg", dimensions.outWidth, dimensions.outHeight, bytes.size, date)
         storePhoto(info, bytes, state.value.device, albumId)
-        changePhoto(info.id) { it.copy(trashedAt = null) }
+        changePhoto(info.id) { it.copy(trashedAt = null, deviceUri = deviceUri(uri) ?: it.deviceUri) }
         if (albumId != null) changeMembership(albumId, setOf(info.id), true)
+    }
+    private fun deviceUri(uri: Uri): String? {
+        if (uri.authority != MediaStore.AUTHORITY || uri.pathSegments.firstOrNull() != "external") return null
+        val id = uri.lastPathSegment?.toLongOrNull() ?: return null
+        return android.content.ContentUris.withAppendedId(MediaStore.Files.getContentUri("external"), id).toString()
     }
     private fun makeThumbnail(id: String, video: Boolean) {
         runCatching {

@@ -147,6 +147,7 @@ class MainActivity : ComponentActivity() {
             TopAppBar(title = { Text(album?.state?.title ?: if (tab == 0) collection else listOf("Photos", "Albums", "Sync", "Your library")[tab], fontWeight = FontWeight.Bold) },
                 navigationIcon = { if (album != null) IconButton(onClick = { albumId = null }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to albums") } },
                 actions = {
+                    if (album == null && tab == 0 && collection == "All photos") IconButton(onClick = { importInto(null) }) { Icon(Icons.Outlined.AddPhotoAlternate, "Choose more photos") }
                     if (album != null) {
                         IconButton(onClick = { rename = true }) { Icon(Icons.Outlined.Edit, "Rename album") }
                         IconButton(onClick = { people = true }) { Icon(Icons.Outlined.PersonAdd, "Add people") }
@@ -162,7 +163,7 @@ class MainActivity : ComponentActivity() {
             }
         },
         floatingActionButton = {
-            if (album != null || (tab == 0 && collection == "All photos")) ExtendedFloatingActionButton(onClick = { if (!importing) { pickerAlbum = albumId; phonePicker = true } }, icon = { Icon(Icons.Outlined.AddPhotoAlternate, null) }, text = { Text("Add photos") })
+            if (album != null) ExtendedFloatingActionButton(onClick = { if (!importing) { pickerAlbum = albumId; phonePicker = true } }, icon = { Icon(Icons.Outlined.AddPhotoAlternate, null) }, text = { Text("Add photos") })
             else if (tab == 1) ExtendedFloatingActionButton(onClick = { newAlbum = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("New album") })
         },
     ) { padding ->
@@ -182,7 +183,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), placeholder = { Text("Search photos, captions, dates, albums") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = RoundedCornerShape(28.dp))
-                    if (photos.isEmpty()) EmptyState(Icons.Outlined.PhotoLibrary, if (query.isBlank()) "No photos yet" else "No matching photos", if (query.isBlank()) "Add photos to get started." else "Try another search.")
+                    if (album == null && collection == "All photos") PhoneTimeline(catalog, photos, library, query, openSaved = { viewer = it; viewerIds = null }, choosePhotos = { importInto(null) }, add = { uri, target -> importUris(listOf(uri), target) })
+                    else if (photos.isEmpty()) EmptyState(Icons.Outlined.PhotoLibrary, if (query.isBlank()) "No photos yet" else "No matching photos", if (query.isBlank()) "Add photos to get started." else "Try another search.")
                     else PhotoGrid(photos, library, onOpen = { viewer = it; viewerIds = null }, modifier = Modifier.weight(1f))
                 }
                 tab == 1 -> {
@@ -459,7 +461,7 @@ class MainActivity : ComponentActivity() {
                     IconButton(onClick = { work { library.changePhoto(photo.info.id) { it.copy(favorite = !it.favorite) } } }) { Icon(if (photo.favorite) Icons.Outlined.Star else Icons.Outlined.StarOutline, "Toggle favorite") }
                 }
                 HorizontalPager(pager, Modifier.weight(1f)) { page ->
-                    if (photos[page].info.isVideo) VideoOriginalView(library.original(photos[page].info.id), page == pager.currentPage, Modifier.fillMaxSize())
+                    if (photos[page].info.isVideo) VideoOriginalView(Uri.fromFile(library.original(photos[page].info.id)), page == pager.currentPage, Modifier.fillMaxSize())
                     else FaceOriginalView(photos[page], library, Modifier.fillMaxSize())
                 }
                 Text(if (photo.copies.isEmpty()) "Only on this device" else "${photo.copies.size + 1} copies seen at last sync", Modifier.align(Alignment.CenterHorizontally).padding(8.dp), style = MaterialTheme.typography.labelMedium)

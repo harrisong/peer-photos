@@ -5,18 +5,28 @@ import android.content.ContentValues
 import android.graphics.Bitmap
 import android.os.Build
 import android.provider.MediaStore
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.peerphotos.core.Crypto
 import app.peerphotos.core.newId
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
 
 @RunWith(AndroidJUnit4::class)
+@OptIn(ExperimentalTestApi::class)
 class PhonePhotosTest {
+    @get:Rule val compose = createEmptyComposeRule()
     @Test fun importsVideoAndDeletingAlbumKeepsTheOriginal() {
         val instrumentation = InstrumentationRegistry.getInstrumentation(); val context = instrumentation.targetContext
         val bytes = android.util.Base64.decode(instrumentation.context.assets.open("clip.mp4.base64").bufferedReader().use { it.readText() }, android.util.Base64.DEFAULT)
@@ -51,10 +61,23 @@ class PhonePhotosTest {
             val bytes = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray(); image.recycle()
             context.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
             val discovered = PhonePhotos.page(context, null, 0).first { it.name == name }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                val tile = hasContentDescription(name)
+                try {
+                    compose.waitUntilExactlyOneExists(tile, timeoutMillis = 15_000)
+                    compose.onNode(tile).assertIsDisplayed()
+                } catch (failure: Throwable) {
+                    val tree = runCatching { compose.onRoot(useUnmergedTree = true).printToString() }.getOrElse { "No Compose root: $it" }
+                    throw AssertionError("Phone photo $name was not displayed on launch.\n$tree", failure)
+                }
+                val app = context.applicationContext as PeerPhotosApplication
+                assertFalse(app.library.state.value.photos.containsKey(Crypto.hash(bytes)))
+            }
             val library = Library(context, directory); val id = library.createAlbum("From my phone")
             library.importPhoto(discovered.uri, id); library.importPhoto(discovered.uri, id)
             assertEquals(setOf(Crypto.hash(bytes)), library.album(id)?.state?.activeIds())
             assertEquals(1, library.state.value.photos.size)
+            assertEquals(discovered.uri.toString(), Library(context, directory).state.value.photos[Crypto.hash(bytes)]?.deviceUri)
             assertArrayEquals(bytes, library.readPhoto(Crypto.hash(bytes)))
             assertTrue(PhonePhotos.folders(context).isNotEmpty())
         } finally { context.contentResolver.delete(uri, null, null); directory.deleteRecursively() }

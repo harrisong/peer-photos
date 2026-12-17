@@ -203,7 +203,7 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         if FileManager.default.fileExists(atPath: original(id).path) { try FileManager.default.removeItem(at: original(id)) }
         try? FileManager.default.removeItem(at: directory.appendingPathComponent("\(id).jpg"))
     }
-    func importPhoto(bytes: Data, fileName: String, albumID: String?, mimeTypeHint: String? = nil) throws {
+    func importPhoto(bytes: Data, fileName: String, albumID: String?, mimeTypeHint: String? = nil, deviceAssetID: String? = nil) throws {
         try check(bytes.count <= maxPhotoBytes, "This file exceeds 50 MB")
         let videoTypes = ["mp4": "video/mp4", "mov": "video/quicktime", "webm": "video/webm", "3gp": "video/3gpp", "mkv": "video/x-matroska", "m4v": "video/x-m4v"]
         if let mime = mimeTypeHint.flatMap({ $0.hasPrefix("video/") ? $0 : nil }) ?? videoTypes[(fileName as NSString).pathExtension.lowercased()] {
@@ -216,7 +216,7 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
             let captured = (asset.creationDate?.dateValue ?? Date()).timeIntervalSince1970 * 1000
             let takenAt = captured.isFinite && (0...8_640_000_000_000_000).contains(captured) ? Int64(captured) : nowMillis()
             let info = PhotoInfo(id: PeerPhotosCrypto.hash(bytes), fileName: fileName.limited(240), mimeType: mime, width: Int(abs(size.width)), height: Int(abs(size.height)), size: bytes.count, takenAt: takenAt, caption: "")
-            try storePhoto(info, bytes: bytes, peer: snapshot.device, albumID: albumID); try changePhoto(info.id) { $0.trashedAt = nil }
+            try storePhoto(info, bytes: bytes, peer: snapshot.device, albumID: albumID); try changePhoto(info.id) { $0.trashedAt = nil; $0.deviceAssetID = deviceAssetID ?? $0.deviceAssetID }
             if let albumID { try changeMembership(albumID, ids: [info.id], present: true) }
             return
         }
@@ -230,7 +230,7 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         let takenAt = captured.isFinite && (0...8_640_000_000_000_000).contains(captured) ? Int64(captured) : nowMillis()
         let info = PhotoInfo(id: PeerPhotosCrypto.hash(bytes), fileName: fileName.limited(240), mimeType: mime, width: width, height: height, size: bytes.count, takenAt: takenAt, caption: "")
         try storePhoto(info, bytes: bytes, peer: snapshot.device, albumID: albumID)
-        try changePhoto(info.id) { $0.trashedAt = nil }
+        try changePhoto(info.id) { $0.trashedAt = nil; $0.deviceAssetID = deviceAssetID ?? $0.deviceAssetID }
         if let albumID { try changeMembership(albumID, ids: [info.id], present: true) }
     }
     private func makeThumbnail(_ id: String, bytes: Data, video: Bool) {
