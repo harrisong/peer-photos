@@ -7,12 +7,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import java.io.File
 
-@Composable fun VideoOriginalView(file: File, active: Boolean, modifier: Modifier = Modifier) {
+@Composable fun VideoOriginalView(uri: Uri, active: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val view = remember(file.absolutePath) { VideoView(context).apply {
-        setVideoURI(Uri.fromFile(file))
+    val view = remember(uri) { VideoView(context).apply {
+        setVideoURI(uri)
         setMediaController(MediaController(context).also { it.setAnchorView(this) })
         setOnPreparedListener { seekTo(1) }
     } }

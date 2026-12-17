@@ -73,7 +73,9 @@ struct GalleryView: View {
                         }
                     }.padding(.horizontal)
                 }
-                if photos.isEmpty {
+                if albumID == nil && collection == .all {
+                    PhoneTimeline(saved: photos, query: query) { savedTile($0) }
+                } else if photos.isEmpty {
                     ContentUnavailableView(query.isEmpty ? "No photos yet" : "No matching photos", systemImage: "photo.on.rectangle.angled")
                         .padding(.top, 55)
                 } else {
@@ -81,11 +83,7 @@ struct GalleryView: View {
                         ForEach(groups, id: \.0) { date, items in
                             Section {
                                 ForEach(items) { photo in
-                                    Button { viewing = PhotoSelection(id: photo.id, ids: photos.map(\.id)) } label: { PhotoTile(photo: photo).aspectRatio(1, contentMode: .fit) }.buttonStyle(.plain)
-                                        .contextMenu {
-                                            Button(photo.favorite ? "Remove favorite" : "Favorite", systemImage: "star") { mutate { try library.changePhoto(photo.id) { $0.favorite.toggle() } } }
-                                            Button(photo.archived ? "Unarchive" : "Archive", systemImage: "archivebox") { mutate { try library.changePhoto(photo.id) { $0.archived.toggle() } } }
-                                        }
+                                    savedTile(photo)
                                 }
                             } header: { Text(date.formatted(.dateTime.weekday(.wide).month().day().year())).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal).padding(.top, 20).padding(.bottom, 10) }
                         }
@@ -120,6 +118,13 @@ struct GalleryView: View {
         } message: { Text("Remove this album from this device and stop its sync. Originals stay in your library; other members keep their album.") }
         .errorAlert($error)
     }
+    private func savedTile(_ photo: Photo) -> some View {
+        Button { viewing = PhotoSelection(id: photo.id, ids: photos.map(\.id)) } label: { PhotoTile(photo: photo).aspectRatio(1, contentMode: .fit) }.buttonStyle(.plain)
+            .contextMenu {
+                Button(photo.favorite ? "Remove favorite" : "Favorite", systemImage: "star") { mutate { try library.changePhoto(photo.id) { $0.favorite.toggle() } } }
+                Button(photo.archived ? "Unarchive" : "Archive", systemImage: "archivebox") { mutate { try library.changePhoto(photo.id) { $0.archived.toggle() } } }
+            }
+    }
     private func mutate(_ action: @escaping () throws -> Void) { Task { do { try await Task.detached { try action() }.value } catch { self.error = error.localizedDescription } } }
 }
 
@@ -153,7 +158,7 @@ struct ImportPhotosButton: View {
     var body: some View {
         Group {
             if importing { ProgressView().accessibilityLabel("Saving photos") }
-            else { PhotosPicker(selection: $items, maxSelectionCount: nil, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) { Label("Add photos", systemImage: "plus") } }
+            else { PhotosPicker(selection: $items, maxSelectionCount: nil, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current, photoLibrary: .shared()) { Label("Add photos", systemImage: "plus") } }
         }
         .onChange(of: items) { _, selected in
             guard !selected.isEmpty else { return }
@@ -168,7 +173,8 @@ struct ImportPhotosButton: View {
                         defer { try? FileManager.default.removeItem(at: file.url) }
                         let library = library
                         let mime = item.supportedContentTypes.first(where: { $0.conforms(to: .movie) || $0.conforms(to: .video) })?.preferredMIMEType
-                        try await Task.detached { let bytes = try Data(contentsOf: file.url); try library.importPhoto(bytes: bytes, fileName: file.name, albumID: albumID, mimeTypeHint: mime) }.value
+                        let assetID = item.itemIdentifier
+                        try await Task.detached { let bytes = try Data(contentsOf: file.url); try library.importPhoto(bytes: bytes, fileName: file.name, albumID: albumID, mimeTypeHint: mime, deviceAssetID: assetID) }.value
                     } catch { failures += 1; reason = error.localizedDescription }
                 }
                 if failures > 0 { self.error = "Added \(selected.count - failures) of \(selected.count). \(reason)" }
@@ -516,7 +522,8 @@ private struct VideoOriginal: View {
 }
 
 struct ZoomPhoto: UIViewRepresentable {
-    var url: URL
+    var url: URL? = nil
+    var image: UIImage? = nil
     var faces: [FaceBox] = []
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIView(context: Context) -> UIScrollView {
@@ -527,7 +534,9 @@ struct ZoomPhoto: UIViewRepresentable {
     }
     func updateUIView(_ view: UIScrollView, context: Context) {
         context.coordinator.image.faces = faces
-        if context.coordinator.url != url {
+        if let image, context.coordinator.image.image !== image {
+            context.coordinator.url = nil; context.coordinator.image.image = image
+        } else if let url, context.coordinator.url != url {
             context.coordinator.url = url; view.setZoomScale(1, animated: false)
             let coordinator = context.coordinator
             Task { let image = await Task.detached { loadDisplayImage(url, maximumPixels: 4096) }.value; if coordinator.url == url { coordinator.image.image = image } }

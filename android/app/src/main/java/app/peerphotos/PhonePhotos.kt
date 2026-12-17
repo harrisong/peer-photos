@@ -32,7 +32,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-data class PhonePhoto(val uri: Uri, val name: String)
+data class PhonePhoto(val uri: Uri, val name: String, val addedAt: Long, val video: Boolean)
 data class PhoneFolder(val id: String, val name: String)
 object PhonePhotos {
     private val collection get() = MediaStore.Files.getContentUri("external")
@@ -54,20 +54,34 @@ object PhonePhotos {
     }
     fun page(context: Context, folder: String?, offset: Int, limit: Int = 200): List<PhonePhoto> {
         val result = mutableListOf<PhonePhoto>()
-        context.contentResolver.query(collection, arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME),
+        context.contentResolver.query(collection, arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.DATE_ADDED, MediaStore.Files.FileColumns.MEDIA_TYPE),
             mediaSelection + (folder?.let { " AND ${MediaStore.Images.Media.BUCKET_ID} = ?" } ?: ""), folder?.let { arrayOf(it) }, "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC")?.use { cursor ->
             if (offset > 0 && !cursor.moveToPosition(offset - 1)) return result
-            while (result.size < limit && cursor.moveToNext()) result.add(PhonePhoto(ContentUris.withAppendedId(collection, cursor.getLong(0)), cursor.getString(1) ?: "Photo"))
+            while (result.size < limit && cursor.moveToNext()) result.add(PhonePhoto(ContentUris.withAppendedId(collection, cursor.getLong(0)), cursor.getString(1) ?: "Photo", cursor.getLong(2) * 1000, cursor.getInt(3) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO))
         }
         return result
     }
 }
 
-/** Browses MediaStore thumbnails only. Originals are copied only after selection. */
-@Composable fun PhonePhotoBrowser(add: (List<Uri>) -> Unit, systemPicker: () -> Unit) {
+@Composable fun mediaStoreRevision(): Int {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
     var revision by remember { mutableIntStateOf(0) }
+    DisposableEffect(context, lifecycle) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) { override fun onChange(selfChange: Boolean) { revision++ } }
+        context.contentResolver.registerContentObserver(Uri.parse("content://${MediaStore.AUTHORITY}"), true, observer)
+        val listener = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) revision++ }
+        lifecycle.lifecycle.addObserver(listener)
+        onDispose { context.contentResolver.unregisterContentObserver(observer); lifecycle.lifecycle.removeObserver(listener) }
+    }
+    return revision
+}
+
+/** Browses MediaStore thumbnails only. Originals are copied only after selection. */
+@Composable fun PhonePhotoBrowser(add: (List<Uri>) -> Unit, systemPicker: () -> Unit) {
+    val context = LocalContext.current
+    val revision = mediaStoreRevision()
+    var accessRevision by remember { mutableIntStateOf(0) }
     var granted by remember { mutableStateOf(PhonePhotos.canRead(context)) }
     var photos by remember { mutableStateOf(emptyList<PhonePhoto>()) }
     var folders by remember { mutableStateOf(emptyList<PhoneFolder>()) }
@@ -77,17 +91,10 @@ object PhonePhotos {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf(emptySet<Uri>()) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted = PhonePhotos.canRead(context); revision++ }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { accessRevision++ }
     val metadataPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { add(selected.toList()); selected = emptySet() }
-    DisposableEffect(context, lifecycle) {
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) { override fun onChange(selfChange: Boolean) { revision++ } }
-        context.contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
-        context.contentResolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer)
-        val listener = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) { granted = PhonePhotos.canRead(context); revision++ } }
-        lifecycle.lifecycle.addObserver(listener)
-        onDispose { context.contentResolver.unregisterContentObserver(observer); lifecycle.lifecycle.removeObserver(listener) }
-    }
-    LaunchedEffect(granted, revision, folder, pages) {
+    LaunchedEffect(revision, accessRevision, folder, pages) {
+        granted = PhonePhotos.canRead(context)
         if (!granted) { photos = emptyList(); selected = emptySet(); return@LaunchedEffect }
         loading = true; error = null
         try {

@@ -4,7 +4,10 @@ import android.Manifest
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.SystemClock
 import android.provider.MediaStore
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.peerphotos.core.Crypto
@@ -51,10 +54,20 @@ class PhonePhotosTest {
             val bytes = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray(); image.recycle()
             context.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
             val discovered = PhonePhotos.page(context, null, 0).first { it.name == name }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                val deadline = SystemClock.elapsedRealtime() + 15_000
+                fun containsPhoto(node: AccessibilityNodeInfo?): Boolean = node != null && (node.contentDescription == name || (0 until node.childCount).any { containsPhoto(node.getChild(it)) })
+                fun visible() = containsPhoto(instrumentation.uiAutomation.rootInActiveWindow)
+                while (!visible() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100)
+                assertTrue("A new phone photo should appear on launch without importing it", visible())
+                val app = context.applicationContext as PeerPhotosApplication
+                assertFalse(app.library.state.value.photos.containsKey(Crypto.hash(bytes)))
+            }
             val library = Library(context, directory); val id = library.createAlbum("From my phone")
             library.importPhoto(discovered.uri, id); library.importPhoto(discovered.uri, id)
             assertEquals(setOf(Crypto.hash(bytes)), library.album(id)?.state?.activeIds())
             assertEquals(1, library.state.value.photos.size)
+            assertEquals(discovered.uri.toString(), Library(context, directory).state.value.photos[Crypto.hash(bytes)]?.deviceUri)
             assertArrayEquals(bytes, library.readPhoto(Crypto.hash(bytes)))
             assertTrue(PhonePhotos.folders(context).isNotEmpty())
         } finally { context.contentResolver.delete(uri, null, null); directory.deleteRecursively() }
