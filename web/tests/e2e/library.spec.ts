@@ -44,7 +44,7 @@ test('local import, album persistence, favorites, search, and original download'
   await page.getByRole('dialog').getByLabel('Album name').fill('Laptop memories');
   await page.getByRole('dialog').getByRole('button', { name: 'Create album', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Laptop memories' })).toBeVisible();
-  await page.getByRole('button', { name: 'In PeerPhotos', exact: true }).click();
+  await page.getByRole('button', { name: 'Choose saved photos', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Select Laptop-memory.png' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Add 1 photos' }).click();
   await expect(page.getByRole('dialog')).not.toBeVisible();
@@ -57,6 +57,19 @@ test('local import, album persistence, favorites, search, and original download'
   await expect(page.getByRole('button', { name: 'View Laptop-memory.png' })).toBeVisible();
   expect(await storedHash(page, hash(original))).toBe(hash(original));
   expect(errors).toEqual([]);
+});
+
+test('add more than fifty device photos directly to a shared album', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Albums', exact: true }).click();
+  await page.getByRole('button', { name: 'New album' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Album name').fill('Trip');
+  await dialog.getByRole('button', { name: 'Create album' }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Add photos to album' }).click();
+  await (await chooser).setFiles(Array.from({ length: 51 }, (_, i) => ({ name: `Trip-${i}.png`, mimeType: 'image/png', buffer: png(i + 1, 32, 32) })));
+  await expect(page.getByRole('button', { name: /^View Trip-\d+\.png$/ })).toHaveCount(51);
 });
 
 test('the real Android WSS protocol exchanges originals with the browser', async ({ page }) => {
@@ -83,6 +96,26 @@ test('the real Android WSS protocol exchanges originals with the browser', async
     await expect(page.getByRole('button', { name: 'View Phone-original.png' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'View Phone-original.png' }).locator('img')).toBeVisible();
   } finally { child?.kill(); await relay.close(); }
+});
+
+test('a hidden tab syncs during a scheduled window', async ({ browser }) => {
+  const relay = await startRelay(); const fixture = nativeFixture(relay);
+  const a = await browser.newContext({ ignoreHTTPSErrors: true }); const b = await browser.newContext({ ignoreHTTPSErrors: true });
+  try {
+    const hidden = await a.newPage(); const member = await b.newPage();
+    await hidden.clock.install(); await hidden.goto('/'); await join(hidden, fixture.invitation);
+    await hidden.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await member.goto('/'); await join(member, fixture.invitation);
+    const photo = png(5); await importPhoto(member, 'Background.png', photo);
+    expect(await storedHash(hidden, hash(photo))).toBeNull();
+    await hidden.clock.fastForward(60 * 60_000);
+    await expect.poll(() => storedHash(hidden, hash(photo)), { timeout: 30000 }).toBe(hash(photo));
+    await hidden.clock.fastForward(2 * 60_000);
+    await expect(hidden.locator('.album-status')).toContainText('Waiting for another device');
+  } finally { await a.close(); await b.close(); await relay.close(); }
 });
 
 test('two browser libraries sync and reconnect without duplicating files', async ({ browser }) => {

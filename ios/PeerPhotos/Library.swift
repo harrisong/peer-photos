@@ -86,10 +86,13 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
             state.pendingPurges?.remove(info.id)
         }
     }
-    func createAlbum(_ title: String) throws -> String {
+    func createAlbum(_ title: String, ids: Set<String> = []) throws -> String {
         let id = newID(); let secret = try PeerPhotosCrypto.randomHex()
         try check(!title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "Give your album a name")
-        try edit { state in state.albums[id] = Album(state: AlbumState(id: id, title: title.limited(120), description: "", createdAt: nowMillis(), revision: Revision(counter: 1, actor: state.device.id), entries: [:]), secret: secret, relay: state.internet?.relay, webrtc: state.internet?.webrtc, trystero: state.internet?.trystero ?? (state.internet?.relay == nil && state.internet?.webrtc == nil ? TrysteroConfig() : nil)) }
+        try edit { state in
+            state.albums[id] = Album(state: AlbumState(id: id, title: title.limited(120), description: "", createdAt: nowMillis(), revision: Revision(counter: 1, actor: state.device.id), entries: [:]), secret: secret, relay: state.internet?.relay, webrtc: state.internet?.webrtc, trystero: state.internet?.trystero ?? (state.internet?.relay == nil && state.internet?.webrtc == nil ? TrysteroConfig() : nil))
+            if !ids.isEmpty { try setMembership(&state, albumID: id, ids: ids, present: true) }
+        }
         return id
     }
     func join(_ invite: Invitation) throws -> String {
@@ -119,17 +122,18 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         }
     }
     func changeMembership(_ albumID: String, ids: Set<String>, present: Bool) throws {
-        try edit { state in
-            guard var album = state.albums[albumID] else { throw PeerPhotosError("Album not found") }
-            try check(!present || ids.allSatisfy { album.state.entries[$0]?.purged != true }, "This original was deleted for everyone and cannot be re-added to this album")
-            let revision = album.state.next(state.device.id)
-            for id in ids {
-                if album.state.entries[id]?.purged != true { album.state.entries[id] = AlbumEntry(present: present, revision: revision) }
-                if var photo = state.photos[id] { photo.sharedWith = (photo.sharedWith ?? []).union([albumID]); photo.retained = photo.retained == true || !present; state.photos[id] = photo }
-            }
-            try check(album.state.entries.count <= maxAlbumItems, "An album can hold 2,000 photo entries in this release")
-            state.albums[albumID] = album
+        try edit { state in try setMembership(&state, albumID: albumID, ids: ids, present: present) }
+    }
+    private func setMembership(_ state: inout Catalog, albumID: String, ids: Set<String>, present: Bool) throws {
+        guard var album = state.albums[albumID] else { throw PeerPhotosError("Album not found") }
+        try check(!present || ids.allSatisfy { album.state.entries[$0]?.purged != true }, "This original was deleted for everyone and cannot be re-added to this album")
+        let revision = album.state.next(state.device.id)
+        for id in ids {
+            if album.state.entries[id]?.purged != true { album.state.entries[id] = AlbumEntry(present: present, revision: revision) }
+            if var photo = state.photos[id] { photo.sharedWith = (photo.sharedWith ?? []).union([albumID]); photo.retained = photo.retained == true || !present; state.photos[id] = photo }
         }
+        try check(album.state.entries.count <= maxAlbumItems, "An album can hold 2,000 photo entries in this release")
+        state.albums[albumID] = album
     }
     func setTrystero(_ albumID: String?, config: TrysteroConfig, useForNewAlbums: Bool = false) throws {
         try config.validate()

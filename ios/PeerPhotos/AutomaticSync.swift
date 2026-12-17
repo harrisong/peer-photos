@@ -62,7 +62,7 @@ import Combine
         states[id] = "Waiting for another device"
         let report: (String) -> Void = { [weak self] text in Task { @MainActor in
             guard let self, !worker.stopped else { return }
-            self.states[id] = text.hasPrefix("Waiting") ? "Waiting for another device" : text
+            if worker.reserved && worker.task != nil { self.states[id] = "Syncing…" }
             if self.activeAlbum == id || (self.activeAlbum == nil && text.hasPrefix("Up to date")) { self.progress(text) }
         } }
         do {
@@ -87,6 +87,7 @@ import Combine
             if let rtc = connection as? ManagedWebRtc { await rtc.finish() }
             if let rtc = connection as? TrysteroTransport { try await rtc.finish() }
             succeeded = true
-        } catch { if !worker.stopped { states[id] = "\(error.localizedDescription) · Will retry automatically" } }
+            if !worker.stopped { states[id] = "Up to date" }
+        } catch { if !worker.stopped { states[id] = "Could not sync. Will try again." } }
     }
 }

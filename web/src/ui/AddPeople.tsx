@@ -12,8 +12,6 @@ export function AddPeople({ album, library, close, copied }: { album: Album; lib
   useEffect(() => { let active = true; setQr(''); if (showQR) void import('qrcode').then(module => module.default.toDataURL(link, { width: 900, margin: 4, errorCorrectionLevel: 'M' })).then(value => { if (active) setQr(value); }).catch(() => { if (active) setError('These connection settings are too large for a QR code. Share or copy the link instead.'); }); return () => { active = false; }; }, [link, showQR]);
   if (setup) return <InternetSettings album={album} library={library} close={() => setSetup(false)} />;
   return <Modal title={`Add people · ${album.state.title}`} close={close}>
-    <p className="dialog-copy">Send an invitation. They open it and tap Join. Photos sync automatically while your apps are open.</p>
-    {album.trystero || album.webrtc || album.relay ? <p className="invite-status">{album.trystero ? 'Trystero discovery included ✓' : album.webrtc?.localOnly ? 'Offline Wi-Fi connection included ✓' : 'Internet connection included ✓'}</p> : <button className="button primary" onClick={() => setSetup(true)}>Set up internet sharing</button>}
     <div className="modal-actions">
       {typeof navigator.share === 'function' && <button className="button primary" onClick={() => { void navigator.share({ title: album.state.title, url: link }).catch(error => { if (error.name !== 'AbortError') setError('Use Copy invitation to share this link.'); }); }}>Share invitation</button>}
       <button className="button primary" onClick={() => { void navigator.clipboard.writeText(link).then(copied).catch(() => setError('Select the link below and copy it.')); }}>Copy invitation</button>

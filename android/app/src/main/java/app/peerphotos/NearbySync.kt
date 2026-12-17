@@ -31,7 +31,7 @@ class NearbySync(context: Context, private val library: Library) {
     private var listenerJob: Job? = null
     private val sockets = ConcurrentHashMap.newKeySet<Socket>()
     private val sessionActive = AtomicBoolean(false)
-    val automatic = AutomaticSync(library, rtcFactory, { sessionActive.compareAndSet(false, true).also { if (it) busy.value = true } }, { sessionActive.set(false); busy.value = false }, { status.value = it }, trystero = trystero)
+    val automatic = AutomaticSync(library, rtcFactory, { sessionActive.compareAndSet(false, true).also { if (it) busy.value = true } }, { sessionActive.set(false); busy.value = false }, {}, trystero = trystero)
     private var serviceName = "PeerPhotos-${library.state.value.device.id.take(8)}"
     @Volatile private var running = false
     private val registration = object : NsdManager.RegistrationListener {
@@ -61,7 +61,7 @@ class NearbySync(context: Context, private val library: Library) {
                 val catalog = library.state.value
                 if (catalog.internet?.webrtc?.localHostId == catalog.device.id || catalog.albums.values.any { it.webrtc?.localHostId == catalog.device.id }) library.refreshLocalHost(localHost.configuration())
             } catch (error: Exception) { status.value = error.message ?: "Local Wi-Fi sharing unavailable" }
-            if (running) automatic.start()
+            synchronized(this@NearbySync) { if (running) automatic.start() }
         }
         runCatching {
             multicast.acquire()
@@ -77,7 +77,7 @@ class NearbySync(context: Context, private val library: Library) {
             }
         }.onFailure { status.value = it.message ?: "Cannot start nearby sharing" }
     }
-    fun stop() {
+    @Synchronized fun stop() {
         running = false
         automatic.stop()
         trystero.close()

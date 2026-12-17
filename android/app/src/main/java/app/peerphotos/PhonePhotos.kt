@@ -93,22 +93,19 @@ object PhonePhotos {
         try {
             val result = withContext(Dispatchers.IO) { PhonePhotos.folders(context) to PhonePhotos.page(context, folder, 0, pages * 200 + 1) }
             folders = result.first; more = result.second.size > pages * 200; photos = result.second.take(pages * 200)
-            selected = selected.intersect(photos.map { it.uri }.toSet())
         } catch (_: SecurityException) { granted = PhonePhotos.canRead(context); photos = emptyList(); selected = emptySet(); error = "Photo access changed. Choose which photos PeerPhotos can see." }
         catch (failure: Exception) { error = failure.message ?: "Could not read phone photos" }
         finally { loading = false }
     }
     Column(Modifier.fillMaxSize()) {
-        Text("On this phone", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
         if (!granted) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Browse photos and videos in Camera, Screenshots and other folders. Choose items to add; browsing does not share them.")
                 Button(onClick = { permission.launch(PhonePhotos.importPermissions()) }) { Text("Allow photo access") }
-                OutlinedButton(onClick = systemPicker) { Text("Choose with Android photo picker") }
+                OutlinedButton(onClick = systemPicker) { Text("Choose photos") }
             }
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${selected.size} selected · up to 50", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                Text("${selected.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                 Button(enabled = selected.isNotEmpty(), onClick = {
                     if (Build.VERSION.SDK_INT >= 29 && ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_MEDIA_LOCATION) != PackageManager.PERMISSION_GRANTED) metadataPermission.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
                     else { add(selected.toList()); selected = emptySet() }
@@ -116,17 +113,17 @@ object PhonePhotos {
             }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
                 if (PhonePhotos.limited(context)) TextButton(onClick = { permission.launch(PhonePhotos.permissions()) }) { Text("Manage selected-photo access") }
-                TextButton(onClick = systemPicker) { Text("Android picker / cloud photos") }
+                TextButton(onClick = systemPicker) { Text("Browse more photos") }
             }
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { FilterChip(folder == null, { folder = null; pages = 1; selected = emptySet() }, label = { Text("All folders") }) }
-                items(folders, key = { it.id }) { item -> FilterChip(folder == item.id, { folder = item.id; pages = 1; selected = emptySet() }, label = { Text(item.name) }) }
+                item { FilterChip(folder == null, { folder = null; pages = 1 }, label = { Text("All folders") }) }
+                items(folders, key = { it.id }) { item -> FilterChip(folder == item.id, { folder = item.id; pages = 1 }, label = { Text(item.name) }) }
             }
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (photos.isEmpty() && !loading) Text("No accessible photos in this folder. Try the Android photo picker or allow more photos.", Modifier.padding(20.dp))
             LazyVerticalGrid(GridCells.Adaptive(105.dp), Modifier.weight(1f), contentPadding = PaddingValues(bottom = 96.dp)) {
                 items(photos, key = { it.uri.toString() }) { photo ->
-                    Box(Modifier.padding(2.dp).aspectRatio(1f).clickable { selected = if (photo.uri in selected) selected - photo.uri else if (selected.size < 50) selected + photo.uri else selected }) {
+                    Box(Modifier.padding(2.dp).aspectRatio(1f).clickable { selected = if (photo.uri in selected) selected - photo.uri else selected + photo.uri }) {
                         AsyncImage(photo.uri, photo.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         Checkbox(photo.uri in selected, null, Modifier.align(Alignment.TopEnd))
                     }

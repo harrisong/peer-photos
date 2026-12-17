@@ -15,7 +15,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,9 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -72,11 +69,11 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); receiveIntent(intent) }
     @Suppress("DEPRECATION") private fun receiveIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) {
-            incomingPhotos = (if (intent.action == Intent.ACTION_SEND_MULTIPLE) intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty() else listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))).filter { it.scheme == "content" }.distinct().take(50)
+            incomingPhotos = (if (intent.action == Intent.ACTION_SEND_MULTIPLE) intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty() else listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))).filter { it.scheme == "content" }.distinct()
         } else incoming = intent?.dataString
     }
-    override fun onStart() { super.onStart(); app.nearby.start(); app.insights.start(); app.updater.onForeground() }
-    override fun onStop() { app.nearby.stop(); app.insights.stop(); window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); super.onStop() }
+    override fun onStart() { super.onStart(); app.acquireSync(); app.insights.start(); app.updater.onForeground() }
+    override fun onStop() { app.releaseSync(); app.insights.stop(); window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); super.onStop() }
     private fun shareText(text: String) { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text) }, "Invite to album")) }
     private fun sharePhoto(photo: Photo) {
         val uri = FileProvider.getUriForFile(this, "$packageName.files", app.library.export(photo))
@@ -94,7 +91,6 @@ class MainActivity : ComponentActivity() {
     val context = LocalContext.current
     val catalog by library.state.collectAsStateWithLifecycle()
     val busy by nearby.busy.collectAsStateWithLifecycle()
-    val autoStates by nearby.automatic.states.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var syncAlbumId by rememberSaveable { mutableStateOf<String?>(null) }
     var albumId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -103,29 +99,29 @@ class MainActivity : ComponentActivity() {
     var newAlbum by remember { mutableStateOf(false) }
     var joinDialog by remember { mutableStateOf(false) }
     var linkText by remember { mutableStateOf("") }
-    var pickerAlbum by remember { mutableStateOf<String?>(null) }
+    var pickerAlbum by rememberSaveable { mutableStateOf<String?>(null) }
     var viewer by remember { mutableStateOf<String?>(null) }
     var viewerIds by remember { mutableStateOf<List<String>?>(null) }
     var choosePhotos by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
     var deletingAlbum by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
-    var phoneSource by rememberSaveable { mutableStateOf(catalog.photos.isEmpty()) }
+    var placeIds by remember { mutableStateOf(emptySet<String>()) }
     var phonePicker by remember { mutableStateOf(false) }
-    var addSources by remember { mutableStateOf(false) }
     var people by remember { mutableStateOf(false) }
     var connectionSettings by remember { mutableStateOf(false) }
     var connectionAlbum by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     fun work(action: () -> Unit) { scope.launch { try { withContext(Dispatchers.IO) { action() } } catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Please try again") } } }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
-        scope.launch {
-            importing = true
-            try { withContext(Dispatchers.IO) { uris.forEach { library.importPhoto(it, pickerAlbum) } }; if (uris.isNotEmpty()) { phoneSource = false; phonePicker = false; snackbar.showSnackbar("${uris.size} photos saved on this device") } }
-            catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Could not import photos") }
-            finally { importing = false }
-        }
+    fun importUris(uris: List<Uri>, id: String?) { scope.launch {
+        importing = true; phonePicker = false; var saved = 0; var failed: String? = null
+        withContext(Dispatchers.IO) { uris.forEach { uri -> try { library.importPhoto(uri, id); saved++ } catch (error: Exception) { failed = error.message } } }
+        importing = false
+        snackbar.showSnackbar("$saved photos added" + (failed?.let { ". $it" } ?: ""))
+    } }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        if (uris.isNotEmpty()) importUris(uris, pickerAlbum)
     }
     val metadataPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
     fun importInto(id: String?) {
@@ -133,18 +129,11 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 29 && context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) != PackageManager.PERMISSION_GRANTED) metadataPermission.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
         else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
     }
-    fun importUris(uris: List<Uri>, id: String?) { scope.launch {
-        importing = true; var saved = 0; var failed: String? = null
-        withContext(Dispatchers.IO) { uris.take(50).forEach { uri -> try { library.importPhoto(uri, id); saved++ } catch (error: Exception) { failed = error.message } } }
-        importing = false; phonePicker = false; if (id == null) phoneSource = false
-        snackbar.showSnackbar("$saved photos added" + (failed?.let { ". $it" } ?: ""))
-    } }
     LaunchedEffect(incoming) { if (incoming != null) { linkText = incoming; joinDialog = true; consumeLink() } }
     val album = albumId?.let { catalog.albums[it] }
     val photos = catalog.photos.values.filter { photo ->
         val matchesCollection = if (album != null) photo.trashedAt == null && photo.info.id in album.state.activeIds() else when (collection) {
             "Favorites" -> photo.favorite && photo.trashedAt == null
-            "Faces" -> photo.insights?.faces?.isNotEmpty() == true && photo.trashedAt == null && !photo.archived
             "Archive" -> photo.archived && photo.trashedAt == null
             "Trash" -> photo.trashedAt != null
             else -> photo.trashedAt == null && !photo.archived
@@ -173,28 +162,15 @@ class MainActivity : ComponentActivity() {
             }
         },
         floatingActionButton = {
-            if (album != null || (tab == 0 && !phoneSource)) ExtendedFloatingActionButton(onClick = { addSources = true }, icon = { Icon(Icons.Outlined.AddPhotoAlternate, null) }, text = { Text("Add photos") })
+            if (album != null || (tab == 0 && collection == "All photos")) ExtendedFloatingActionButton(onClick = { if (!importing) { pickerAlbum = albumId; phonePicker = true } }, icon = { Icon(Icons.Outlined.AddPhotoAlternate, null) }, text = { Text("Add photos") })
             else if (tab == 1) ExtendedFloatingActionButton(onClick = { newAlbum = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("New album") })
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            val update by updater.state.collectAsStateWithLifecycle()
-            if (updater.supported && update.phase == "ready" && tab != 3) Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("PeerPhotos update ready", Modifier.weight(1f))
-                    TextButton(onClick = { tab = 3; albumId = null }) { Text("View update") }
-                }
-            }
             if (importing || busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             when {
-                album == null && tab == 0 && collection == "All photos" && phoneSource -> {
-                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(true, {}, label = { Text("On this phone") }); FilterChip(false, { phoneSource = false }, label = { Text("In PeerPhotos") })
-                    }
-                    PhonePhotoBrowser(add = { importUris(it, null) }, systemPicker = { importInto(null) })
-                }
                 album == null && tab == 0 && collection == "People" -> PeopleScreen(catalog, library) { id, ids -> viewer = id; viewerIds = ids }
-                album == null && tab == 0 && collection == "Places" -> PhotoPlaces(photos, open = { viewer = it; viewerIds = null })
+                album == null && tab == 0 && collection == "Places" -> PlaceGroups(photos, library, open = { id, ids -> viewer = id; viewerIds = ids }, create = { placeIds = it; newAlbum = true })
                 album != null || tab == 0 -> {
                     if (album != null) {
                         Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -203,23 +179,14 @@ class MainActivity : ComponentActivity() {
                                 FilledTonalButton(onClick = { people = true }) { Icon(Icons.Outlined.PersonAdd, null, Modifier.size(18.dp)); Text("Add people") }
                                 OutlinedButton(onClick = { syncAlbumId = album.state.id; tab = 2; albumId = null }) { Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp)); Text("Sync") }
                             }
-                            Text(if (album.trystero == null && album.webrtc == null && album.relay == null) "Set up internet sharing to connect automatically" else autoStates[album.state.id] ?: "Waiting for another device", style = MaterialTheme.typography.bodySmall)
-                        }
-                    } else if (collection == "All photos") {
-                        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(false, { phoneSource = true }, label = { Text("On this phone") }); FilterChip(true, {}, label = { Text("In PeerPhotos") })
-                        }
-                        Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.PhonelinkLock, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.secondary)
-                            Spacer(Modifier.width(6.dp)); Text("Your memories. On your devices.", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
                         }
                     }
                     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), placeholder = { Text("Search photos, captions, dates, albums") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = RoundedCornerShape(28.dp))
-                    if (photos.isEmpty()) EmptyState(Icons.Outlined.PhotoLibrary, if (query.isNotBlank()) "No matching memories" else if (album != null) "A shared story starts here" else "Make room for your memories", if (album != null) "Add your photos or sync with an album member. Every photo stays on the devices you share with." else "Bring in your favorite photos. Organize them into albums and share directly with the people who were there.")
+                    if (photos.isEmpty()) EmptyState(Icons.Outlined.PhotoLibrary, if (query.isBlank()) "No photos yet" else "No matching photos", if (query.isBlank()) "Add photos to get started." else "Try another search.")
                     else PhotoGrid(photos, library, onOpen = { viewer = it; viewerIds = null }, modifier = Modifier.weight(1f))
                 }
                 tab == 1 -> {
-                    if (catalog.albums.isEmpty()) EmptyState(Icons.Outlined.Collections, "Better, together", "Trips, little moments, and everything in between. Create an album, then invite your people with a link.")
+                    if (catalog.albums.isEmpty()) EmptyState(Icons.Outlined.Collections, "No albums yet", "Create an album or join with an invitation.")
                     else LazyVerticalGrid(GridCells.Adaptive(150.dp), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 100.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         items(catalog.albums.values.sortedByDescending { it.state.createdAt }, key = { it.state.id }) { item ->
                             val cover = item.state.activeIds().firstOrNull { catalog.photos[it]?.trashedAt == null && catalog.photos.containsKey(it) }
@@ -229,18 +196,18 @@ class MainActivity : ComponentActivity() {
                                     else Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Collections, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer) }
                                 }
                                 Text(item.state.title, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleMedium)
-                                Text("${item.state.activeIds().size} photos · ${item.peers.size + 1} seen devices", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("${item.state.activeIds().size} photos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
                 tab == 2 -> NearbyScreen(catalog, library, nearby, share, syncAlbumId)
-                else -> LibraryScreen(catalog, updater, onCollection = { collection = it; tab = 0; phoneSource = false }, onRename = { name -> work { library.edit { it.copy(device = it.device.copy(name = name.trim().limited(80).ifBlank { "My Android" })) } } }, internet = { connectionAlbum = null; connectionSettings = true })
+                else -> LibraryScreen(catalog, updater, onCollection = { collection = it; tab = 0 }, onRename = { name -> work { library.edit { it.copy(device = it.device.copy(name = name.trim().limited(80).ifBlank { "My Android" })) } } }, internet = { connectionAlbum = null; connectionSettings = true })
             }
         }
     }
-    if (newAlbum) TextDialog("New shared album", "Album name", "", "Create", { newAlbum = false }) { title ->
-        if (title.isNotBlank()) work { val id = library.createAlbum(title); scope.launch { newAlbum = false; albumId = id; tab = 1 } }
+    if (newAlbum) TextDialog("New shared album", "Album name", "", "Create", { newAlbum = false; placeIds = emptySet() }) { title ->
+        if (title.isNotBlank()) work { val id = library.createAlbum(title, placeIds); scope.launch { newAlbum = false; placeIds = emptySet(); albumId = id; tab = 1 } }
     }
     if (rename && album != null) TextDialog("Rename album", "Album name", album.state.title, "Save", { rename = false }) { title -> work { library.renameAlbum(album.state.id, title) }; rename = false }
     if (deletingAlbum && album != null) AlertDialog(onDismissRequest = { deletingAlbum = false }, title = { Text("Delete ${album.state.title}?") }, text = { Text("Remove this album from this device and stop its sync. Originals stay in your library; other members keep their album.") }, confirmButton = { TextButton(onClick = { val id = album.state.id; work { library.deleteAlbum(id) }; deletingAlbum = false; albumId = null; tab = 1 }) { Text("Delete album") } }, dismissButton = { TextButton(onClick = { deletingAlbum = false }) { Text("Cancel") } })
@@ -249,11 +216,8 @@ class MainActivity : ComponentActivity() {
         val invitation = remember(linkText) { runCatching { Invites.parse(linkText) }.getOrNull() }
         AlertDialog(onDismissRequest = { joinDialog = false }, title = { Text(invitation?.let { "Join ${it.album.title}?" } ?: "Join a shared album") }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Open an invitation and join. Its internet settings are included; photos arrive while your apps are open.")
                 OutlinedTextField(linkText, { linkText = it; error = null }, label = { Text("Album link") }, maxLines = 3)
                 Text("Anyone with the link can join and contribute. Share it with people you trust.", style = MaterialTheme.typography.bodySmall)
-                invitation?.relay?.let { Text("Internet relay: ${java.net.URI(it.url).host}", style = MaterialTheme.typography.bodySmall) }
-                invitation?.webrtc?.let { Text("Managed WebRTC: ${java.net.URI(it.signalingUrl).host}", style = MaterialTheme.typography.bodySmall) }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         }, confirmButton = { TextButton(onClick = {
@@ -262,23 +226,16 @@ class MainActivity : ComponentActivity() {
     }
     if (people && album != null) AddPeopleDialog(album, { people = false }, share, { connectionAlbum = album.state.id; people = false; connectionSettings = true })
     if (connectionSettings) InternetSettingsDialog(connectionAlbum?.let { catalog.albums[it] }, library, nearby) { connectionSettings = false }
-    if (addSources) AlertDialog(onDismissRequest = { addSources = false }, title = { Text("Add photos") }, text = {
-        Column {
-            Button(onClick = { pickerAlbum = albumId; addSources = false; phonePicker = true }) { Text("On this phone") }
-            if (album != null) TextButton(onClick = { addSources = false; choosePhotos = true }) { Text("Already in PeerPhotos") }
-            TextButton(onClick = { addSources = false; importInto(albumId) }) { Text("Android photo picker") }
-        }
-    }, confirmButton = { TextButton(onClick = { addSources = false }) { Text("Cancel") } })
     if (phonePicker) Dialog(onDismissRequest = { phonePicker = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) { Column(Modifier.systemBarsPadding()) {
-            TextButton(onClick = { phonePicker = false }) { Text("Done") }
+            Row { TextButton(onClick = { phonePicker = false }) { Text("Cancel") }; if (album != null && catalog.photos.isNotEmpty()) TextButton(onClick = { phonePicker = false; choosePhotos = true }) { Text("Choose saved photos") } }
             PhonePhotoBrowser(add = { importUris(it, pickerAlbum) }, systemPicker = { importInto(pickerAlbum) })
         } }
     }
     if (incomingPhotos.isNotEmpty()) AlertDialog(onDismissRequest = consumePhotos, title = { Text("Add ${incomingPhotos.size} photos to…") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             catalog.albums.values.forEach { target -> TextButton(onClick = { importUris(incomingPhotos, target.state.id); consumePhotos(); albumId = target.state.id; tab = 1 }) { Text(target.state.title) } }
-            TextButton(onClick = { importUris(incomingPhotos, null); consumePhotos(); phoneSource = false; tab = 0 }) { Text("My PeerPhotos library") }
+            TextButton(onClick = { importUris(incomingPhotos, null); consumePhotos(); tab = 0 }) { Text("My PeerPhotos library") }
         }
     }, confirmButton = { TextButton(onClick = consumePhotos) { Text("Cancel") } })
     if (choosePhotos && album != null) PhotoSelection(catalog.photos.values.filter { it.trashedAt == null }.sortedByDescending { it.info.takenAt }, library, { choosePhotos = false }) { ids -> work { library.changeMembership(album.state.id, ids, true) }; choosePhotos = false }
@@ -311,6 +268,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable private fun NearbyScreen(catalog: Catalog, library: Library, nearby: NearbySync, share: (String) -> Unit, initialAlbumId: String?) {
+    val states by nearby.automatic.states.collectAsStateWithLifecycle()
     val peers by nearby.peers.collectAsStateWithLifecycle()
     val status by nearby.status.collectAsStateWithLifecycle()
     val busy by nearby.busy.collectAsStateWithLifecycle()
@@ -318,16 +276,6 @@ class MainActivity : ComponentActivity() {
     var configuring by remember { mutableStateOf(false) }
     val album = catalog.albums[selected] ?: catalog.albums.values.firstOrNull()
     LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Outlined.Wifi, null, Modifier.size(32.dp))
-                    Text("Your people. Connected.", style = MaterialTheme.typography.headlineSmall)
-                    Text("Trystero discovers album members automatically. WebRTC transfers originals with configurable TURN fallback. Choose Offline Wi-Fi for a local network. Keep both apps open.")
-                    Text("Photos are encrypted end to end. Stored only on your devices.", style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
         item { Text("ALBUM TO SYNC", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (catalog.albums.isEmpty()) item { Text("Create or join an album first.") }
         items(catalog.albums.values.toList(), key = { it.state.id }) { candidate ->
@@ -337,25 +285,23 @@ class MainActivity : ComponentActivity() {
         if (album != null) item {
             Card {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Internet sharing", style = MaterialTheme.typography.titleMedium)
-                    Text(album.trystero?.let { "Trystero · ${if (it.strategy == "nostr") "Nostr peer discovery" else "Custom discovery relay"}" } ?: album.webrtc?.let { "${if (it.localOnly) "Offline Wi-Fi" else "Legacy WebRTC"} · ${java.net.URI(it.signalingUrl).host}" } ?: album.relay?.let { "Relay: ${java.net.URI(it.url).host}" } ?: "Choose Trystero discovery or Offline Wi-Fi.")
+                    Text(states[album.state.id] ?: "Album sync", style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = (album.trystero != null || album.relay != null || album.webrtc != null) && !busy, onClick = { nearby.connectInternet(album.state.id) }) { Text("Internet sync") }
-                        TextButton(enabled = !busy, onClick = { configuring = true }) { Text(if (album.relay == null && album.webrtc == null) "Set up" else "Edit settings") }
+                        Button(enabled = (album.trystero != null || album.relay != null || album.webrtc != null) && !busy, onClick = { nearby.connectInternet(album.state.id) }) { Text("Sync now") }
+                        TextButton(enabled = !busy, onClick = { configuring = true }) { Text(if (album.trystero == null && album.relay == null && album.webrtc == null) "Set up" else "Connection settings") }
                     }
-                    val autoStates by nearby.automatic.states.collectAsStateWithLifecycle()
-                    Text(autoStates[album.state.id] ?: "Keep the apps open. Sync starts automatically.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
-        item { HorizontalDivider(); Text(status, Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.secondary) }
-        if (busy) item { OutlinedButton(onClick = { nearby.cancelSync() }) { Text("Cancel sync") } }
-        item { Text("NEARBY · DIRECT WI-FI", style = MaterialTheme.typography.labelMedium) }
-        if (peers.isEmpty()) item { Text("Looking for nearby devices…\nMake sure both devices have joined the album. Guest Wi-Fi may block peer connections.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(peers, key = { it.name }) { peer ->
-            ListItem(headlineContent = { Text(peer.name) }, supportingContent = { Text("Nearby device · tap Sync to connect") }, leadingContent = { Icon(Icons.Outlined.Smartphone, null) }, trailingContent = { Button(enabled = album != null && !busy, onClick = { album?.let { nearby.connect(peer, it.state.id) } }) { Text("Sync") } })
+        if (busy || status != "Ready for a direct connection") item {
+            Text(if (busy) "Syncing…" else if (status.contains("Up to date")) "Up to date" else "Check your connection and try again.", color = MaterialTheme.colorScheme.secondary)
         }
-        item { Text("Keep both apps open until syncing finishes. If a transfer stops, reconnect: completed photos are skipped automatically.", style = MaterialTheme.typography.bodySmall) }
+        if (busy) item { OutlinedButton(onClick = { nearby.cancelSync() }) { Text("Cancel sync") } }
+        item { Text("Nearby devices", style = MaterialTheme.typography.titleMedium) }
+        if (peers.isEmpty()) item { Text("Looking for nearby devices…") }
+        items(peers, key = { it.name }) { peer ->
+            ListItem(headlineContent = { Text(peer.name) }, leadingContent = { Icon(Icons.Outlined.Smartphone, null) }, trailingContent = { Button(enabled = album != null && !busy, onClick = { album?.let { nearby.connect(peer, it.state.id) } }) { Text("Sync") } })
+        }
     }
     if (configuring && album != null) InternetSettingsDialog(album, library, nearby) { configuring = false }
 }
@@ -399,29 +345,27 @@ class MainActivity : ComponentActivity() {
     }; dismiss() } catch (e: Exception) { error = e.message } } }
     AlertDialog(onDismissRequest = dismiss, title = { Text("Internet connection") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Set up once. New albums reuse your saved connection; invited people receive the settings automatically.")
             if (album == null && catalog.internet == null) catalog.albums.values.filter { it.trystero != null || it.webrtc != null || it.relay != null }.forEach { existing ->
                 TextButton(onClick = { scope.launch { withContext(Dispatchers.IO) { if (existing.trystero != null) library.setTrystero(null, requireNotNull(existing.trystero)) else if (existing.webrtc != null) library.setManaged(null, requireNotNull(existing.webrtc)) else library.setRelay(null, existing.relay) }; dismiss() } }) { Text("Use connection from ${existing.state.title}") }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(localOnly, { localOnly = true }, label = { Text("Offline Wi-Fi") })
-                FilterChip(!localOnly && trystero, { localOnly = false; trystero = true }, label = { Text("Trystero") })
+                FilterChip(!localOnly && trystero, { localOnly = false; trystero = true }, label = { Text("Automatic") })
                 FilterChip(!localOnly && !trystero && managed, { localOnly = false; trystero = false; managed = true }, label = { Text("Legacy Metered") })
                 FilterChip(!localOnly && !trystero && !managed, { localOnly = false; trystero = false; managed = false }, label = { Text("Self-hosted") })
             }
             if (localOnly) {
-                Text("Direct WebRTC on the same Wi-Fi or hotspot. No internet, Metered key, STUN or TURN is used.")
-                Text(if (hostHere) "This device will host local signaling. Keep PeerPhotos open, save, then share a fresh invitation." else "Local host: ${configured?.signalingUrl}")
+                Text("Connect devices on the same Wi-Fi or hotspot.")
+                Text(if (hostHere) "Save and share a new invitation from this device." else "Local host: ${configured?.signalingUrl}")
                 if (!hostHere) TextButton(onClick = { hostHere = true }) { Text("Host this group on this device") }
             } else if (trystero) {
-                Text("Trystero introduces album members through encrypted signaling. Nostr discovery needs no account or API key. Originals travel peer to peer over WebRTC.")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(strategy == "nostr", { strategy = "nostr" }, label = { Text("Nostr") })
-                    FilterChip(strategy == "ws-relay", { strategy = "ws-relay" }, label = { Text("Custom relay") })
-                }
-                OutlinedTextField(discoveryUrls, { discoveryUrls = it }, label = { Text("Relay URLs (optional for Nostr)") }, maxLines = 4)
-                TextButton(onClick = { advanced = !advanced }) { Text("STUN / TURN configuration") }
+                TextButton(onClick = { advanced = !advanced }) { Text("Advanced settings") }
                 if (advanced) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(strategy == "nostr", { strategy = "nostr" }, label = { Text("Nostr") })
+                        FilterChip(strategy == "ws-relay", { strategy = "ws-relay" }, label = { Text("Custom relay") })
+                    }
+                    OutlinedTextField(discoveryUrls, { discoveryUrls = it }, label = { Text("Relay URLs (optional for Nostr)") }, maxLines = 4)
                     OutlinedTextField(iceJson, { iceJson = it.take(24000) }, label = { Text("ICE server JSON") }, minLines = 3, maxLines = 6)
                     Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(force, { force = it }); Text("Force TURN relay") }
                     Text("Restrictive networks may need TURN URLs, username and credential.", style = MaterialTheme.typography.bodySmall)
@@ -450,7 +394,7 @@ class MainActivity : ComponentActivity() {
                 OutlinedTextField(url, { url = it }, label = { Text("wss://relay.example.com/ws") }, singleLine = true)
                 OutlinedTextField(token, { token = it }, label = { Text("Relay access token") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
             }
-            Text("New album links share these settings. Send a fresh invitation after changes. Provider usage limits apply.", style = MaterialTheme.typography.bodySmall)
+            Text("Share a new invitation after changing settings.", style = MaterialTheme.typography.bodySmall)
             if (album != null) Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(useDefault, { useDefault = it }); Text("Use this connection for new albums") }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (profile != null) TextButton(onClick = { save(true) }) { Text(if (album == null) "Remove saved default" else "Disable internet sharing here") }
@@ -461,20 +405,16 @@ class MainActivity : ComponentActivity() {
 @Composable private fun LibraryScreen(catalog: Catalog, updater: AppUpdater, onCollection: (String) -> Unit, onRename: (String) -> Unit, internet: () -> Unit) {
     var rename by remember { mutableStateOf(false) }
     LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("Made for your memories.\nOwned by you.", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
         item { Card { Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(formatBytes(catalog.photos.values.sumOf { it.info.size.toLong() }), style = MaterialTheme.typography.headlineLarge)
             Text("${catalog.photos.size} originals on this device", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Uses your device storage. No hosted storage bill.", style = MaterialTheme.typography.bodySmall)
         } } }
-        listOf("Favorites" to Icons.Outlined.StarOutline, "Faces" to Icons.Outlined.Face, "People" to Icons.Outlined.People, "Places" to Icons.Outlined.Map, "Archive" to Icons.Outlined.Archive, "Trash" to Icons.Outlined.DeleteOutline).forEach { (title, icon) -> item {
+        listOf("Favorites" to Icons.Outlined.StarOutline, "People" to Icons.Outlined.Face, "Places" to Icons.Outlined.Map, "Archive" to Icons.Outlined.Archive, "Trash" to Icons.Outlined.DeleteOutline).forEach { (title, icon) -> item {
             ListItem(modifier = Modifier.clickable { onCollection(title) }, headlineContent = { Text(title) }, leadingContent = { Icon(icon, null) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) })
         } }
         item { HorizontalDivider(); ListItem(modifier = Modifier.clickable { rename = true }, headlineContent = { Text(catalog.device.name) }, supportingContent = { Text("Your name on nearby devices") }, leadingContent = { Icon(Icons.Outlined.Smartphone, null) }, trailingContent = { Icon(Icons.Outlined.Edit, null) }) }
         item { ListItem(modifier = Modifier.clickable(onClick = internet), headlineContent = { Text("Internet sharing") }, supportingContent = { Text(if (catalog.internet == null) "Set up once for new albums" else "Saved connection · Used for new albums") }, leadingContent = { Icon(Icons.Outlined.Public, null) }) }
         if (updater.supported) item { UpdateCard(updater) }
-        item { Text("About your copies", style = MaterialTheme.typography.titleMedium); Text("A shared album is backed up only after another device saves its photos. Copy counts show the last successful sync, not whether a device still has the file. Deleting PeerPhotos removes this device's library.", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        item { Text("Search is local and uses filenames, captions, dates, and album names. Trash is kept until you delete it permanently. Private favorites and archive choices stay on this device.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
     if (rename) TextDialog("Device name", "Name", catalog.device.name, "Save", { rename = false }) { onRename(it); rename = false }
 }
@@ -525,8 +465,7 @@ class MainActivity : ComponentActivity() {
                 Text(if (photo.copies.isEmpty()) "Only on this device" else "${photo.copies.size + 1} copies seen at last sync", Modifier.align(Alignment.CenterHorizontally).padding(8.dp), style = MaterialTheme.typography.labelMedium)
                 FacePeopleStrip(photo, catalog, library)
                 if (!photo.info.isVideo) Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                    Text(photo.insights?.let { if (it.error == null) "${it.faces.size} faces detected" else "Face analysis unavailable" } ?: "Analyzing locally…", style = MaterialTheme.typography.labelSmall)
-                    if (photo.insights?.location != null) TextButton(onClick = { mapping = true }) { Text("View GPS map") }
+                    if (photo.insights?.location != null) TextButton(onClick = { mapping = true }) { Text("View location") }
                 }
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                     IconButton(onClick = { share(photo) }) { Icon(Icons.Outlined.Share, "Share or save photo") }

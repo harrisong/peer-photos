@@ -25,9 +25,12 @@ test('local face detection and EXIF GPS indexing survive reload and render map c
     return { insights: state.photos[id].insights, hash: [...new Uint8Array(await crypto.subtle.digest('SHA-256', await original.arrayBuffer()))].map(byte => byte.toString(16).padStart(2, '0')).join('') };
   }, id);
   expect(stored.hash).toBe(id); expect(stored.insights.location.latitude).toBeCloseTo(37.7749, 5); expect(stored.insights.location.longitude).toBeCloseTo(-122.4194, 5);
-  await page.reload(); await page.getByRole('button', { name: 'Faces', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'View Face-and-location.jpg' })).toBeVisible();
-  await page.getByRole('button', { name: 'Places', exact: true }).click(); await expect(page.getByLabel('Photo locations map')).toBeVisible();
+  await page.reload(); await expect(page.getByRole('button', { name: 'Faces', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'People', exact: true }).click();
+  await expect(page.locator('.person-card').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Places', exact: true }).click();
+  await page.getByRole('button', { name: /37\.775, -122\.419/ }).click();
+  await expect(page.getByLabel('Photo locations map')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -80,11 +83,18 @@ test('map tile requests identify the site without leaking private URL data', asy
   await expect(page.getByRole('button', { name: 'Show all locations' })).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: 'Close dialog' }).click();
   await page.getByRole('button', { name: 'Places', exact: true }).click();
-  await expect(page.getByLabel('Photo locations map')).toBeVisible();
+  await expect(page.getByLabel('Photo locations map')).toHaveCount(0);
   const initialTiles = new Set(requests.map(request => request.url)); const initialCount = requests.length;
   await page.locator('#import-photos').setInputFiles({ name: 'Far-away.jpg', mimeType: 'image/jpeg', buffer: readFileSync(resolve('../protocol/fixtures/zero-gps.jpg')) });
-  await expect(page.locator('.place-list')).toContainText('0.00000, 0.00000');
+  const farAway = page.getByRole('button', { name: /0\.000, 0\.000/ });
+  await expect(farAway).toBeVisible();
   expect(requests.slice(initialCount).every(request => initialTiles.has(request.url))).toBe(true);
-  await page.getByRole('button', { name: 'Show all locations' }).click();
+  await farAway.click();
   await expect.poll(() => requests.some(request => !initialTiles.has(request.url))).toBe(true);
+  await page.getByRole('button', { name: 'Create album', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Album name').fill('Trip');
+  await dialog.getByRole('button', { name: 'Create album' }).click();
+  await expect(page.getByRole('button', { name: 'View Far-away.jpg' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'View Map-policy.jpg' })).toHaveCount(0);
 });

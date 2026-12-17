@@ -36,9 +36,7 @@ import java.util.Date
     } }
     AlertDialog(onDismissRequest = dismiss, title = { Text("Add people · ${album.state.title}") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Send an invitation. They open it and tap Join. Photos sync automatically while your apps are open.")
             if (album.trystero == null && album.webrtc == null && album.relay == null) Button(onClick = setup) { Text("Set up internet sharing") }
-            else Text(if (album.trystero != null) "Trystero discovery included ✓" else if (album.webrtc?.localOnly == true) "Offline Wi-Fi connection included ✓" else "Internet connection included ✓", color = MaterialTheme.colorScheme.primary)
             TextButton(onClick = setup) { Text("Edit connection settings") }
             Button(onClick = { share(link) }, modifier = Modifier.fillMaxWidth()) { Text("Share invitation") }
             Row { TextButton(onClick = { clipboard.setText(AnnotatedString(link)) }) { Text("Copy link") }; TextButton(onClick = { showQR = !showQR }) { Text(if (showQR) "Hide QR code" else "Show QR code") } }

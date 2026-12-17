@@ -95,10 +95,15 @@ class Library(private val context: Context, storageDirectory: File = File(contex
             catalog.copy(photos = catalog.photos + (info.id to old.copy(copies = copies, sharedWith = old.sharedWith.orEmpty() + listOfNotNull(albumId), retained = old.retained || albumId == null)), pendingPurges = catalog.pendingPurges - info.id)
         }
     }
-    fun createAlbum(title: String): String {
+    fun createAlbum(title: String, ids: Set<String> = emptySet()): String {
         require(title.isNotBlank())
         val id = newId()
-        edit { catalog -> catalog.copy(albums = catalog.albums + (id to Album(AlbumState(id, title.trim().limited(120), createdAt = System.currentTimeMillis(), revision = Revision(1, catalog.device.id)), Crypto.randomHex(), relay = catalog.internet?.relay, webrtc = catalog.internet?.webrtc, trystero = catalog.internet?.trystero ?: if (catalog.internet?.relay == null && catalog.internet?.webrtc == null) TrysteroConfig() else null))) }
+        edit { catalog ->
+            val state = AlbumState(id, title.trim().limited(120), createdAt = System.currentTimeMillis(), revision = Revision(1, catalog.device.id))
+            val album = Album(state, Crypto.randomHex(), relay = catalog.internet?.relay, webrtc = catalog.internet?.webrtc, trystero = catalog.internet?.trystero ?: if (catalog.internet?.relay == null && catalog.internet?.webrtc == null) TrysteroConfig() else null)
+            val created = catalog.copy(albums = catalog.albums + (id to album))
+            if (ids.isEmpty()) created else withMembership(created, id, ids, true)
+        }
         return id
     }
     fun join(invite: Invitation): String {
@@ -130,12 +135,15 @@ class Library(private val context: Context, storageDirectory: File = File(contex
     }
     private fun trysteroFrom(old: ManagedConfig?) = TrysteroConfig(iceServers = old?.iceServers?.takeIf { it.isNotEmpty() } ?: TrysteroConfig().iceServers, forceRelay = old?.forceRelay ?: false)
     fun changeMembership(albumId: String, ids: Set<String>, present: Boolean) = edit { catalog ->
+        withMembership(catalog, albumId, ids, present)
+    }
+    private fun withMembership(catalog: Catalog, albumId: String, ids: Set<String>, present: Boolean): Catalog {
         val album = requireNotNull(catalog.albums[albumId])
         require(!present || ids.none { album.state.entries[it]?.purged == true }) { "This original was deleted for everyone and cannot be re-added to this album" }
         val revision = album.state.next(catalog.device.id)
         val entries = album.state.entries + ids.associateWith { album.state.entries[it]?.takeIf { entry -> entry.purged } ?: AlbumEntry(present, revision) }
         require(entries.size <= MAX_ALBUM_ITEMS) { "An album can hold 2,000 photo entries in this release" }
-        catalog.copy(albums = catalog.albums + (albumId to album.copy(state = album.state.copy(entries = entries))), photos = catalog.photos.mapValues { (id, photo) -> if (id !in ids) photo else photo.copy(sharedWith = photo.sharedWith.orEmpty() + albumId, retained = photo.retained || !present) })
+        return catalog.copy(albums = catalog.albums + (albumId to album.copy(state = album.state.copy(entries = entries))), photos = catalog.photos.mapValues { (id, photo) -> if (id !in ids) photo else photo.copy(sharedWith = photo.sharedWith.orEmpty() + albumId, retained = photo.retained || !present) })
     }
     fun deleteAlbum(id: String) = edit { catalog -> catalog.copy(albums = catalog.albums - id, photos = catalog.photos.mapValues { (_, photo) -> if (id in photo.sharedWith.orEmpty()) photo.copy(retained = true) else photo }) }
     @Synchronized fun deleteForEveryone(albumId: String, ids: Set<String>) {

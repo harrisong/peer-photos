@@ -41,14 +41,13 @@ struct PeopleView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("Groups are matched on this device. Name a person once to index their photos; correct mistakes from a photo's face list.").font(.subheadline).foregroundStyle(.secondary)
                 if pending > 0 { Text("Grouping faces · \(pending) photos remaining").font(.caption) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 18)], spacing: 24) {
                     ForEach(groups) { group in NavigationLink { PersonDetailView(personID: group.id) } label: {
                         VStack(spacing: 8) { FacePortrait(occurrence: group.faces[0]).frame(width: 100, height: 100); Text(group.person.name.isEmpty ? "Unnamed person" : group.person.name).foregroundStyle(.primary); Text("\(group.photos.count) photos").font(.caption).foregroundStyle(.secondary) }
                     } }
                 }
-                if groups.isEmpty { ContentUnavailableView(pending > 0 ? "Finding people…" : "No people indexed yet", systemImage: "person.2", description: Text("Photos with detected faces appear here after local matching.")) }
+                if groups.isEmpty && pending == 0 { ContentUnavailableView("No people found yet", systemImage: "face.smiling") }
             }.padding()
         }.navigationTitle("People").searchable(text: $query, prompt: "Search people")
     }

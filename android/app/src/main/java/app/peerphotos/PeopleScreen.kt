@@ -50,7 +50,6 @@ fun personGroups(catalog: Catalog) = catalog.photos.values.filter { it.trashedAt
     val scope = rememberCoroutineScope(); val group = groups.firstOrNull { it.person.id == selected }
     val pending = catalog.photos.values.count { it.trashedAt == null && it.insights?.faces?.isNotEmpty() == true && (it.faceIndex == null || it.faceIndex?.status == "pending") }
     Column(Modifier.fillMaxSize()) {
-        Text("Groups are matched on this device. Name a person once to index their photos; correct mistakes from a photo's face list.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
         if (pending > 0) Text("Grouping faces · $pending photos remaining", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
         if (group != null) {
             TextButton(onClick = { selected = null }) { Text("All people") }
@@ -64,7 +63,7 @@ fun personGroups(catalog: Catalog) = catalog.photos.values.filter { it.trashedAt
             }
             PhotoGrid(group.photos, library, { id -> open(id, group.photos.map { it.info.id }) }, Modifier.weight(1f))
         } else {
-            if (groups.isEmpty()) Text(if (pending > 0) "People will appear as face matching completes." else "No people indexed yet. Photos with detected faces appear here after local matching.", Modifier.padding(24.dp))
+            if (groups.isEmpty() && pending == 0) Text("No people found yet", Modifier.padding(24.dp))
             LazyVerticalGrid(GridCells.Adaptive(130.dp), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(groups, key = { it.person.id }) { item -> Column(Modifier.clickable { selected = item.person.id }, horizontalAlignment = Alignment.CenterHorizontally) {
                     FacePortrait(item.faces.first(), library, Modifier.size(100.dp)); Text(item.person.name.ifBlank { "Unnamed person" }, Modifier.padding(top = 8.dp)); Text("${item.photos.size} photos", style = MaterialTheme.typography.bodySmall)

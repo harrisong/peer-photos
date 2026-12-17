@@ -45,7 +45,6 @@ export function PeoplePage({ library, catalog, open, query }: { library: Browser
   const pending = Object.values(catalog.photos).filter(photo => photo.trashedAt === null && !!photo.insights?.faces.length && (!photo.faceIndex || photo.faceIndex.status === 'pending')).length;
   const failures = Object.values(catalog.photos).filter(photo => photo.trashedAt === null && photo.faceIndex?.status === 'error');
   return <section className="people-page">
-    <p className="small muted">Groups are matched on this device. Name a person once to index their photos. Correct mistakes from a photo's face list.</p>
     {!!pending && <p role="status">Grouping faces · {pending} photo{pending === 1 ? '' : 's'} remaining</p>}
     {!!failures.length && <button className="button secondary" onClick={() => void Promise.all(failures.map(photo => library.retryFaces(photo.info.id))).catch(error => setError(String(error)))}>Retry matching {failures.length} photos</button>}
     {group ? <>

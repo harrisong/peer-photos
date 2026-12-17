@@ -161,11 +161,12 @@ export class BrowserLibrary implements Repository {
     if (!ids.length) return;
     await this.mutate(draft => { for (const id of ids) { const photo = draft.photos[id]; if (photo) photo.copies[peer.id] = { name: peer.name, lastSeen: Date.now() }; } });
   }
-  async createAlbum(title: string): Promise<string> {
+  async createAlbum(title: string, ids: string[] = []): Promise<string> {
     const id = crypto.randomUUID(); const secret = randomHex();
     await this.mutate(draft => {
       if (!title.trim()) throw new Error('Give the album a name');
       draft.albums[id] = { state: { id, title: limited(title.trim(), 120), description: '', createdAt: Date.now(), revision: { counter: 1, actor: draft.device.id }, entries: {} }, secret, peers: {}, relay: draft.internet?.relay, webrtc: draft.internet?.webrtc, trystero: draft.internet?.trystero ?? (!draft.internet?.relay && !draft.internet?.webrtc ? trysteroSchema.parse({}) : null) };
+      if (ids.length) setMembership(draft, id, ids, true);
     });
     return id;
   }
@@ -239,7 +240,6 @@ export class BrowserLibrary implements Repository {
     return this.urls.get(key);
   }
   async importFiles(files: File[], albumId: string | undefined, progress: (message: string) => void): Promise<{ count: number; failed: string[] }> {
-    if (files.length > 50) throw new Error('Choose up to 50 photos or videos at a time');
     let count = 0; const failed: string[] = [];
     for (const [index, file] of files.entries()) {
       progress(`Saving file ${index + 1} of ${files.length}…`);

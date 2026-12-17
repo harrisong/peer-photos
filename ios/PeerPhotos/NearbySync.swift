@@ -10,7 +10,7 @@ struct NearbyPeer: Identifiable {
     @Published private(set) var status = "Ready for a direct connection"
     @Published private(set) var busy = false
     private let library: Library
-    lazy var automatic = AutomaticSync(library: library, reserve: { [weak self] in guard let self, !self.busy else { return false }; self.busy = true; return true }, release: { [weak self] in self?.busy = false }, progress: { [weak self] in self?.status = $0 })
+    lazy var automatic = AutomaticSync(library: library, reserve: { [weak self] in guard let self, !self.busy else { return false }; self.busy = true; return true }, release: { [weak self] in self?.busy = false }, progress: { _ in })
     private var listener: NWListener?
     private var browser: NWBrowser?
     private var transport: PeerTransport?
@@ -43,7 +43,7 @@ struct NearbyPeer: Identifiable {
                 }
                 Task { @MainActor in self?.peers = peers.sorted { $0.id < $1.id } }
             }
-            browser.stateUpdateHandler = { [weak self] state in if case .failed(let error) = state { Task { @MainActor in self?.status = "Allow Local Network access in Settings. \(error.localizedDescription)" } } }
+            browser.stateUpdateHandler = { [weak self] state in if case .failed = state { Task { @MainActor in self?.status = "Allow Local Network access in Settings." } } }
             browser.start(queue: queue); self.browser = browser
         } catch { status = error.localizedDescription }
     }

@@ -40,7 +40,7 @@ test('shared deletion reaches an offline browser via another member and preserve
     await join(c!, invite); await expect.poll(() => stored(c!, id), { timeout: 60000 }).toBe(true);
     // A later offline re-add must lose to the permanent purge.
     for (let i = 0; i < 3; i++) {
-      await c!.getByRole('button', { name: 'In PeerPhotos', exact: true }).click();
+      await c!.getByRole('button', { name: 'Choose saved photos', exact: true }).click();
       await c!.getByRole('dialog').getByRole('button', { name: 'Select Shared.png' }).click();
       await c!.getByRole('dialog').getByRole('button', { name: 'Add 1 photos' }).click();
     }
@@ -49,7 +49,7 @@ test('shared deletion reaches an offline browser via another member and preserve
     await b!.getByRole('button', { name: 'New album', exact: true }).click();
     await b!.getByRole('dialog').getByLabel('Album name').fill('Keep in another album');
     await b!.getByRole('dialog').getByRole('button', { name: 'Create album', exact: true }).click();
-    await b!.getByRole('button', { name: 'In PeerPhotos', exact: true }).click();
+    await b!.getByRole('button', { name: 'Choose saved photos', exact: true }).click();
     await b!.getByRole('dialog').getByRole('button', { name: 'Select Shared.png' }).click();
     await b!.getByRole('dialog').getByRole('button', { name: 'Add 1 photos' }).click();
     await join(a!, invite); await deleteEveryone(a!);

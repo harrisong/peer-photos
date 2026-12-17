@@ -7,6 +7,8 @@ export class AutomaticSync {
   private states: Record<string, SyncState> = {};
   private listeners = new Set<() => void>();
   private timer?: ReturnType<typeof setInterval>;
+  private backgroundTimer?: ReturnType<typeof setTimeout>;
+  private backgroundWindow = false;
   private unsubscribe?: () => void;
   private leader = false; private requesting = false; private releaseLeader?: () => void;
   constructor(private library: BrowserLibrary) {}
@@ -16,14 +18,25 @@ export class AutomaticSync {
   start(): void {
     if (this.timer) return;
     this.timer = setInterval(this.tick, 1000); this.unsubscribe = this.library.subscribe(this.tick);
-    document.addEventListener('visibilitychange', this.visibility); window.addEventListener('pagehide', this.pause); window.addEventListener('pageshow', this.tick);
-    this.tick();
+    document.addEventListener('visibilitychange', this.visibility); window.addEventListener('pagehide', this.pageHide); window.addEventListener('pageshow', this.visibility);
+    this.visibility();
   }
   stop(): void {
-    clearInterval(this.timer); this.timer = undefined; this.unsubscribe?.(); this.unsubscribe = undefined; this.pause();
-    document.removeEventListener('visibilitychange', this.visibility); window.removeEventListener('pagehide', this.pause); window.removeEventListener('pageshow', this.tick);
+    clearInterval(this.timer); this.timer = undefined; this.unsubscribe?.(); this.unsubscribe = undefined; this.pageHide();
+    document.removeEventListener('visibilitychange', this.visibility); window.removeEventListener('pagehide', this.pageHide); window.removeEventListener('pageshow', this.visibility);
   }
-  private visibility = (): void => { if (document.visibilityState === 'hidden') this.pause(); else this.tick(); };
+  private pageHide = (): void => { clearTimeout(this.backgroundTimer); this.backgroundWindow = false; this.pause(); };
+  private visibility = (): void => {
+    clearTimeout(this.backgroundTimer);
+    this.backgroundWindow = false;
+    if (document.visibilityState !== 'hidden') { this.tick(); return; }
+    this.pause();
+    this.backgroundTimer = setTimeout(() => {
+      this.backgroundWindow = true;
+      this.tick();
+      this.backgroundTimer = setTimeout(this.visibility, 2 * 60_000);
+    }, 60 * 60_000);
+  };
   private pause = (): void => {
     this.leader = false; this.releaseLeader?.(); this.releaseLeader = undefined;
     for (const worker of this.workers.values()) { worker.stopped = true; worker.unsubscribe(); worker.controller.cancel(); }
@@ -33,13 +46,13 @@ export class AutomaticSync {
   retry(id: string): void { const worker = this.workers.get(id); if (worker) worker.next = 0; this.tick(); }
   cancel(id: string): void { this.workers.get(id)?.controller.cancel(); }
   private tick = (): void => {
-    if (!this.timer || document.visibilityState === 'hidden') return;
+    if (!this.timer || (document.visibilityState === 'hidden' && !this.backgroundWindow)) return;
     if (!this.leader) {
       if (this.requesting) return;
       if (navigator.locks) {
         this.requesting = true;
         void navigator.locks.request('peerphotos-automatic-leader', { ifAvailable: true }, async lock => {
-          if (!lock || !this.timer || document.visibilityState === 'hidden') return;
+          if (!lock || !this.timer || (document.visibilityState === 'hidden' && !this.backgroundWindow)) return;
           this.leader = true;
           await new Promise<void>(resolve => { this.releaseLeader = resolve; this.tick(); });
         }).finally(() => { this.requesting = false; }).catch(() => {});

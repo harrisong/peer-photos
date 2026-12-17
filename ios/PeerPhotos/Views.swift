@@ -24,7 +24,7 @@ struct RootView: View {
     }
 }
 
-enum PhotoCollection: String { case all = "All photos", favorites = "Favorites", faces = "Photos with faces", archive = "Archive", trash = "Trash" }
+enum PhotoCollection: String { case all = "All photos", favorites = "Favorites", archive = "Archive", trash = "Trash" }
 
 struct GalleryView: View {
     @EnvironmentObject var library: Library
@@ -48,7 +48,6 @@ struct GalleryView: View {
             else { switch collection {
             case .all: visible = photo.trashedAt == nil && !photo.archived
             case .favorites: visible = photo.trashedAt == nil && photo.favorite
-            case .faces: visible = photo.trashedAt == nil && !photo.archived && photo.insights?.faces.isEmpty == false
             case .archive: visible = photo.trashedAt == nil && photo.archived
             case .trash: visible = photo.trashedAt != nil
             } }
@@ -69,16 +68,13 @@ struct GalleryView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("\(photos.count) on this device · \(album.state.activeIDs.count) in album").foregroundStyle(.secondary)
                         HStack {
-                            Button { choosing = true } label: { Label("In PeerPhotos", systemImage: "plus") }.buttonStyle(.bordered)
+                            ImportPhotosButton(albumID: album.id).buttonStyle(.bordered)
                             NavigationLink { NearbyView(initialAlbumID: album.id) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }.buttonStyle(.borderedProminent)
                         }
-                        AlbumSyncStatus(automatic: nearby.automatic, album: album)
                     }.padding(.horizontal)
-                } else if collection == .all {
-                    Label("Your memories. On your devices.", systemImage: "lock.iphone").font(.subheadline.weight(.medium)).foregroundStyle(.teal).padding(.horizontal)
                 }
                 if photos.isEmpty {
-                    ContentUnavailableView(query.isEmpty ? (album == nil ? "Make room for your memories" : "A shared story starts here") : "No matching memories", systemImage: "photo.on.rectangle.angled", description: Text(album == nil ? "Add your favorite photos. Organize them into albums and share directly with the people who were there." : "Add photos or sync with another member to collect everyone's memories."))
+                    ContentUnavailableView(query.isEmpty ? "No photos yet" : "No matching photos", systemImage: "photo.on.rectangle.angled")
                         .padding(.top, 55)
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 105), spacing: 2)], spacing: 2) {
@@ -102,7 +98,7 @@ struct GalleryView: View {
         .searchable(text: $query, prompt: "Photos, captions, dates, albums")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                ImportPhotosButton(albumID: albumID)
+                if album == nil { ImportPhotosButton(albumID: nil) } else if !library.catalog.photos.isEmpty { Menu { Button("Choose saved photos") { choosing = true } } label: { Label("More", systemImage: "ellipsis.circle") } }
                 if let album {
                     Button { people = true } label: { Label("Add people", systemImage: "person.badge.plus") }
                     Button { albumName = album.state.title; rename = true } label: { Label("Rename", systemImage: "pencil") }
@@ -157,22 +153,25 @@ struct ImportPhotosButton: View {
     var body: some View {
         Group {
             if importing { ProgressView().accessibilityLabel("Saving photos") }
-            else { PhotosPicker(selection: $items, maxSelectionCount: 50, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) { Label("Add photos and videos", systemImage: "plus") } }
+            else { PhotosPicker(selection: $items, maxSelectionCount: nil, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) { Label("Add photos", systemImage: "plus") } }
         }
         .onChange(of: items) { _, selected in
             guard !selected.isEmpty else { return }
             Task {
                 importing = true
                 defer { importing = false; items = [] }
-                do {
-                    for item in selected {
+                var failures = 0
+                var reason = ""
+                for item in selected {
+                    do {
                         guard let file = try await item.loadTransferable(type: PickedPhoto.self) else { throw PeerPhotosError("Couldn't read this photo") }
                         defer { try? FileManager.default.removeItem(at: file.url) }
                         let library = library
                         let mime = item.supportedContentTypes.first(where: { $0.conforms(to: .movie) || $0.conforms(to: .video) })?.preferredMIMEType
                         try await Task.detached { let bytes = try Data(contentsOf: file.url); try library.importPhoto(bytes: bytes, fileName: file.name, albumID: albumID, mimeTypeHint: mime) }.value
-                    }
-                } catch { self.error = error.localizedDescription }
+                    } catch { failures += 1; reason = error.localizedDescription }
+                }
+                if failures > 0 { self.error = "Added \(selected.count - failures) of \(selected.count). \(reason)" }
             }
         }
         .errorAlert($error)
@@ -206,7 +205,7 @@ struct AlbumsView: View {
     @State private var error: String?
     var body: some View {
         ScrollView {
-            if library.catalog.albums.isEmpty { ContentUnavailableView("Better, together", systemImage: "rectangle.stack.badge.person.crop", description: Text("Trips, little moments, and everything in between. Create an album, then invite your people with a link.")).padding(.top, 80) }
+            if library.catalog.albums.isEmpty { ContentUnavailableView("No albums yet", systemImage: "rectangle.stack.badge.person.crop", description: Text("Create an album or join with an invitation.")).padding(.top, 80) }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 24) {
                 ForEach(library.catalog.albums.values.sorted { $0.state.createdAt > $1.state.createdAt }) { album in
                     NavigationLink { GalleryView(albumID: album.id) } label: {
@@ -216,7 +215,7 @@ struct AlbumsView: View {
                                 else { ZStack { Color.teal.opacity(0.12); Image(systemName: "rectangle.stack").font(.largeTitle).foregroundStyle(.teal) } }
                             }.aspectRatio(1, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 22))
                             Text(album.state.title).font(.headline).foregroundStyle(.primary)
-                            Text("\(album.state.activeIDs.count) photos · \(album.peers.count + 1) seen devices").font(.caption).foregroundStyle(.secondary)
+                            Text("\(album.state.activeIDs.count) photos").font(.caption).foregroundStyle(.secondary)
                         }
                     }.buttonStyle(.plain)
                 }
@@ -252,14 +251,11 @@ struct JoinAlbumView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Paste an album link to join. Sync with another member nearby, or use the album's managed WebRTC or relay settings.")
                     TextField("Album link", text: $link, axis: .vertical).lineLimit(2...5).textInputAutocapitalization(.never).autocorrectionDisabled()
                     PasteButton(payloadType: String.self) { strings in link = strings.first ?? "" }
                 }
                 if let invitation { Section("You're invited") {
                     Label(invitation.album.title, systemImage: "rectangle.stack.badge.person.crop").font(.headline)
-                    if let relay = invitation.relay { Text("Internet relay: \(URL(string: relay.url)?.host ?? relay.url)").font(.footnote) }
-                    if let managed = invitation.webrtc { Text("Managed WebRTC: \(URL(string: managed.signalingUrl)?.host ?? managed.signalingUrl)").font(.footnote) }
                 } }
                 Section { Text("Anyone with this link can join and contribute. Share it with people you trust.").font(.footnote).foregroundStyle(.secondary) }
                 if let error { Text(error).foregroundStyle(.red) }
@@ -287,14 +283,6 @@ struct NearbyView: View {
     private var album: Album? { library.catalog.albums[selection] ?? albums.first }
     var body: some View {
         List {
-            Section {
-                VStack(alignment: .leading, spacing: 14) {
-                    Image(systemName: "wifi").font(.largeTitle).foregroundStyle(.tint)
-                    Text("Your people. Connected.").font(.title2.bold())
-                    Text("Trystero discovers album members automatically. WebRTC transfers originals with configurable TURN fallback. Choose Offline Wi-Fi for a local network. Keep both apps open.")
-                    Text("Photos are encrypted end to end. Stored only on your devices.").font(.footnote.weight(.semibold)).foregroundStyle(.teal)
-                }.padding(.vertical, 12)
-            }
             Section("Album to sync") {
                 if albums.isEmpty { Text("Create or join an album first.").foregroundStyle(.secondary) }
                 else {
@@ -304,21 +292,14 @@ struct NearbyView: View {
             }
             if let album {
                 Section {
-                    if album.trystero != nil {
-                        LabeledContent("Discovery", value: "Trystero")
-                        Button("Internet sync", systemImage: "globe") { nearby.connectInternet(albumID: album.id) }.disabled(nearby.busy)
-                    } else if let managed = album.webrtc {
-                        LabeledContent(managed.localOnly ? "Offline Wi-Fi" : "Managed WebRTC", value: URL(string: managed.signalingUrl)?.host ?? "Metered")
-                        Button("Internet sync", systemImage: "globe") { nearby.connectInternet(albumID: album.id) }.disabled(nearby.busy)
-                    } else if let relay = album.relay {
-                        LabeledContent("Relay", value: URL(string: relay.url)?.host ?? relay.url)
-                        Button("Internet sync", systemImage: "globe") { nearby.connectInternet(albumID: album.id) }.disabled(nearby.busy)
-                    } else { Text("Set up Metered signaling and TURN, or choose your own PeerPhotos relay.") }
-                    Button(album.relay == nil && album.webrtc == nil ? "Set up" : "Edit settings") { configuring = true }.disabled(nearby.busy)
-                    AlbumSyncStatus(automatic: nearby.automatic, album: album)
-                } header: { Text("Internet sharing") } footer: { Text("Keep the apps open. Shared albums sync automatically. Provider connection and TURN usage limits apply.") }
+                    if album.trystero != nil || album.webrtc != nil || album.relay != nil {
+                        AlbumSyncStatus(automatic: nearby.automatic, albumID: album.id)
+                        Button("Sync now", systemImage: "arrow.triangle.2.circlepath") { nearby.connectInternet(albumID: album.id) }.disabled(nearby.busy)
+                    }
+                    Button("Connection settings") { configuring = true }.disabled(nearby.busy)
+                }
             }
-            Section("Nearby · direct Wi-Fi") {
+            Section("Nearby devices") {
                 if nearby.peers.isEmpty { HStack { ProgressView(); Text("Looking for nearby devices…").foregroundStyle(.secondary) } }
                 ForEach(nearby.peers) { peer in
                     HStack {
@@ -330,13 +311,21 @@ struct NearbyView: View {
             }
             Section {
                 if nearby.busy { HStack { ProgressView(); Spacer(); Button("Cancel sync") { nearby.cancelSync() } } }
-                Text(nearby.status).foregroundStyle(.teal)
-            } footer: { Text("Keep both apps open until syncing finishes. If interrupted, reconnect: completed photos are skipped. Guest Wi-Fi may block direct connections.") }
+                if !nearby.busy && nearby.status != "Ready for a direct connection" {
+                    Text(nearby.status.hasPrefix("Allow Local Network") ? nearby.status : nearby.status.contains("Up to date") ? "Up to date" : "Check your Wi-Fi connection and try again.")
+                }
+            }
         }
         .navigationTitle("Sync")
         .onAppear { if selection.isEmpty { selection = initialAlbumID ?? albums.first?.id ?? "" } }
         .sheet(isPresented: $configuring) { if let album { InternetSettingsView(album: album) } }
     }
+}
+
+private struct AlbumSyncStatus: View {
+    @ObservedObject var automatic: AutomaticSync
+    let albumID: String
+    var body: some View { Text(automatic.states[albumID] ?? "Waiting for another device").foregroundStyle(.secondary) }
 }
 
 struct LibraryView: View {
@@ -349,26 +338,19 @@ struct LibraryView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Made for your memories.\nOwned by you.").font(.title2.bold())
                     Text(ByteCountFormatter.string(fromByteCount: Int64(library.catalog.photos.values.reduce(0) { $0 + $1.info.size }), countStyle: .file)).font(.largeTitle.bold())
                     Text("\(library.catalog.photos.count) originals on this device").foregroundStyle(.secondary)
-                    Text("Uses your device storage. No hosted storage bill.").font(.footnote)
                 }.padding(.vertical)
             }
             Section {
                 NavigationLink { GalleryView(collection: .favorites) } label: { Label("Favorites", systemImage: "star") }
-                NavigationLink { GalleryView(collection: .faces) } label: { Label("Faces", systemImage: "face.smiling") }
-                NavigationLink { PeopleView() } label: { Label("People", systemImage: "person.2") }
+                NavigationLink { PeopleView() } label: { Label("People", systemImage: "face.smiling") }
                 NavigationLink { PlacesView() } label: { Label("Places", systemImage: "map") }
                 NavigationLink { GalleryView(collection: .archive) } label: { Label("Archive", systemImage: "archivebox") }
                 NavigationLink { GalleryView(collection: .trash) } label: { Label("Trash", systemImage: "trash") }
             }
             Section("Your device") { Button { name = library.catalog.device.name; renaming = true } label: { LabeledContent("Device name", value: library.catalog.device.name) } }
             Section { Button { internet = true } label: { LabeledContent("Internet sharing", value: library.catalog.internet == nil ? "Set up once" : "Saved for new albums") } }
-            Section("About your copies") {
-                Text("A shared album is backed up only after another device saves its photos. Copy counts show the last successful sync, not whether a device still has the file. Deleting PeerPhotos removes this device's library.")
-                Text("Search is local: filenames, captions, dates, and album names. Trash stays until you delete it permanently. Favorites and archive choices stay private to this device.")
-            }.font(.subheadline).foregroundStyle(.secondary)
         }
         .navigationTitle("Your library")
         .sheet(isPresented: $internet) { InternetSettingsView() }

@@ -7,7 +7,7 @@
 - **Laptop/web:** local-first browser library, IndexedDB original storage, WebCrypto, offline viewing and native-compatible encrypted synchronization.
 - **Local-first:** native interfaces, on-device face/GPS indexing and no server-side photo storage. Trystero discovers internet peers; nearby sync needs no external service.
 
-This development release supports **Trystero peer discovery**, **foreground direct LAN syncing**, and **WebRTC with configurable TURN fallback**. Keep member apps open; a device holding each original must be online. Default Nostr discovery needs no account or API key.
+This development release supports **Trystero peer discovery**, **foreground direct LAN syncing**, and **WebRTC with configurable TURN fallback**. A device holding each original must be online during a sync. Default Nostr discovery needs no account or API key.
 
 ## What works in this release
 
@@ -15,11 +15,10 @@ This development release supports **Trystero peer discovery**, **foreground dire
 Includes [Trystero discovery, facial detection and GPS maps](docs/TRYSTERO_AND_INSIGHTS.md).
 Also includes [automatic Android updates and Delete for everyone](docs/UPDATES_AND_DELETION.md).
 Includes [fully offline Wi-Fi WebRTC](docs/OFFLINE_WIFI.md), video originals,
-and automatic foreground sync.
+and automatic album sync.
 See [simple sharing](docs/EASY_SHARING.md).
 Save an internet connection once, create an album, add existing phone photos,
-and invite people by HTTPS link or QR. Configured albums sync while the apps
-are open. Chrome/Edge can also automatically save originals to a user-selected
+and invite people by HTTPS link or QR. Configured albums sync while open and check periodically in the background. Android and iOS request an hourly, two-minute window; the OS can delay or skip it. A hidden browser tab can also check while the browser lets it run. Chrome/Edge can also automatically save originals to a user-selected
 Pictures or other filesystem folder.
 
 | Capability | Implementation |
@@ -28,9 +27,8 @@ Pictures or other filesystem folder.
 | Timeline | Date grouping, lazy photo grids, local thumbnails, full-screen swipe/pinch viewer |
 | Organization | Shared albums, album rename, add/remove existing photos, favorites, archive, recoverable local trash |
 | Search | Filename, caption, date, album and person name; entirely local |
-| Faces | On-device detection, face outlines and a local collection of photos containing faces |
 | People | Automatic on-device grouping, named people, per-person galleries and manual merge/move corrections |
-| Places | Embedded GPS latitude/longitude and altitude on native/browser maps |
+| Places | GPS proximity groups (5 km from a group’s cover photo), with shared album creation and individual photo maps |
 | Album links | Persistent `peerphotos://join?invite=…` invitations carrying Trystero or legacy connection settings; native deep linking and paste-to-join fallback |
 | Shared contributions | Each member can add photos, share the invitation onward, and contribute offline |
 | Peer discovery | Trystero/Nostr online, with Android NSD and iOS Bonjour on local Wi-Fi |
@@ -42,7 +40,7 @@ Pictures or other filesystem folder.
 | Export | Native share sheets for saving/sharing original files |
 | Storage privacy | Android `noBackupFilesDir` and disabled backup; iOS Application Support directory excluded from iCloud backup |
 
-JPEG, PNG, WebP, HEIC/HEIF, GIF, AVIF and common MP4/MOV/WebM/M4V/3GP/MKV video MIME types are accepted. Preview/playback availability depends on the device's codecs. Motion/Live Photo pairs and RAW are not implemented. Limits are **50 MB per original**, **50 selections per import**, and **2,000 membership entries per album**, including removal tombstones.
+JPEG, PNG, WebP, HEIC/HEIF, GIF, AVIF and common MP4/MOV/WebM/M4V/3GP/MKV video MIME types are accepted. Preview/playback availability depends on the device's codecs. Motion/Live Photo pairs and RAW are not implemented. Limits are **50 MB per original** and **2,000 membership entries per album**, including removal tombstones.
 
 ## Open on your laptop
 
@@ -56,7 +54,7 @@ npm --prefix network ci
 npm --prefix web run dev
 ```
 
-Open the localhost address printed by Vite. To receive a phone album, open its invitation and tap **Join album**, then keep both apps open. Sync is always automatic for configured albums. Use **Storage → Save originals to a folder** to also save ordinary files outside browser storage.
+Open the localhost address printed by Vite. To receive a phone album, open its invitation and tap **Join album**, then leave the browser tab open. Sync is always automatic for configured albums. Use **Storage → Save originals to a folder** to also save ordinary files outside browser storage.
 
 Use **PeerPhotos 0.8.0 or newer on all devices** for Trystero invitations. New albums use Trystero automatically; [connection settings](docs/TRYSTERO_AND_INSIGHTS.md) include custom relays and TURN. Fully offline Wi-Fi and legacy invitations are supported. This release keeps the `app.peerphotos` app ID, `peerphotos://` links and `peerphotos-v1` encrypted original-file protocol. Static web hosting serves application files, never your library.
 
@@ -153,8 +151,7 @@ Any member with a saved original can pass it to another member. The creator's de
 **Managed option:** follow [the Metered/WebRTC setup guide](docs/MANAGED_WEBRTC.md).
 In **Library → Internet sharing**, enter a Realtime publishable key plus TURN
 `urls`, `username` and `credential`, or reuse an existing album's connection.
-New albums inherit the settings. Share an invitation from **Add people**;
-keep both apps open. WebRTC selects a direct path
+New albums inherit the settings. Share an invitation from **Add people**. WebRTC selects a direct path
 or falls back to TURN.
 
 **Self-hosted option:**
@@ -162,8 +159,8 @@ or falls back to TURN.
 1. Deploy the included relay using [`relay/README.md`](relay/README.md), or obtain the address/token of a trusted PeerPhotos relay.
 2. Open **Sync → select album → Set up → Self-hosted**. Enter `wss://your-relay.example.com/ws` and its access token.
 3. Save, then share a fresh album invitation. The recipient receives the same relay settings when joining; they do not need to type them separately.
-4. Keep both apps open. Devices can be on different Wi-Fi networks or mobile data.
-5. Keep both apps visible until **Up to date**. **Sync now** retries immediately; cancellation stops the current attempt without disabling future automatic synchronization.
+4. Devices can be on different Wi-Fi networks or mobile data.
+5. For an immediate transfer, open both apps and tap **Sync now**; cancellation stops the current attempt without disabling future automatic synchronization.
 
 The self-hosted relay pairs two members for one session and forwards encrypted records in memory. It has no photo database, file persistence, thumbnails, account directory or offline download API. Managed mode uses WebRTC direct-path negotiation with TURN fallback; native nearby mode uses direct TCP.
 

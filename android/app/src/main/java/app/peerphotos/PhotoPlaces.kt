@@ -14,6 +14,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.peerphotos.core.Photo
+import android.location.Location
+import androidx.activity.compose.BackHandler
+import coil.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
+import java.text.DateFormat
+import java.util.Date
 import org.maplibre.android.MapLibre
 import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -22,6 +28,38 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
+
+@Composable fun PlaceGroups(photos: List<Photo>, library: Library, open: (String, List<String>) -> Unit, create: (Set<String>) -> Unit) {
+    val groups = remember(photos) {
+        val groups = mutableListOf<MutableList<Photo>>()
+        val distance = FloatArray(1)
+        for (photo in photos.sortedWith(compareByDescending<Photo> { it.info.takenAt }.thenBy { it.info.id })) {
+            val point = photo.insights?.location?.takeIf { it.valid() } ?: continue
+            val group = groups.firstOrNull {
+                val anchor = it.first().insights!!.location!!
+                Location.distanceBetween(anchor.latitude, anchor.longitude, point.latitude, point.longitude, distance)
+                distance[0] <= 5000
+            }
+            if (group == null) groups.add(mutableListOf(photo)) else group.add(photo)
+        }
+        groups
+    }
+    var selected by remember { mutableStateOf<String?>(null) }
+    val group = groups.find { it.first().info.id == selected }
+    if (group != null) {
+        BackHandler { selected = null }
+        val ids = group.map { it.info.id }
+        Row { TextButton(onClick = { selected = null }) { Text("All places") }; Button(onClick = { create(ids.toSet()) }) { Text("Create album") } }
+        PhotoGrid(group, library, onOpen = { open(it, ids) })
+    } else if (groups.isEmpty()) Text("No photos with a location yet", Modifier.padding(20.dp))
+    else LazyColumn { items(groups, key = { it.first().info.id }) { place ->
+        val cover = place.first(); val point = cover.insights!!.location!!
+        ListItem(modifier = Modifier.clickable { selected = cover.info.id },
+            leadingContent = { AsyncImage(library.thumbnail(cover.info.id), null, Modifier.size(64.dp), contentScale = ContentScale.Crop) },
+            headlineContent = { Text("%.3f, %.3f".format(point.latitude, point.longitude)) },
+            supportingContent = { Text("${DateFormat.getDateInstance().format(Date(cover.info.takenAt))} · ${place.size} photos") })
+    } }
+}
 
 @Composable fun PhotoPlaces(photos: List<Photo>, open: (String) -> Unit, modifier: Modifier = Modifier) {
     val located = photos.filter { it.insights?.location?.valid() == true }

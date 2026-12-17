@@ -69,7 +69,7 @@ class AutomaticSync(private val library: Library, private val factory: RtcFactor
         try {
             val album = library.album(id) ?: return
             status(id, "Waiting for another device")
-            val report: (String) -> Unit = { text -> if (!worker.stopped) { status(id, if (text.startsWith("Waiting")) "Waiting for another device" else text); if (worker.reserved.get()) progress(text) } }
+            val report: (String) -> Unit = { text -> if (!worker.stopped && worker.reserved.get()) { status(id, "Syncing…"); progress(text) } }
             if (album.trystero != null) {
                 TrysteroTransport(requireNotNull(trystero), album, library.state.value.device, { acquire(id, worker); true }, report).use { connection ->
                     worker.transport = connection
@@ -101,8 +101,9 @@ class AutomaticSync(private val library: Library, private val factory: RtcFactor
                 }
             }
             succeeded = true
+            if (!worker.stopped) status(id, "Up to date")
         } catch (_: CancellationException) { /* Lifecycle or per-album pause. */ }
-        catch (error: Exception) { if (!worker.stopped) status(id, "${error.message ?: "Connection interrupted"} · Will retry automatically") }
+        catch (error: Exception) { if (!worker.stopped) status(id, "Could not sync. Will try again.") }
         finally {
             worker.transport?.close(); worker.transport = null
             synchronized(worker) { worker.accepting = false; if (worker.reserved.compareAndSet(true, false)) { activeAlbum = null; release() } }

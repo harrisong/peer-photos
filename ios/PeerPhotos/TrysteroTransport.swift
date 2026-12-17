@@ -80,6 +80,9 @@ private final class NetworkingAssets: @unchecked Sendable {
     private func load(_ port: UInt16) {
         self.port = port
         let config = WKWebViewConfiguration(); config.websiteDataStore = .nonPersistent()
+        // Scheduled sync may start without a window. The sync owner closes the
+        // runtime when its background window ends or iOS expires the task.
+        config.preferences.inactiveSchedulingPolicy = .none
         config.userContentController.add(self, name: "peerphotos")
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: config)
         web.navigationDelegate = self; web.isOpaque = false; web.backgroundColor = .clear

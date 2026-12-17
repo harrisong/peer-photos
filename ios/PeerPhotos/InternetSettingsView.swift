@@ -28,7 +28,6 @@ struct InternetSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { Text("Set up once. New albums reuse your saved connection; invited people receive the settings automatically.") }
                 if album == nil && library.catalog.internet == nil {
                     Section("Use a working connection") { ForEach(library.catalog.albums.values.filter { $0.trystero != nil || $0.webrtc != nil || $0.relay != nil }.sorted { $0.state.title < $1.state.title }) { existing in
                         Button(existing.state.title) { do { if let config = existing.trystero { try library.setTrystero(nil, config: config) } else if let config = existing.webrtc { try library.setManaged(nil, config: config) } else { try library.setRelay(nil, relay: existing.relay) }; dismiss() } catch { self.error = error.localizedDescription } }
@@ -37,19 +36,16 @@ struct InternetSettingsView: View {
                 Section { Toggle("Offline Wi-Fi · no internet", isOn: $localOnly) }
                 if localOnly {
                     Section {
-                        Text("Direct WebRTC on the same Wi-Fi or hotspot. No Metered key, STUN or TURN is used.")
-                        Text(hostHere ? "This device will host local signaling. Keep PeerPhotos open, save, then share a fresh invitation." : "Local host: \(profile?.webrtc?.signalingUrl ?? "")")
+                        Text("Connect devices on the same Wi-Fi or hotspot.")
+                        Text(hostHere ? "Save and share a new invitation from this device." : "Local host: \(profile?.webrtc?.signalingUrl ?? "")")
                         if !hostHere { Button("Host this group on this device") { hostHere = true } }
                     }
                 } else {
-                Section { Toggle("Trystero peer discovery", isOn: $trystero) }
+                Section { Toggle("Automatic connection", isOn: $trystero) }
                 if trystero {
-                    Section {
-                        Text("Trystero introduces album members through encrypted signaling. Nostr discovery needs no account or API key. Originals travel peer to peer over WebRTC.")
+                    DisclosureGroup("Advanced settings") {
                         Picker("Discovery relays", selection: $strategy) { Text("Public Nostr relays").tag("nostr"); Text("Custom Trystero relay").tag("ws-relay") }
                         TextField("Relay URLs (optional for Nostr)", text: $discoveryURLs, axis: .vertical).lineLimit(2...4).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    }
-                    DisclosureGroup("STUN / TURN configuration") {
                         TextField("ICE server JSON", text: $iceJSON, axis: .vertical).lineLimit(3...8).textInputAutocapitalization(.never).autocorrectionDisabled().font(.system(.footnote, design: .monospaced))
                         Toggle("Force TURN relay", isOn: $force)
                         Text("Restrictive networks may need TURN URLs, username and credential.").font(.footnote)
@@ -80,7 +76,7 @@ struct InternetSettingsView: View {
                 }
                 }
                 }
-                Section { Text("New invitations include these connection settings. Share a fresh invitation after changes. Photos stay on your devices, encrypted end to end.") }
+                Section { Text("Share a new invitation after changing settings.") }
                 if album != nil { Toggle("Use this connection for new albums", isOn: $useDefault) }
                 if profile != nil { Button(album == nil ? "Remove saved default" : "Disable internet sharing here", role: .destructive) { save(disable: true) } }
             }

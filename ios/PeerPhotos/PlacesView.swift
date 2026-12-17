@@ -5,10 +5,47 @@ struct PlacesView: View {
     @EnvironmentObject var library: Library
     var photoIDs: [String]? = nil
     @State private var viewing: PhotoSelection?
-    private var photos: [Photo] { library.catalog.photos.values.filter { $0.trashedAt == nil && $0.insights?.location?.valid == true && (photoIDs == nil || photoIDs!.contains($0.id)) }.sorted { $0.info.takenAt > $1.info.takenAt } }
+    @State private var creating = false
+    @State private var createdAlbumID: String?
+    @State private var title = ""
+    @State private var error: String?
+    var canCreateAlbum = false
+    private var photos: [Photo] {
+        let candidates = photoIDs?.compactMap { library.catalog.photos[$0] } ?? Array(library.catalog.photos.values)
+        return candidates.filter { $0.trashedAt == nil && (photoIDs != nil || !$0.archived) && $0.insights?.location?.valid == true }
+            .sorted { $0.info.takenAt == $1.info.takenAt ? $0.id < $1.id : $0.info.takenAt > $1.info.takenAt }
+    }
+    private struct Place: Identifiable {
+        let anchor: CLLocation
+        var photos: [Photo]
+        var id: String { photos[0].id }
+    }
+    private var places: [Place] {
+        var groups: [Place] = []
+        for photo in photos {
+            guard let point = photo.insights?.location else { continue }
+            let location = CLLocation(latitude: point.latitude, longitude: point.longitude)
+            if let i = groups.firstIndex(where: { $0.anchor.distance(from: location) <= 5000 }) { groups[i].photos.append(photo) }
+            else { groups.append(Place(anchor: location, photos: [photo])) }
+        }
+        return groups
+    }
     var body: some View {
         Group {
-            if photos.isEmpty { ContentUnavailableView("No GPS-tagged photos yet", systemImage: "map", description: Text("Photos with embedded latitude and longitude appear here after local indexing. Some gallery apps remove GPS tags when sharing files.")) }
+            if photos.isEmpty { ContentUnavailableView("No photos with a location yet", systemImage: "map") }
+            else if photoIDs == nil {
+                List(places) { place in
+                    NavigationLink { PlacesView(photoIDs: place.photos.map(\.id), canCreateAlbum: true) } label: {
+                        HStack {
+                            PhotoTile(photo: place.photos[0]).frame(width: 64, height: 64)
+                            VStack(alignment: .leading) {
+                                Text(String(format: "%.3f, %.3f", place.anchor.coordinate.latitude, place.anchor.coordinate.longitude))
+                                Text("\(photoDate(place.photos[0].info.takenAt).formatted(date: .abbreviated, time: .omitted)) · \(place.photos.count) photos").font(.caption)
+                            }
+                        }
+                    }
+                }
+            }
             else {
                 VStack(spacing: 0) {
                     Map {
@@ -20,7 +57,6 @@ struct PlacesView: View {
                             }
                         }
                     }.mapStyle(.standard).frame(minHeight: 280, maxHeight: .infinity)
-                    Text("\(photos.count) GPS-tagged photos · map tiles load when online").font(.caption).foregroundStyle(.secondary).padding(8)
                     List(photos) { photo in
                         Button { viewing = PhotoSelection(id: photo.id, ids: photos.map(\.id)) } label: {
                             VStack(alignment: .leading, spacing: 4) {
@@ -33,6 +69,20 @@ struct PlacesView: View {
             }
         }
         .navigationTitle("Places")
+        .toolbar { if canCreateAlbum { Button("Create album") { title = ""; creating = true } } }
+        .alert("New shared album", isPresented: $creating) {
+            TextField("Album name", text: $title)
+            Button("Create") {
+                let name = title, ids = Set(photos.map(\.id)), repository = library
+                Task {
+                    do { createdAlbumID = try await Task.detached { try repository.createAlbum(name, ids: ids) }.value }
+                    catch { self.error = error.localizedDescription }
+                }
+            }.disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Cancel", role: .cancel) {}
+        }
+        .errorAlert($error)
+        .navigationDestination(item: $createdAlbumID) { GalleryView(albumID: $0) }
         .fullScreenCover(item: $viewing) { PhotoViewer(selection: $0, albumID: nil) }
     }
 }
