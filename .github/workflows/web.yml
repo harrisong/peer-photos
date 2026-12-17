@@ -23,6 +23,8 @@ on:
       - 'gradle.properties'
       - '.github/workflows/web.yml'
   workflow_dispatch:
+  schedule:
+    - cron: '17 2 * * *'
 
 permissions:
   contents: read
@@ -66,20 +68,22 @@ jobs:
           path: web/test-results/
           if-no-files-found: ignore
       - name: Build for GitHub Pages
+        if: github.event_name != 'schedule'
         env:
           WEB_BASE_PATH: /peer-photos/
         run: npm --prefix web run build
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'schedule'
         with:
           name: peerphotos-web
           path: web/dist/
           if-no-files-found: error
       - uses: actions/upload-pages-artifact@v3
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         with:
           path: web/dist
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:
