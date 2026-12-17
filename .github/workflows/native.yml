@@ -1,6 +1,10 @@
 name: Native builds
 on:
   push:
+    branches-ignore: ['bugbot/**'] # Agent branches run through pull_request instead.
+    tags: ['**']
+  schedule:
+    - cron: '17 2 * * *'
   pull_request:
   workflow_dispatch:
 
@@ -36,7 +40,7 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4
       - name: Restore persistent Android debug signing key
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
@@ -52,12 +56,14 @@ jobs:
       - name: Build and check both Android APKs
         run: ./gradlew :core:test :android:app:assembleDebug :android:app:lintDebug :android:app:assembleSyncTest :android:app:lintSyncTest :android:app:assembleRelease :android:app:lintRelease
       - name: Retain unsigned source-build output for F-Droid verification
+        if: github.event_name != 'schedule'
         uses: actions/upload-artifact@v4
         with:
           name: android-release-unsigned
           path: android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
       - name: Prepare downloadable APKs
+        if: github.event_name != 'schedule'
         run: |
           mkdir -p release-assets
           cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/PeerPhotos.apk
@@ -78,6 +84,7 @@ jobs:
             fi
           done
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'schedule'
         with:
           name: android-apks
           path: release-assets/
@@ -86,7 +93,7 @@ jobs:
     name: Publish Android downloads
     needs: [android, android-rtc]
     if: >-
-      github.event_name != 'pull_request' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     permissions:
