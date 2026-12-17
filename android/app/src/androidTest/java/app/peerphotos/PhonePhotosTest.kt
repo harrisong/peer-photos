@@ -4,22 +4,29 @@ import android.Manifest
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.os.Build
-import android.os.SystemClock
 import android.provider.MediaStore
-import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.peerphotos.core.Crypto
 import app.peerphotos.core.newId
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
 
 @RunWith(AndroidJUnit4::class)
+@OptIn(ExperimentalTestApi::class)
 class PhonePhotosTest {
+    @get:Rule val compose = createEmptyComposeRule()
     @Test fun importsVideoAndDeletingAlbumKeepsTheOriginal() {
         val instrumentation = InstrumentationRegistry.getInstrumentation(); val context = instrumentation.targetContext
         val bytes = android.util.Base64.decode(instrumentation.context.assets.open("clip.mp4.base64").bufferedReader().use { it.readText() }, android.util.Base64.DEFAULT)
@@ -55,11 +62,14 @@ class PhonePhotosTest {
             context.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
             val discovered = PhonePhotos.page(context, null, 0).first { it.name == name }
             ActivityScenario.launch(MainActivity::class.java).use {
-                val deadline = SystemClock.elapsedRealtime() + 15_000
-                fun containsPhoto(node: AccessibilityNodeInfo?): Boolean = node != null && (node.contentDescription == name || (0 until node.childCount).any { containsPhoto(node.getChild(it)) })
-                fun visible() = containsPhoto(instrumentation.uiAutomation.rootInActiveWindow)
-                while (!visible() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100)
-                assertTrue("A new phone photo should appear on launch without importing it", visible())
+                val tile = hasContentDescription(name)
+                try {
+                    compose.waitUntilExactlyOneExists(tile, timeoutMillis = 15_000)
+                    compose.onNode(tile).assertIsDisplayed()
+                } catch (failure: Throwable) {
+                    val tree = runCatching { compose.onRoot(useUnmergedTree = true).printToString() }.getOrElse { "No Compose root: $it" }
+                    throw AssertionError("Phone photo $name was not displayed on launch.\n$tree", failure)
+                }
                 val app = context.applicationContext as PeerPhotosApplication
                 assertFalse(app.library.state.value.photos.containsKey(Crypto.hash(bytes)))
             }
