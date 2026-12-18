@@ -112,7 +112,7 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
 
   return <div className="app-layout">
     <aside className={`sidebar ${navigation ? 'open' : ''}`}>
-      <a className="brand" href={import.meta.env.BASE_URL} onClick={event => { event.preventDefault(); navigate('photos'); }}><BrandMark />PeerPhotos<span className="web-label">WEB</span></a>
+      <a className="brand" href={import.meta.env.BASE_URL} onClick={event => { event.preventDefault(); navigate('photos'); }}><BrandMark />PeerPhotos</a>
       <button className="button import-button" disabled={!!task} onClick={() => chooseImport(undefined)}><Plus size={21} />Add photos</button>
       <div className="nav-label">YOUR LIBRARY</div>
       <nav aria-label="Main navigation">
@@ -142,7 +142,7 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
       {folderState.folder && ['permission', 'error'].includes(folderState.phase) && tab !== 'storage' && <div className="work-banner" role="status"><Info size={16} /><span>{folderState.message}</span><button onClick={() => navigate('storage')}>Folder settings</button></div>}
       <section className="content">
         {album && <button className="back-link" onClick={() => { setAlbumId(undefined); setQuery(''); }}><ArrowLeft size={16} />All albums</button>}
-        <div className="page-heading"><div><h1>{query ? 'Search results' : title}</h1>{album && <p>{activeIds(album.state).length} photos{album.state.description && ` · ${album.state.description}`}</p>}</div>
+        <div className="page-heading"><div><div className="section-kicker">{query ? 'Library search' : album ? 'Shared collection' : gallery ? 'Photo collection' : 'Library workspace'}</div><h1>{query ? 'Search results' : title}</h1>{album ? <p>{activeIds(album.state).length} photos{album.state.description && ` · ${album.state.description}`}</p> : gallery ? <p>{shown.length} {shown.length === 1 ? 'item' : 'items'}{query ? ' matching your search' : ' in this collection'}</p> : null}</div>
           <div className="heading-actions">
             {album ? <><button className="button secondary" onClick={() => setDialog({ kind: 'choose', albumId: album.state.id })}><ImagePlus size={17} />Choose saved photos</button><button className="button primary" disabled={!!task} onClick={() => chooseImport(album.state.id)}><Plus size={17} />Add photos to album</button><button className="button secondary" onClick={() => setDialog({ kind: 'invite', albumId: album.state.id })}><Users size={17} />Add people</button><button className="button primary" onClick={() => startSync(album.state.id)}><Globe2 size={17} />Sync album</button><button className="icon-button" aria-label="Edit album" onClick={() => setDialog({ kind: 'edit', album })}><Pencil size={18} /></button></> : tab === 'albums' ? <button className="button primary" onClick={() => setDialog({ kind: 'create' })}><Plus size={18} />New album</button> : gallery && tab !== 'trash' ? <button className="button primary" disabled={!!task} onClick={() => chooseImport()}><Upload size={17} />Import photos</button> : null}
           </div>
