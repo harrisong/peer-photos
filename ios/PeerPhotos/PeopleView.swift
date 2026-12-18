@@ -41,10 +41,10 @@ struct PeopleView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if pending > 0 { Text("Grouping faces · \(pending) photos remaining").font(.caption) }
+                if pending > 0 { Text("Grouping faces · \(pending) photos remaining").font(.custom("Manrope-Regular", size: 12, relativeTo: .caption)) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 18)], spacing: 24) {
                     ForEach(groups) { group in NavigationLink { PersonDetailView(personID: group.id) } label: {
-                        VStack(spacing: 8) { FacePortrait(occurrence: group.faces[0]).frame(width: 100, height: 100); Text(group.person.name.isEmpty ? "Unnamed person" : group.person.name).foregroundStyle(.primary); Text("\(group.photos.count) photos").font(.caption).foregroundStyle(.secondary) }
+                        VStack(spacing: 8) { FacePortrait(occurrence: group.faces[0]).frame(width: 100, height: 100); Text(group.person.name.isEmpty ? "Unnamed person" : group.person.name).foregroundStyle(.primary); Text("\(group.photos.count) photos").font(.custom("Manrope-Regular", size: 12, relativeTo: .caption)).foregroundStyle(.secondary) }
                     } }
                 }
                 if groups.isEmpty && pending == 0 { ContentUnavailableView("No people found yet", systemImage: "face.smiling") }
@@ -89,7 +89,7 @@ struct PersonEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { TextField("Person name", text: $name); Text("The name applies to this person's group and local photo search.").font(.footnote).foregroundStyle(.secondary) }
+                Section { TextField("Person name", text: $name); Text("The name applies to this person's group and local photo search.").font(.custom("Manrope-Regular", size: 13, relativeTo: .footnote)).foregroundStyle(.secondary) }
                 if let photoID, let faceID {
                     Section("Wrong match?") {
                         Picker("Move face to", selection: $target) { Text("Choose a different person").tag(""); ForEach((library.catalog.people ?? [:]).values.filter { $0.id != personID }.sorted { $0.name < $1.name }) { person in Text(person.name.isEmpty ? "Unnamed person" : person.name).tag(person.id) } }
@@ -128,11 +128,11 @@ struct FacePeopleStrip: View {
     var body: some View {
         if photo.insights?.faces.isEmpty == false {
             VStack(alignment: .leading, spacing: 6) {
-                HStack { Text("People in this photo").font(.caption.bold()); Spacer(); if photo.faceIndex == nil || photo.faceIndex?.status == "pending" { Text("Matching locally…").font(.caption) } }
+                HStack { Text("People in this photo").font(.custom("Manrope-Bold", size: 12, relativeTo: .caption)); Spacer(); if photo.faceIndex == nil || photo.faceIndex?.status == "pending" { Text("Matching locally…").font(.custom("Manrope-Regular", size: 12, relativeTo: .caption)) } }
                 ScrollView(.horizontal) { HStack(spacing: 12) { ForEach(photo.faceIndex?.faces ?? []) { face in
-                    Button { editing = face } label: { HStack { FacePortrait(occurrence: FaceOccurrence(photo: photo, face: face)).frame(width: 34, height: 34); Text(library.catalog.people?[face.personId]?.name.isEmpty == false ? library.catalog.people![face.personId]!.name : "Add name").font(.caption) } }.buttonStyle(.bordered)
+                    Button { editing = face } label: { HStack { FacePortrait(occurrence: FaceOccurrence(photo: photo, face: face)).frame(width: 34, height: 34); Text(library.catalog.people?[face.personId]?.name.isEmpty == false ? library.catalog.people![face.personId]!.name : "Add name").font(.custom("Manrope-Regular", size: 12, relativeTo: .caption)) } }.buttonStyle(.bordered)
                 } } }
-                if photo.faceIndex?.error != nil { Button("Retry face matching") { do { try library.retryFaces(photo.id) } catch { self.error = error.localizedDescription } }.font(.caption) }
+                if photo.faceIndex?.error != nil { Button("Retry face matching") { do { try library.retryFaces(photo.id) } catch { self.error = error.localizedDescription } }.font(.custom("Manrope-Regular", size: 12, relativeTo: .caption)) }
             }.padding(.horizontal).padding(.vertical, 6)
                 .sheet(item: $editing) { face in PersonEditor(personID: face.personId, photoID: photo.id, faceID: face.id) }
                 .errorAlert($error)

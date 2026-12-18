@@ -27,10 +27,10 @@ struct AddPeopleView: View {
                     Section("People & devices") {
                         Label("\(library.catalog.device.name) · You", systemImage: "iphone")
                         ForEach(album.peers.keys.sorted(), id: \.self) { id in if let peer = album.peers[id] {
-                            VStack(alignment: .leading) { Text(peer.name); Text("Last synced \(Date(timeIntervalSince1970: Double(peer.lastSeen) / 1000).formatted())").font(.caption).foregroundStyle(.secondary) }
+                            VStack(alignment: .leading) { Text(peer.name); Text("Last synced \(Date(timeIntervalSince1970: Double(peer.lastSeen) / 1000).formatted())").font(.custom("Manrope-Regular", size: 12, relativeTo: .caption)).foregroundStyle(.secondary) }
                         } }
                     }
-                    Section { Text("Anyone with the invitation can join, contribute and invite others.").font(.footnote) }
+                    Section { Text("Anyone with the invitation can join, contribute and invite others.").font(.custom("Manrope-Regular", size: 13, relativeTo: .footnote)) }
                     .task(id: link.absoluteString) {
                         let text = link.absoluteString
                         qr = await Task.detached {

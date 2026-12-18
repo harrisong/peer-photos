@@ -85,7 +85,7 @@ struct PhoneTimeline<SavedTile: View>: View {
                                 }.buttonStyle(.plain)
                             }
                         }
-                    } header: { Text(date.formatted(.dateTime.weekday(.wide).month().day().year())).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading).padding() }
+                    } header: { Text(date.formatted(.dateTime.weekday(.wide).month().day().year())).font(.custom("Manrope-SemiBold", size: 15, relativeTo: .subheadline)).frame(maxWidth: .infinity, alignment: .leading).padding() }
                 }
             }
             if phone.more { Button("Show more photos") { limit += 200 }.disabled(phone.loading) }

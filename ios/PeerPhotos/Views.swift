@@ -13,10 +13,10 @@ struct RootView: View {
     @State private var link = ""
     var body: some View {
         TabView(selection: $selection) {
-            NavigationStack { GalleryView(collection: .all) }.tabItem { Label("Photos", systemImage: "photo.on.rectangle.angled") }.tag(0)
-            NavigationStack { AlbumsView() }.tabItem { Label("Albums", systemImage: "rectangle.stack") }.tag(1)
-            NavigationStack { NearbyView() }.tabItem { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }.tag(2)
-            NavigationStack { LibraryView() }.tabItem { Label("Library", systemImage: "square.grid.2x2") }.tag(3)
+            NavigationStack { GalleryView(collection: .all) }.toolbarBackground(Color("LibrarySurface"), for: .tabBar).tabItem { Label("Photos", systemImage: "photo.on.rectangle.angled") }.tag(0)
+            NavigationStack { AlbumsView() }.toolbarBackground(Color("LibrarySurface"), for: .tabBar).tabItem { Label("Albums", systemImage: "rectangle.stack") }.tag(1)
+            NavigationStack { NearbyView() }.toolbarBackground(Color("LibrarySurface"), for: .tabBar).tabItem { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }.tag(2)
+            NavigationStack { LibraryView() }.toolbarBackground(Color("LibrarySurface"), for: .tabBar).tabItem { Label("Library", systemImage: "square.grid.2x2") }.tag(3)
         }
         .onOpenURL { url in link = url.absoluteString; joining = true }
         .sheet(isPresented: $joining) { JoinAlbumView(initial: link) { selection = 1 } }
@@ -85,13 +85,13 @@ struct GalleryView: View {
                                 ForEach(items) { photo in
                                     savedTile(photo)
                                 }
-                            } header: { Text(date.formatted(.dateTime.weekday(.wide).month().day().year())).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal).padding(.top, 20).padding(.bottom, 10) }
+                            } header: { Text(date.formatted(.dateTime.weekday(.wide).month().day().year())).font(.custom("Manrope-SemiBold", size: 15, relativeTo: .subheadline)).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal).padding(.top, 20).padding(.bottom, 10) }
                         }
                     }
                 }
             }.padding(.vertical)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color("LibraryBackground"))
         .navigationTitle(album?.state.title ?? collection.rawValue)
         .searchable(text: $query, prompt: "Photos, captions, dates, albums")
         .toolbar {
@@ -218,16 +218,16 @@ struct AlbumsView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Group {
                                 if let cover = album.state.activeIDs.compactMap({ library.catalog.photos[$0] }).first(where: { $0.trashedAt == nil }) { PhotoTile(photo: cover) }
-                                else { ZStack { Color.teal.opacity(0.12); Image(systemName: "rectangle.stack").font(.largeTitle).foregroundStyle(.teal) } }
+                                else { ZStack { Color("AlbumMint"); Image(systemName: "rectangle.stack").font(.custom("Manrope-Regular", size: 34, relativeTo: .largeTitle)).foregroundStyle(Color("OnAlbumMint")) } }
                             }.aspectRatio(1, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 22))
-                            Text(album.state.title).font(.headline).foregroundStyle(.primary)
-                            Text("\(album.state.activeIDs.count) photos").font(.caption).foregroundStyle(.secondary)
+                            Text(album.state.title).font(.custom("Manrope-SemiBold", size: 17, relativeTo: .headline)).foregroundStyle(.primary)
+                            Text("\(album.state.activeIDs.count) photos").font(.custom("Manrope-Regular", size: 12, relativeTo: .caption)).foregroundStyle(.secondary)
                         }
                     }.buttonStyle(.plain)
                 }
             }.padding()
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color("LibraryBackground"))
         .navigationTitle("Albums")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -261,9 +261,9 @@ struct JoinAlbumView: View {
                     PasteButton(payloadType: String.self) { strings in link = strings.first ?? "" }
                 }
                 if let invitation { Section("You're invited") {
-                    Label(invitation.album.title, systemImage: "rectangle.stack.badge.person.crop").font(.headline)
+                    Label(invitation.album.title, systemImage: "rectangle.stack.badge.person.crop").font(.custom("Manrope-SemiBold", size: 17, relativeTo: .headline))
                 } }
-                Section { Text("Anyone with this link can join and contribute. Share it with people you trust.").font(.footnote).foregroundStyle(.secondary) }
+                Section { Text("Anyone with this link can join and contribute. Share it with people you trust.").font(.custom("Manrope-Regular", size: 13, relativeTo: .footnote)).foregroundStyle(.secondary) }
                 if let error { Text(error).foregroundStyle(.red) }
                 Button("Join album") {
                     Task {
@@ -309,7 +309,7 @@ struct NearbyView: View {
                 if nearby.peers.isEmpty { HStack { ProgressView(); Text("Looking for nearby devices…").foregroundStyle(.secondary) } }
                 ForEach(nearby.peers) { peer in
                     HStack {
-                        Label(peer.id, systemImage: "iphone.and.arrow.forward").font(.subheadline)
+                        Label(peer.id, systemImage: "iphone.and.arrow.forward").font(.custom("Manrope-Regular", size: 15, relativeTo: .subheadline))
                         Spacer()
                         Button("Sync") { if let album { nearby.connect(peer, albumID: album.id) } }.buttonStyle(.borderedProminent).disabled(album == nil || nearby.busy)
                     }
@@ -322,6 +322,8 @@ struct NearbyView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Color("LibraryBackground"))
         .navigationTitle("Sync")
         .onAppear { if selection.isEmpty { selection = initialAlbumID ?? albums.first?.id ?? "" } }
         .sheet(isPresented: $configuring) { if let album { InternetSettingsView(album: album) } }
@@ -344,7 +346,7 @@ struct LibraryView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(ByteCountFormatter.string(fromByteCount: Int64(library.catalog.photos.values.reduce(0) { $0 + $1.info.size }), countStyle: .file)).font(.largeTitle.bold())
+                    Text(ByteCountFormatter.string(fromByteCount: Int64(library.catalog.photos.values.reduce(0) { $0 + $1.info.size }), countStyle: .file)).font(.custom("Manrope-Bold", size: 34, relativeTo: .largeTitle))
                     Text("\(library.catalog.photos.count) originals on this device").foregroundStyle(.secondary)
                 }.padding(.vertical)
             }
@@ -358,6 +360,8 @@ struct LibraryView: View {
             Section("Your device") { Button { name = library.catalog.device.name; renaming = true } label: { LabeledContent("Device name", value: library.catalog.device.name) } }
             Section { Button { internet = true } label: { LabeledContent("Internet sharing", value: library.catalog.internet == nil ? "Set up once" : "Saved for new albums") } }
         }
+        .scrollContentBackground(.hidden)
+        .background(Color("LibraryBackground"))
         .navigationTitle("Your library")
         .sheet(isPresented: $internet) { InternetSettingsView() }
         .alert("Device name", isPresented: $renaming) {
@@ -381,7 +385,7 @@ struct ChoosePhotosView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 3)], spacing: 3) {
                     ForEach(library.catalog.photos.values.filter { $0.trashedAt == nil }.sorted { $0.info.takenAt > $1.info.takenAt }) { photo in
                         Button { if selected.contains(photo.id) { selected.remove(photo.id) } else { selected.insert(photo.id) } } label: {
-                            PhotoTile(photo: photo).aspectRatio(1, contentMode: .fit).overlay(alignment: .topTrailing) { Image(systemName: selected.contains(photo.id) ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(selected.contains(photo.id) ? Color.accentColor : .white).padding(6) }
+                            PhotoTile(photo: photo).aspectRatio(1, contentMode: .fit).overlay(alignment: .topTrailing) { Image(systemName: selected.contains(photo.id) ? "checkmark.circle.fill" : "circle").font(.custom("Manrope-Regular", size: 22, relativeTo: .title2)).foregroundStyle(selected.contains(photo.id) ? Color("BrandIndigo") : .white).padding(6) }
                         }.buttonStyle(.plain)
                     }
                 }
@@ -446,7 +450,7 @@ struct PhotoViewer: View {
                     }
                 }
             }
-            .safeAreaInset(edge: .bottom) { if let photo { VStack(spacing: 0) { FacePeopleStrip(photo: photo); Text(photo.copies.isEmpty ? "Only on this device" : "\(photo.copies.count + 1) copies seen at last sync").font(.caption).padding(8) }.foregroundStyle(.white.opacity(0.8)).frame(maxWidth: .infinity).background(.black) } }
+            .safeAreaInset(edge: .bottom) { if let photo { VStack(spacing: 0) { FacePeopleStrip(photo: photo); Text(photo.copies.isEmpty ? "Only on this device" : "\(photo.copies.count + 1) copies seen at last sync").font(.custom("Manrope-Regular", size: 12, relativeTo: .caption)).padding(8) }.foregroundStyle(.white.opacity(0.8)).frame(maxWidth: .infinity).background(.black) } }
             .onAppear { selected = selection.id }
             .onChange(of: photo?.id) { _, id in if id == nil { dismiss() } }
             .onChange(of: albumID.flatMap { library.catalog.albums[$0]?.state.entries[selected]?.purged }) { _, purged in if purged == true { dismiss() } }

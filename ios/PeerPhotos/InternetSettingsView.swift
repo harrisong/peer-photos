@@ -48,7 +48,7 @@ struct InternetSettingsView: View {
                         TextField("Relay URLs (optional for Nostr)", text: $discoveryURLs, axis: .vertical).lineLimit(2...4).textInputAutocapitalization(.never).autocorrectionDisabled()
                         TextField("ICE server JSON", text: $iceJSON, axis: .vertical).lineLimit(3...8).textInputAutocapitalization(.never).autocorrectionDisabled().font(.system(.footnote, design: .monospaced))
                         Toggle("Force TURN relay", isOn: $force)
-                        Text("Restrictive networks may need TURN URLs, username and credential.").font(.footnote)
+                        Text("Restrictive networks may need TURN URLs, username and credential.").font(.custom("Manrope-Regular", size: 13, relativeTo: .footnote))
                     }
                 } else { Section { Picker("Connection method", selection: $managed) { Text("Legacy WebRTC — Metered").tag(true); Text("Self-hosted PeerPhotos relay").tag(false) } }
                 if managed {

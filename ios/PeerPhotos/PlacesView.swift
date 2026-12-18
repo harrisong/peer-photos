@@ -40,7 +40,7 @@ struct PlacesView: View {
                             PhotoTile(photo: place.photos[0]).frame(width: 64, height: 64)
                             VStack(alignment: .leading) {
                                 Text(String(format: "%.3f, %.3f", place.anchor.coordinate.latitude, place.anchor.coordinate.longitude))
-                                Text("\(photoDate(place.photos[0].info.takenAt).formatted(date: .abbreviated, time: .omitted)) · \(place.photos.count) photos").font(.caption)
+                                Text("\(photoDate(place.photos[0].info.takenAt).formatted(date: .abbreviated, time: .omitted)) · \(place.photos.count) photos").font(.custom("Manrope-Regular", size: 12, relativeTo: .caption))
                             }
                         }
                     }
@@ -52,7 +52,7 @@ struct PlacesView: View {
                         ForEach(photos) { photo in
                             if let point = photo.insights?.location {
                                 Annotation(photo.info.fileName, coordinate: CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude)) {
-                                    Button { viewing = PhotoSelection(id: photo.id, ids: photos.map(\.id)) } label: { Image(systemName: "mappin.circle.fill").font(.largeTitle).foregroundStyle(.teal, .white) }.accessibilityLabel("Open \(photo.info.fileName)")
+                                    Button { viewing = PhotoSelection(id: photo.id, ids: photos.map(\.id)) } label: { Image(systemName: "mappin.circle.fill").font(.custom("Manrope-Regular", size: 34, relativeTo: .largeTitle)).foregroundStyle(.teal, .white) }.accessibilityLabel("Open \(photo.info.fileName)")
                                 }
                             }
                         }
@@ -61,7 +61,7 @@ struct PlacesView: View {
                         Button { viewing = PhotoSelection(id: photo.id, ids: photos.map(\.id)) } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(photo.info.fileName).foregroundStyle(.primary)
-                                if let point = photo.insights?.location { Text(String(format: "%.6f, %.6f", point.latitude, point.longitude) + (point.altitude.map { String(format: " · %.0f m", $0) } ?? "")).font(.caption).foregroundStyle(.secondary) }
+                                if let point = photo.insights?.location { Text(String(format: "%.6f, %.6f", point.latitude, point.longitude) + (point.altitude.map { String(format: " · %.0f m", $0) } ?? "")).font(.custom("Manrope-Regular", size: 12, relativeTo: .caption)).foregroundStyle(.secondary) }
                             }
                         }
                     }.listStyle(.plain).frame(maxHeight: 210)

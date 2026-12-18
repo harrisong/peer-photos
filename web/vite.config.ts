@@ -15,7 +15,7 @@ function offlineShell(): Plugin {
     name: 'peerphotos-offline-shell',
     enforce: 'post',
     generateBundle(_, bundle) {
-      const files = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', ...Object.keys(bundle).filter(name => /\.(js|css|wasm|tflite)$/.test(name) || name.startsWith('face-models/'))];
+      const files = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', ...Object.keys(bundle).filter(name => /\.(js|css|wasm|tflite|woff2)$/.test(name) || name.startsWith('face-models/'))];
       const fingerprint = createHash('sha256').update(files.join('|'));
       for (const entry of Object.values(bundle)) fingerprint.update(entry.type === 'chunk' ? entry.code : entry.source);
       for (const file of ['manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png']) fingerprint.update(readFileSync(new URL(`./public/${file}`, import.meta.url)));

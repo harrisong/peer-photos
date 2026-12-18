@@ -46,7 +46,13 @@ import BackgroundTasks
 
 @main @MainActor struct PeerPhotosApp: App {
     @StateObject private var model: AppModel
-    init() { let model = AppModel(); _model = StateObject(wrappedValue: model) }
+    init() {
+        let bar = UINavigationBar.appearance()
+        if let title = UIFont(name: "Manrope-SemiBold", size: 17), let large = UIFont(name: "Manrope-Bold", size: 34) {
+            bar.titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: title)]
+            bar.largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: large)]
+        }
+        let model = AppModel(); _model = StateObject(wrappedValue: model) }
     @Environment(\.scenePhase) private var scenePhase
     var body: some Scene {
         WindowGroup {
@@ -56,7 +62,8 @@ import BackgroundTasks
                         .onAppear { if scenePhase == .active { model.setForeground(true) } }
                 } else { ContentUnavailableView("Couldn't open your library", systemImage: "externaldrive.badge.exclamationmark", description: Text(model.error ?? "Please restart PeerPhotos.")) }
             }
-            .tint(Color(red: 0.30, green: 0.37, blue: 0.86))
+            .font(.custom("Manrope-Regular", size: 17, relativeTo: .body))
+            .tint(Color("BrandIndigo"))
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active || phase == .background { model.setForeground(phase == .active) }
                 UIApplication.shared.isIdleTimerDisabled = phase == .active && (model.nearby?.busy ?? false)

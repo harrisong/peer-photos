@@ -35,6 +35,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -81,9 +84,76 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private val manrope = FontFamily(
+    Font(R.font.manrope, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.manrope, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.manrope, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.manrope, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700)))
+)
+
+private val appTypography = Typography().let { defaults ->
+    defaults.copy(
+        displayLarge = defaults.displayLarge.copy(fontFamily = manrope),
+        displayMedium = defaults.displayMedium.copy(fontFamily = manrope),
+        displaySmall = defaults.displaySmall.copy(fontFamily = manrope),
+        headlineLarge = defaults.headlineLarge.copy(fontFamily = manrope),
+        headlineMedium = defaults.headlineMedium.copy(fontFamily = manrope),
+        headlineSmall = defaults.headlineSmall.copy(fontFamily = manrope),
+        titleLarge = defaults.titleLarge.copy(fontFamily = manrope),
+        titleMedium = defaults.titleMedium.copy(fontFamily = manrope),
+        titleSmall = defaults.titleSmall.copy(fontFamily = manrope),
+        bodyLarge = defaults.bodyLarge.copy(fontFamily = manrope),
+        bodyMedium = defaults.bodyMedium.copy(fontFamily = manrope),
+        bodySmall = defaults.bodySmall.copy(fontFamily = manrope),
+        labelLarge = defaults.labelLarge.copy(fontFamily = manrope),
+        labelMedium = defaults.labelMedium.copy(fontFamily = manrope),
+        labelSmall = defaults.labelSmall.copy(fontFamily = manrope)
+    )
+}
+
 @Composable fun PeerPhotosTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
-    MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFFBCC3FF), secondary = Color(0xFF7CD6BC)) else lightColorScheme(primary = Color(0xFF4D5EDB), secondary = Color(0xFF237C66), background = Color(0xFFF9FAFD), surface = Color(0xFFF9FAFD)), content = content)
+    val colors = if (dark) darkColorScheme(
+        primary = Color(0xFFB4B6FF),
+        onPrimary = Color(0xFF222440),
+        primaryContainer = Color(0xFF363857),
+        onPrimaryContainer = Color(0xFFCBCCFF),
+        secondary = Color(0xFF91F2CE),
+        secondaryContainer = Color(0xFF224438),
+        onSecondaryContainer = Color(0xFFB1F7DD),
+        background = Color(0xFF191A2B),
+        onBackground = Color(0xFFF1F1FB),
+        surface = Color(0xFF222439),
+        onSurface = Color(0xFFF1F1FB),
+        surfaceVariant = Color(0xFF303249),
+        surfaceContainer = Color(0xFF303249),
+        surfaceContainerLow = Color(0xFF222439),
+        surfaceContainerHigh = Color(0xFF303249),
+        surfaceContainerHighest = Color(0xFF363857),
+        onSurfaceVariant = Color(0xFFB9BBD1),
+        outlineVariant = Color(0xFF40425C)
+    ) else lightColorScheme(
+        primary = Color(0xFF494CC8),
+        onPrimary = Color(0xFFFFFFFF),
+        primaryContainer = Color(0xFFEAEAFB),
+        onPrimaryContainer = Color(0xFF393CA8),
+        secondary = Color(0xFF24654E),
+        secondaryContainer = Color(0xFF91F2CE),
+        onSecondaryContainer = Color(0xFF183E32),
+        background = Color(0xFFF7F7FC),
+        onBackground = Color(0xFF252640),
+        surface = Color(0xFFFFFFFF),
+        onSurface = Color(0xFF252640),
+        surfaceVariant = Color(0xFFEEEEF8),
+        surfaceContainer = Color(0xFFEEEEF8),
+        surfaceContainerLow = Color(0xFFF7F7FC),
+        surfaceContainerHigh = Color(0xFFEEEEF8),
+        surfaceContainerHighest = Color(0xFFEAEAFB),
+        onSurfaceVariant = Color(0xFF63667B),
+        outlineVariant = Color(0xFFDDDDED)
+    )
+    MaterialTheme(colorScheme = colors, typography = appTypography, content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
