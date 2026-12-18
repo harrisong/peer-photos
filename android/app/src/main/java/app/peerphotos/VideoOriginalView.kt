@@ -10,12 +10,15 @@ import androidx.compose.ui.viewinterop.AndroidView
 
 @Composable fun VideoOriginalView(uri: Uri, active: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val view = remember(uri) { VideoView(context).apply {
-        setVideoURI(uri)
-        setMediaController(MediaController(context).also { it.setAnchorView(this) })
-        setOnPreparedListener { seekTo(1) }
-    } }
-    LaunchedEffect(active) { if (!active) view.pause() }
-    DisposableEffect(view) { onDispose { view.stopPlayback() } }
-    AndroidView(factory = { view }, modifier = modifier)
+    key(uri) {
+        val view = remember { VideoView(context).apply {
+            setMediaController(MediaController(context))
+            setVideoURI(uri)
+        } }
+        AndroidView(factory = { view }, modifier = modifier)
+        LaunchedEffect(active) {
+            if (active) view.start() else view.pause()
+        }
+        DisposableEffect(view) { onDispose { view.stopPlayback() } }
+    }
 }

@@ -28,6 +28,7 @@ class NearbySync(context: Context, private val library: Library) {
     val status = MutableStateFlow("Ready for a direct connection")
     val busy = MutableStateFlow(false)
     private var server: ServerSocket? = null
+    private var nearbyJob: Job? = null
     private var listenerJob: Job? = null
     private val sockets = ConcurrentHashMap.newKeySet<Socket>()
     private val sessionActive = AtomicBoolean(false)
@@ -68,6 +69,21 @@ class NearbySync(context: Context, private val library: Library) {
             val socket = ServerSocket(0).also { server = it }
             manager.registerService(NsdServiceInfo().apply { serviceName = this@NearbySync.serviceName; serviceType = "_peerphotos._tcp."; port = socket.localPort }, NsdManager.PROTOCOL_DNS_SD, registration)
             manager.discoverServices("_peerphotos._tcp.", NsdManager.PROTOCOL_DNS_SD, discovery)
+            nearbyJob = scope.launch {
+                val lastAttempt = mutableMapOf<Pair<String, String>, Long>()
+                while (isActive) {
+                    val peersByName = peers.value.associateBy { it.name }
+                    val candidates = peersByName.keys.flatMap { name -> library.state.value.albums.keys.map { name to it } }
+                    lastAttempt.keys.retainAll(candidates.toSet())
+                    val next = candidates.minByOrNull { lastAttempt[it] ?: 0L }
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (next != null && (next !in lastAttempt || now - lastAttempt.getValue(next) >= 30_000)) {
+                        if (connect(peersByName.getValue(next.first), next.second)) lastAttempt[next] = now
+                    }
+                    // Jitter keeps two discovering devices from repeatedly dialing each other together.
+                    delay(kotlin.random.Random.nextLong(1000, 2500))
+                }
+            }
             listenerJob = scope.launch {
                 while (isActive && !socket.isClosed) {
                     val incoming = try { socket.accept() } catch (_: Exception) { break }
@@ -79,6 +95,7 @@ class NearbySync(context: Context, private val library: Library) {
     }
     @Synchronized fun stop() {
         running = false
+        nearbyJob?.cancel()
         automatic.stop()
         trystero.close()
         localHost.stop()
@@ -86,11 +103,6 @@ class NearbySync(context: Context, private val library: Library) {
         server?.close(); server = null; listenerJob?.cancel(); sockets.forEach { runCatching { it.close() } }
         if (multicast.isHeld) multicast.release()
         mutablePeers.value = emptyList()
-    }
-    fun connectInternet(albumId: String) {
-        val album = library.album(albumId) ?: return
-        if (album.relay == null && album.webrtc == null && album.trystero == null) { status.value = "Set up internet sharing for this album first"; return }
-        automatic.retry(albumId)
     }
     fun useLocalWifi(albumId: String?, useForNewAlbums: Boolean) {
         check(running) { "Open PeerPhotos to start local sharing" }
@@ -100,31 +112,37 @@ class NearbySync(context: Context, private val library: Library) {
     }
     fun cancelSync() { automatic.cancelActive(); sockets.forEach { runCatching { it.close() } } }
     @Suppress("DEPRECATION")
-    fun connect(peer: NearbyPeer, albumId: String) {
-        if (!sessionActive.compareAndSet(false, true)) return
+    private fun connect(peer: NearbyPeer, albumId: String): Boolean {
+        if (!running || !sessionActive.compareAndSet(false, true)) return false
         busy.value = true; status.value = "Finding ${peer.name}…"
-        manager.resolveService(peer.service, object : NsdManager.ResolveListener {
-            override fun onResolveFailed(service: NsdServiceInfo, code: Int) { sessionActive.set(false); busy.value = false; status.value = "Could not reach this device. Try again ($code)." }
-            override fun onServiceResolved(service: NsdServiceInfo) {
-                if (!running) { sessionActive.set(false); busy.value = false; return }
-                scope.launch {
-                    val socket = Socket()
-                    try {
-                        sockets.add(socket)
-                        socket.connect(InetSocketAddress(service.host, service.port), 10000)
-                        runSession(socket) { it.connect(albumId) }
-                    } catch (error: Exception) {
-                        status.value = error.message ?: "Connection failed"; socket.close(); sockets.remove(socket); sessionActive.set(false); busy.value = false
+        try {
+            manager.resolveService(peer.service, object : NsdManager.ResolveListener {
+                override fun onResolveFailed(service: NsdServiceInfo, code: Int) { sessionActive.set(false); busy.value = false; status.value = "Could not reach this device. Try again ($code)." }
+                override fun onServiceResolved(service: NsdServiceInfo) {
+                    if (!running) { sessionActive.set(false); busy.value = false; return }
+                    scope.launch {
+                        val socket = Socket()
+                        try {
+                            sockets.add(socket)
+                            socket.connect(InetSocketAddress(service.host, service.port), 10000)
+                            runSession(socket) { it.connect(albumId) }
+                        } catch (error: Exception) {
+                            status.value = error.message ?: "Connection failed"; socket.close(); sockets.remove(socket); sessionActive.set(false); busy.value = false
+                        }
                     }
                 }
-            }
-        })
+            })
+        } catch (error: Exception) {
+            sessionActive.set(false); busy.value = false
+            status.value = error.message ?: "Local discovery unavailable"
+        }
+        return true
     }
     private fun runSession(socket: Socket, action: (PeerSession) -> Unit) {
         sockets.add(socket); busy.value = true
         try {
             socket.use { action(PeerSession(it, library) { progress -> status.value = "${progress.message} · ${progress.sent} sent, ${progress.received} received" }) }
-        } catch (error: Exception) { status.value = "${error.message ?: "Connection interrupted"}. Reconnect to retry; saved photos are kept." }
+        } catch (error: Exception) { status.value = "${error.message ?: "Connection interrupted"}. Will retry automatically." }
         finally { sockets.remove(socket); sessionActive.set(false); busy.value = false }
     }
 }
