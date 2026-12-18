@@ -1,0 +1,25 @@
+[Unit]
+Description=PeerPhotos local-model development agent
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+ConditionPathExists=/etc/peerphotos-agent/github.token
+
+[Service]
+Type=oneshot
+User=peerphotos-agent
+SupplementaryGroups=docker
+StateDirectory=peerphotos-agent
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/peerphotos-agent
+LoadCredential=github.token:/etc/peerphotos-agent/github.token
+Environment=HOME=/var/lib/peerphotos-agent
+Environment=GH_PROMPT_DISABLED=1
+Environment=GIT_TERMINAL_PROMPT=0
+UMask=0077
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+TimeoutStartSec=70min
+ExecStart=/usr/bin/python3 /opt/peerphotos-agent/worker.py
