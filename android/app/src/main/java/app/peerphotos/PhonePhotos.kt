@@ -32,7 +32,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-data class PhonePhoto(val uri: Uri, val name: String, val addedAt: Long, val video: Boolean)
+data class PhonePhoto(val uri: Uri, val name: String, val takenAt: Long, val video: Boolean)
 data class PhoneFolder(val id: String, val name: String)
 object PhonePhotos {
     private val collection get() = MediaStore.Files.getContentUri("external")
@@ -52,12 +52,12 @@ object PhonePhotos {
         }
         return result.map { PhoneFolder(it.key, it.value) }.sortedBy { it.name.lowercase() }
     }
-    fun page(context: Context, folder: String?, offset: Int, limit: Int = 200): List<PhonePhoto> {
+    fun page(context: Context, folder: String?, offset: Int, limit: Int = 200, day: LongRange? = null): List<PhonePhoto> {
         val result = mutableListOf<PhonePhoto>()
-        context.contentResolver.query(collection, arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.DATE_ADDED, MediaStore.Files.FileColumns.MEDIA_TYPE),
-            mediaSelection + (folder?.let { " AND ${MediaStore.Images.Media.BUCKET_ID} = ?" } ?: ""), folder?.let { arrayOf(it) }, "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC")?.use { cursor ->
+        context.contentResolver.query(collection, arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.DATE_ADDED, MediaStore.Files.FileColumns.MEDIA_TYPE, MediaStore.Images.Media.DATE_TAKEN),
+            mediaSelection + (day?.let { " AND ((datetaken BETWEEN ${it.first} AND ${it.last}) OR ((datetaken IS NULL OR datetaken <= 0) AND date_added BETWEEN ${it.first / 1000} AND ${it.last / 1000}))" } ?: "") + (folder?.let { " AND ${MediaStore.Images.Media.BUCKET_ID} = ?" } ?: ""), folder?.let { arrayOf(it) }, "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC")?.use { cursor ->
             if (offset > 0 && !cursor.moveToPosition(offset - 1)) return result
-            while (result.size < limit && cursor.moveToNext()) result.add(PhonePhoto(ContentUris.withAppendedId(collection, cursor.getLong(0)), cursor.getString(1) ?: "Photo", cursor.getLong(2) * 1000, cursor.getInt(3) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO))
+            while (result.size < limit && cursor.moveToNext()) result.add(PhonePhoto(ContentUris.withAppendedId(collection, cursor.getLong(0)), cursor.getString(1) ?: "Photo", cursor.getLong(4).takeIf { it > 0 } ?: (cursor.getLong(2) * 1000), cursor.getInt(3) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO))
         }
         return result
     }

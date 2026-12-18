@@ -49,7 +49,12 @@ import org.maplibre.android.maps.Style
     if (group != null) {
         BackHandler { selected = null }
         val ids = group.map { it.info.id }
+        var chooseDays by remember(selected) { mutableStateOf(false) }
+        if (chooseDays) PhotoSelection(group, library, { chooseDays = false }, "Create album") { selectedIds ->
+            chooseDays = false; create(selectedIds)
+        }
         Row { TextButton(onClick = { selected = null }) { Text("All places") }; Button(onClick = { create(ids.toSet()) }) { Text("Create album") } }
+        TextButton(onClick = { chooseDays = true }) { Text("Choose trip days or photos") }
         PhotoGrid(group, library, onOpen = { open(it, ids) })
     } else if (groups.isEmpty()) Text("No photos with a location yet", Modifier.padding(20.dp))
     else LazyColumn { items(groups, key = { it.first().info.id }) { place ->

@@ -27,7 +27,7 @@ for (const forceRelay of [false, true]) test(`managed WebRTC transfers originals
     await join(two, invitation); await add(two, 'Managed-second.png', second);
     await expect(one.getByRole('button', { name: 'View Managed-second.png' })).toBeVisible({ timeout: 60000 });
     await expect(two.getByRole('button', { name: 'View Managed-first.png' })).toBeVisible({ timeout: 60000 });
-    await one.getByRole('button', { name: 'Sync album', exact: true }).click(); await two.getByRole('button', { name: 'Sync album', exact: true }).click();
+    await one.getByRole('button', { name: 'Sync devices', exact: true }).click(); await two.getByRole('button', { name: 'Sync devices', exact: true }).click();
     for (const page of [one, two]) {
       const status = page.getByRole('status').filter({ hasText: 'Up to date with My laptop' });
       await expect(status).toBeVisible({ timeout: 45_000 }); await expect(status).not.toContainText(/TURN relay|Direct WebRTC/);
@@ -48,7 +48,7 @@ test('managed settings accept the provider URLs username and credential fields',
   try {
   await page.goto('/'); await page.getByRole('button', { name: 'Albums', exact: true }).click(); await page.getByRole('button', { name: 'New album' }).click();
   await page.getByLabel('Album name', { exact: true }).fill('Connection settings'); await page.getByRole('dialog').getByRole('button', { name: 'Create album', exact: true }).click();
-  await expect(page.getByRole('dialog')).not.toBeVisible(); await page.getByRole('button', { name: 'Sync album' }).click();
+  await expect(page.getByRole('dialog')).not.toBeVisible(); await page.getByRole('button', { name: 'Sync devices' }).click();
    await page.getByRole('button', { name: 'Connection settings', exact: true }).click();
    const dialog = page.getByRole('dialog'); await dialog.getByLabel('Connection method').selectOption('managed'); await dialog.getByLabel('Metered signaling publishable key').fill(publishableKey);
   await dialog.getByRole('combobox', { name: 'TURN configuration', exact: true }).selectOption('fields');
@@ -134,7 +134,7 @@ test('cancelling a transfer does not disable automatic retries', async ({ browse
   const invitation = 'peerphotos://join?invite=' + Buffer.from(JSON.stringify(body)).toString('base64url');
   try {
   await join(page, invitation); await add(page, 'After-cancel.png', png(144)); await join(other, invitation);
-  await page.getByRole('button', { name: 'Sync album', exact: true }).click();
+  await page.getByRole('button', { name: 'Sync devices', exact: true }).click();
   await page.waitForFunction(() => 'releaseTestWakeRequest' in window);
   await page.getByRole('button', { name: 'Cancel sync', exact: true }).click();
   await page.evaluate(() => (window as unknown as { releaseTestWakeRequest(): void }).releaseTestWakeRequest());

@@ -5,7 +5,10 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.material3.*
@@ -23,11 +26,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Date
 
 private data class TimelineTile(val key: String, val date: Long, val name: String, val video: Boolean, val phone: PhonePhoto? = null, val favorite: Boolean = false)
 
-@Composable fun PhoneTimeline(catalog: Catalog, saved: List<Photo>, library: Library, query: String, share: (Photo) -> Unit, work: (() -> Unit) -> Unit, choosePhotos: () -> Unit, add: (Uri, String) -> Unit) {
+@Composable fun PhoneTimeline(catalog: Catalog, saved: List<Photo>, library: Library, query: String, share: (Photo) -> Unit, work: (() -> Unit) -> Unit, choosePhotos: () -> Unit, add: (Uri, String) -> Unit, openPlaces: () -> Unit, addSelection: (Set<String>, List<Uri>, String?) -> Unit) {
     val context = LocalContext.current
     val revision = mediaStoreRevision()
     var accessRevision by remember { mutableIntStateOf(0) }
@@ -59,8 +65,8 @@ private data class TimelineTile(val key: String, val date: Long, val name: Strin
     val tiles = remember(saved, devices, allowed, query, catalog.photos) {
         val linked = catalog.photos.values.mapNotNull { it.deviceUri }.toSet()
         val originals = saved.map { TimelineTile(it.info.id, it.info.takenAt, it.info.caption.ifBlank { it.info.fileName }, it.info.isVideo, favorite = it.favorite) }
-        val local = if (!allowed) emptyList() else devices.filter { it.uri.toString() !in linked && (query.isBlank() || it.name.contains(query, true) || dateFormat.format(Date(it.addedAt)).contains(query, true)) }
-        (originals + local.map { TimelineTile(it.uri.toString(), it.addedAt, it.name, it.video, it) }).sortedByDescending { it.date }
+        val local = if (!allowed) emptyList() else devices.filter { it.uri.toString() !in linked && (query.isBlank() || it.name.contains(query, true) || dateFormat.format(Date(it.takenAt)).contains(query, true)) }
+        (originals + local.map { TimelineTile(it.uri.toString(), it.takenAt, it.name, it.video, it) }).sortedByDescending { it.date }
     }
     var opened by remember { mutableStateOf<String?>(null) }
     if (!allowed) Row {
@@ -71,12 +77,73 @@ private data class TimelineTile(val key: String, val date: Long, val name: Strin
     error?.let { Text(it) }
     if (tiles.isEmpty() && !loading && !more) Text(if (query.isBlank()) "No photos yet" else "No matching photos", Modifier.padding(20.dp))
     val groups = remember(tiles) { tiles.groupBy { dateFormat.format(Date(it.date)) } }
+    val scope = rememberCoroutineScope()
+    var selected by remember(query) { mutableStateOf(emptySet<String>()) }
+    var choosingAlbum by remember { mutableStateOf(false) }
+    var selectingDay by remember { mutableStateOf(false) }
+    fun toggle(key: String) { selected = if (key in selected) selected - key else selected + key }
+    BackHandler(selected.isNotEmpty() && !choosingAlbum) { selected = emptySet() }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (selected.isEmpty()) TextButton(onClick = openPlaces) { Text("Browse by place") }
+        else {
+            Text("${selected.size} selected", Modifier.weight(1f).padding(start = 12.dp))
+            TextButton(enabled = !selectingDay, onClick = { selected = emptySet() }) { Text("Clear") }
+            Button(enabled = !selectingDay, onClick = { choosingAlbum = true }) { Text("Add to album") }
+        }
+    }
+    fun submit(target: String?) {
+        val (phone, savedIds) = selected.partition { it.startsWith("content://") }
+        addSelection(savedIds.toSet(), phone.map(Uri::parse), target)
+        choosingAlbum = false; selected = emptySet()
+    }
+    var pendingTarget by remember { mutableStateOf<String?>(null) }
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { submit(pendingTarget) }
+    fun addTo(target: String?) {
+        if (selected.any { it.startsWith("content://") } && android.os.Build.VERSION.SDK_INT >= 29 &&
+            context.checkSelfPermission(android.Manifest.permission.ACCESS_MEDIA_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            pendingTarget = target
+            locationPermission.launch(android.Manifest.permission.ACCESS_MEDIA_LOCATION)
+        } else submit(target)
+    }
+    if (choosingAlbum) AlertDialog(onDismissRequest = { choosingAlbum = false }, title = { Text("Add ${selected.size} items to album") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+            TextButton(onClick = { addTo(null) }) { Text("Create new album") }
+            catalog.albums.values.sortedBy { it.state.title }.forEach { album ->
+                TextButton(onClick = { addTo(album.state.id) }) { Text(album.state.title) }
+            }
+        } }, confirmButton = { TextButton(onClick = { choosingAlbum = false }) { Text("Cancel") } })
     LazyVerticalGrid(GridCells.Adaptive(110.dp), contentPadding = PaddingValues(bottom = 100.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         groups.forEach { (date, items) ->
-            item(span = { GridItemSpan(maxLineSpan) }) { Text(date, Modifier.padding(16.dp), style = MaterialTheme.typography.titleSmall) }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(date, Modifier.weight(1f).padding(12.dp), style = MaterialTheme.typography.titleSmall)
+                    val clear = items.all { it.key in selected }
+                    TextButton(enabled = !selectingDay, onClick = {
+                        selectingDay = true
+                        scope.launch {
+                            try {
+                                val keys = items.mapTo(mutableSetOf()) { it.key }
+                                if (more && allowed) {
+                                    val zone = ZoneId.systemDefault()
+                                    val day = Instant.ofEpochMilli(items.first().date).atZone(zone).toLocalDate()
+                                    val range = day.atStartOfDay(zone).toInstant().toEpochMilli() until day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                                    val linked = catalog.photos.values.mapNotNull { it.deviceUri }.toSet()
+                                    val matches = withContext(Dispatchers.IO) { PhonePhotos.page(context, null, 0, Int.MAX_VALUE, range) }
+                                    matches.filter { it.uri.toString() !in linked && (query.isBlank() || date.contains(query, true) || it.name.contains(query, true)) }
+                                        .mapTo(keys) { it.uri.toString() }
+                                }
+                                selected = if (clear && selected.containsAll(keys)) selected - keys else selected + keys
+                            } catch (cancelled: CancellationException) { throw cancelled }
+                            catch (_: Exception) { error = "Could not select this day. Check photo access and try again." }
+                            finally { selectingDay = false }
+                        }
+                    }) { Text(if (clear) "Toggle day" else "Select day") }
+                }
+            }
             items(items, key = { it.key }) { tile ->
-                Box(Modifier.aspectRatio(1f).clickable { opened = tile.key }) {
+                Box(Modifier.aspectRatio(1f).combinedClickable(enabled = !selectingDay, onLongClick = { toggle(tile.key) }, onClick = { if (selected.isEmpty()) opened = tile.key else toggle(tile.key) })) {
                     AsyncImage(tile.phone?.uri ?: library.thumbnail(tile.key), tile.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    if (selected.isNotEmpty()) Checkbox(tile.key in selected, null, Modifier.align(Alignment.TopEnd))
                     if (tile.video || tile.favorite) Text(if (tile.video) "▶" else "★", Modifier.align(Alignment.BottomEnd).padding(6.dp), color = androidx.compose.ui.graphics.Color.White)
                 }
             }

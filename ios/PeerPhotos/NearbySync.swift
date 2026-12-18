@@ -13,6 +13,7 @@ struct NearbyPeer: Identifiable {
     lazy var automatic = AutomaticSync(library: library, reserve: { [weak self] in guard let self, !self.busy else { return false }; self.busy = true; return true }, release: { [weak self] in self?.busy = false }, progress: { _ in })
     private var listener: NWListener?
     private var browser: NWBrowser?
+    private var nearbyWorker: Task<Void, Never>?
     private var transport: PeerTransport?
     private var localHost: LocalSignalingServer?
     private var foreground = false
@@ -45,15 +46,17 @@ struct NearbyPeer: Identifiable {
             }
             browser.stateUpdateHandler = { [weak self] state in if case .failed = state { Task { @MainActor in self?.status = "Allow Local Network access in Settings." } } }
             browser.start(queue: queue); self.browser = browser
+            nearbyWorker = Task { [weak self] in
+                var attempts: [String: TimeInterval] = [:]
+                while !Task.isCancelled {
+                    self?.scheduleNearbySync(attempts: &attempts)
+                    do { try await Task.sleep(for: .milliseconds(Int.random(in: 1000...2500))) } catch { return }
+                }
+            }
         } catch { status = error.localizedDescription }
     }
-    func stop() { foreground = false; localHost?.stop(); localHost = nil; automatic.stop(); browser?.cancel(); browser = nil; listener?.cancel(); listener = nil; transport?.close(); peers = [] }
+    func stop() { nearbyWorker?.cancel(); nearbyWorker = nil; foreground = false; localHost?.stop(); localHost = nil; automatic.stop(); browser?.cancel(); browser = nil; listener?.cancel(); listener = nil; transport?.close(); peers = [] }
     func cancelSync() { automatic.cancelActive(); transport?.close() }
-    func connectInternet(albumID: String) {
-        guard !busy, let album = library.album(albumID) else { return }
-        guard album.trystero != nil || album.webrtc != nil || album.relay != nil else { status = "Set up internet sharing first"; return }
-        automatic.retry(albumID)
-    }
     private func localConfiguration() async throws -> ManagedConfig {
         try check(foreground, "Open PeerPhotos to start local sharing")
         let server = localHost ?? LocalSignalingServer(); localHost = server
@@ -65,12 +68,26 @@ struct NearbyPeer: Identifiable {
         let config = try await localConfiguration(); try library.refreshLocalHost(config)
         try library.setManaged(albumID, config: config, useForNewAlbums: useForNewAlbums)
     }
-    func connect(_ peer: NearbyPeer, albumID: String) {
+    private func scheduleNearbySync(attempts: inout [String: TimeInterval]) {
+        guard foreground, !busy else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let albumIDs = library.snapshot.albums.keys.sorted()
+        let candidates = peers.flatMap { peer in
+            albumIDs.map { id in (peer: peer, album: id, key: "\(peer.id)/\(id)") }
+        }
+        let keys = Set(candidates.map { $0.key })
+        attempts = attempts.filter { keys.contains($0.key) }
+        guard let next = candidates.min(by: { (attempts[$0.key] ?? -.infinity) < (attempts[$1.key] ?? -.infinity) }),
+              now - (attempts[next.key] ?? -.infinity) >= 30 else { return }
+        attempts[next.key] = now
+        connect(next.peer, albumID: next.album)
+    }
+    private func connect(_ peer: NearbyPeer, albumID: String) {
         let parameters = NWParameters.tcp; parameters.includePeerToPeer = true
         run(connection: NWConnection(to: peer.endpoint, using: parameters), albumID: albumID)
     }
     private func run(connection: NWConnection, albumID: String?) {
-        guard !busy else { connection.cancel(); return }
+        guard foreground, !busy else { connection.cancel(); return }
         busy = true; status = "Connecting directly…"
         let transport = PeerTransport(connection); self.transport = transport
         let library = self.library
@@ -79,7 +96,7 @@ struct NearbyPeer: Identifiable {
                 try await transport.start()
                 let session = PeerSession(transport: transport, library: library) { text in Task { @MainActor in self?.status = text } }
                 if let albumID { try await session.connect(albumID: albumID) } else { try await session.accept() }
-            } catch { let message = error.localizedDescription; await MainActor.run { self?.status = "\(message). Reconnect to retry; saved photos are kept." } }
+            } catch { let message = error.localizedDescription; await MainActor.run { self?.status = "\(message). Will retry automatically." } }
             transport.close()
             await MainActor.run { self?.busy = false; self?.transport = nil }
         }

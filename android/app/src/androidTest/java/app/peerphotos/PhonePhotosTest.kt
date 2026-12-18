@@ -10,6 +10,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToString
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -61,6 +64,8 @@ class PhonePhotosTest {
             val bytes = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray(); image.recycle()
             context.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
             val discovered = PhonePhotos.page(context, null, 0).first { it.name == name }
+            val capturedDay = discovered.takenAt - 1000..discovered.takenAt + 1000
+            assertTrue(PhonePhotos.page(context, null, 0, Int.MAX_VALUE, capturedDay).any { it.uri == discovered.uri })
             ActivityScenario.launch(MainActivity::class.java).use {
                 val tile = hasContentDescription(name)
                 try {
@@ -72,6 +77,11 @@ class PhonePhotosTest {
                 }
                 val app = context.applicationContext as PeerPhotosApplication
                 assertFalse(app.library.state.value.photos.containsKey(Crypto.hash(bytes)))
+                compose.onNodeWithText("Search photos, captions, dates, albums").performTextInput(name)
+                compose.onNodeWithText("Select day").performClick()
+                compose.onNodeWithText("1 selected").assertIsDisplayed()
+                compose.onNodeWithText("Add to album").performClick()
+                compose.onNodeWithText("Create new album").assertIsDisplayed()
             }
             val library = Library(context, directory); val id = library.createAlbum("From my phone")
             library.importPhoto(discovered.uri, id); library.importPhoto(discovered.uri, id)

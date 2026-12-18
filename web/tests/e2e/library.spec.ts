@@ -83,7 +83,7 @@ test('the real Android WSS protocol exchanges originals with the browser', async
     child = spawn('java', ['-cp', classpath, 'app.peerphotos.core.BrowserInteropPeer', fixture.path], { stdio: ['ignore', 'pipe', 'pipe'] });
     let output = ''; let failures = ''; child.stdout!.on('data', bytes => { output += bytes.toString(); }); child.stderr!.on('data', bytes => { failures += bytes.toString(); });
     const completed = once(child, 'exit');
-    await page.getByRole('button', { name: 'Sync album', exact: true }).click();
+    await page.getByRole('button', { name: 'Sync devices', exact: true }).click();
     // Automatic rechecks can replace the brief completion status. The native
     // process and both committed hashes are the durable success criteria.
     const [code] = await completed; expect(code, `${output}\n${failures}`).toBe(0);
@@ -114,7 +114,7 @@ test('a hidden tab syncs during a scheduled window', async ({ browser }) => {
     await hidden.clock.fastForward(60 * 60_000);
     await expect.poll(() => storedHash(hidden, hash(photo)), { timeout: 30000 }).toBe(hash(photo));
     await hidden.clock.fastForward(2 * 60_000);
-    await expect(hidden.locator('.album-status')).toContainText('Waiting for another device');
+    await expect(hidden.locator('.album-sync-note')).toContainText('Waiting for another device');
   } finally { await a.close(); await b.close(); await relay.close(); }
 });
 
@@ -128,13 +128,11 @@ test('two browser libraries sync and reconnect without duplicating files', async
     await join(first, fixture.invitation); await join(second, fixture.invitation);
     const one = png(4); const two = png(5);
     await importPhoto(first, 'First.png', one); await importPhoto(second, 'Second.png', two);
-    await first.getByRole('button', { name: 'Sync album', exact: true }).click(); await second.getByRole('button', { name: 'Sync album', exact: true }).click();
+    await first.getByRole('button', { name: 'Sync devices', exact: true }).click(); await second.getByRole('button', { name: 'Sync devices', exact: true }).click();
     await expect.poll(() => storedHash(first, hash(two)), { timeout: 60000 }).toBe(hash(two));
     await expect.poll(() => storedHash(second, hash(one)), { timeout: 60000 }).toBe(hash(one));
     await expect(first.getByRole('status').filter({ hasText: 'Up to date' })).toBeVisible();
     await expect(second.getByRole('status').filter({ hasText: 'Up to date' })).toBeVisible();
-    await first.getByRole('button', { name: 'Sync now', exact: true }).click();
-    await second.getByRole('button', { name: 'Sync now', exact: true }).click();
     await expect(first.getByRole('status').filter({ hasText: 'Up to date' })).toContainText('0 sent · 0 received', { timeout: 45000 });
     expect(await storedHash(first, hash(two))).toBe(hash(two)); expect(await storedHash(second, hash(one))).toBe(hash(one));
   } finally { await a.close(); await b.close(); await relay.close(); }

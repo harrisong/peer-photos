@@ -69,7 +69,7 @@ struct GalleryView: View {
                         Text("\(photos.count) on this device · \(album.state.activeIDs.count) in album").foregroundStyle(.secondary)
                         HStack {
                             ImportPhotosButton(albumID: album.id).buttonStyle(.bordered)
-                            NavigationLink { NearbyView(initialAlbumID: album.id) } label: { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }.buttonStyle(.borderedProminent)
+                            NavigationLink { NearbyView(initialAlbumID: album.id) } label: { Label("Sync status", systemImage: "arrow.triangle.2.circlepath") }.buttonStyle(.borderedProminent)
                         }
                     }.padding(.horizontal)
                 }
@@ -289,7 +289,7 @@ struct NearbyView: View {
     private var album: Album? { library.catalog.albums[selection] ?? albums.first }
     var body: some View {
         List {
-            Section("Album to sync") {
+            Section("Album status") {
                 if albums.isEmpty { Text("Create or join an album first.").foregroundStyle(.secondary) }
                 else {
                     Picker("Album", selection: $selection) { ForEach(albums) { Text($0.state.title).tag($0.id) } }
@@ -300,7 +300,6 @@ struct NearbyView: View {
                 Section {
                     if album.trystero != nil || album.webrtc != nil || album.relay != nil {
                         AlbumSyncStatus(automatic: nearby.automatic, albumID: album.id)
-                        Button("Sync now", systemImage: "arrow.triangle.2.circlepath") { nearby.connectInternet(albumID: album.id) }.disabled(nearby.busy)
                     }
                     Button("Connection settings") { configuring = true }.disabled(nearby.busy)
                 }
@@ -311,7 +310,6 @@ struct NearbyView: View {
                     HStack {
                         Label(peer.id, systemImage: "iphone.and.arrow.forward").font(.custom("Manrope-Regular", size: 15, relativeTo: .subheadline))
                         Spacer()
-                        Button("Sync") { if let album { nearby.connect(peer, albumID: album.id) } }.buttonStyle(.borderedProminent).disabled(album == nil || nearby.busy)
                     }
                 }
             }

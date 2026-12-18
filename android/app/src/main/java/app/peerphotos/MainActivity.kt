@@ -175,6 +175,7 @@ private val appTypography = Typography().let { defaults ->
     var rename by remember { mutableStateOf(false) }
     var deletingAlbum by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
+    var selectedPhoneUris by remember { mutableStateOf(emptyList<Uri>()) }
     var placeIds by remember { mutableStateOf(emptySet<String>()) }
     var phonePicker by remember { mutableStateOf(false) }
     var people by remember { mutableStateOf(false) }
@@ -247,12 +248,20 @@ private val appTypography = Typography().let { defaults ->
                             Text("${photos.size} on this device · ${album.state.activeIds().size} in album", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FilledTonalButton(onClick = { people = true }) { Icon(Icons.Outlined.PersonAdd, null, Modifier.size(18.dp)); Text("Add people") }
-                                OutlinedButton(onClick = { tab = 2; albumId = null }) { Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp)); Text("Sync") }
+                                OutlinedButton(onClick = { tab = 2; albumId = null }) { Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp)); Text("Sync status") }
                             }
                         }
                     }
                     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), placeholder = { Text("Search photos, captions, dates, albums") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = RoundedCornerShape(28.dp))
-                    if (album == null && collection == "All photos") PhoneTimeline(catalog, photos, library, query, share = { photo -> work { sharePhoto(photo) } }, work = ::work, choosePhotos = { importInto(null) }, add = { uri, target -> importUris(listOf(uri), target) })
+                    if (album == null && collection == "All photos") PhoneTimeline(catalog, photos, library, query, share = { photo -> work { sharePhoto(photo) } }, work = ::work, choosePhotos = { importInto(null) }, add = { uri, target -> importUris(listOf(uri), target) },
+                        openPlaces = { collection = "Places"; query = "" },
+                        addSelection = { ids, uris, target ->
+                            if (target == null) { placeIds = ids; selectedPhoneUris = uris; newAlbum = true }
+                            else {
+                                if (ids.isNotEmpty()) work { library.changeMembership(target, ids, true) }
+                                if (uris.isNotEmpty()) importUris(uris, target)
+                            }
+                        })
                     else if (photos.isEmpty()) EmptyState(Icons.Outlined.PhotoLibrary, if (query.isBlank()) "No photos yet" else "No matching photos", if (query.isBlank()) "Add photos to get started." else "Try another search.")
                     else PhotoGrid(photos, library, onOpen = { viewer = it; viewerIds = null }, modifier = Modifier.weight(1f))
                 }
@@ -277,8 +286,8 @@ private val appTypography = Typography().let { defaults ->
             }
         }
     }
-    if (newAlbum) TextDialog("New shared album", "Album name", "", "Create", { newAlbum = false; placeIds = emptySet() }) { title ->
-        if (title.isNotBlank()) work { val id = library.createAlbum(title, placeIds); scope.launch { newAlbum = false; placeIds = emptySet(); albumId = id; tab = 1 } }
+    if (newAlbum) TextDialog("New shared album", "Album name", "", "Create", { newAlbum = false; placeIds = emptySet(); selectedPhoneUris = emptyList() }) { title ->
+        if (title.isNotBlank()) work { val id = library.createAlbum(title, placeIds); scope.launch { if (selectedPhoneUris.isNotEmpty()) importUris(selectedPhoneUris, id); selectedPhoneUris = emptyList(); newAlbum = false; placeIds = emptySet(); albumId = id; tab = 1 } }
     }
     if (rename && album != null) TextDialog("Rename album", "Album name", album.state.title, "Save", { rename = false }) { title -> work { library.renameAlbum(album.state.id, title) }; rename = false }
     if (deletingAlbum && album != null) AlertDialog(onDismissRequest = { deletingAlbum = false }, title = { Text("Delete ${album.state.title}?") }, text = { Text("Remove this album from this device and stop its sync. Originals stay in your library; other members keep their album.") }, confirmButton = { TextButton(onClick = { val id = album.state.id; work { library.deleteAlbum(id) }; deletingAlbum = false; albumId = null; tab = 1 }) { Text("Delete album") } }, dismissButton = { TextButton(onClick = { deletingAlbum = false }) { Text("Cancel") } })
@@ -489,18 +498,36 @@ private val appTypography = Typography().let { defaults ->
     AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = { OutlinedTextField(value, { value = it.limited(120) }, label = { Text(label) }, singleLine = true) }, confirmButton = { TextButton(enabled = value.isNotBlank(), onClick = { confirm(value) }) { Text(action) } }, dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
 }
 
-@Composable private fun PhotoSelection(photos: List<Photo>, library: Library, dismiss: () -> Unit, confirm: (Set<String>) -> Unit) {
+@Composable internal fun PhotoSelection(photos: List<Photo>, library: Library, dismiss: () -> Unit, action: String = "Add", confirm: (Set<String>) -> Unit) {
     var selection by remember { mutableStateOf(emptySet<String>()) }
+    val days = remember(photos) {
+        val dates = DateFormat.getDateInstance(DateFormat.LONG)
+        photos.groupBy { dates.format(Date(it.info.takenAt)) }
+    }
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.systemBarsPadding()) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = dismiss) { Text("Cancel") }; Text("${selection.size} selected", Modifier.weight(1f)); Button(enabled = selection.isNotEmpty(), onClick = { confirm(selection) }) { Text("Add") } }
-                LazyVerticalGrid(GridCells.Adaptive(100.dp)) { items(photos, key = { it.info.id }) { photo ->
-                    Box(Modifier.padding(2.dp).aspectRatio(1f).clickable { selection = if (photo.info.id in selection) selection - photo.info.id else selection + photo.info.id }) {
-                        AsyncImage(library.thumbnail(photo.info.id), photo.info.fileName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        Checkbox(photo.info.id in selection, null, Modifier.align(Alignment.TopEnd))
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = dismiss) { Text("Cancel") }; Text("${selection.size} selected", Modifier.weight(1f)); Button(enabled = selection.isNotEmpty(), onClick = { confirm(selection) }) { Text(action) } }
+                LazyVerticalGrid(GridCells.Adaptive(100.dp)) {
+                    days.forEach { (date, group) ->
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            val ids = group.map { it.info.id }
+                            val all = selection.containsAll(ids)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(date, Modifier.weight(1f).padding(12.dp))
+                                TextButton(onClick = { selection = if (all) selection - ids.toSet() else selection + ids }) {
+                                    Text(if (all) "Clear day" else "Select day")
+                                }
+                            }
+                        }
+                        items(group, key = { it.info.id }) { photo ->
+                            Box(Modifier.padding(2.dp).aspectRatio(1f).clickable { selection = if (photo.info.id in selection) selection - photo.info.id else selection + photo.info.id }) {
+                                AsyncImage(library.thumbnail(photo.info.id), photo.info.fileName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                Checkbox(photo.info.id in selection, null, Modifier.align(Alignment.TopEnd))
+                            }
+                        }
                     }
-                } }
+                }
             }
         }
     }
@@ -522,7 +549,7 @@ private val appTypography = Typography().let { defaults ->
             Column(Modifier.systemBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = dismiss) { Icon(Icons.Outlined.Close, "Close") }
-                    Text(DateFormat.getDateInstance().format(Date(photo?.info?.takenAt ?: phone?.addedAt ?: 0L)), Modifier.weight(1f))
+                    Text(DateFormat.getDateInstance().format(Date(photo?.info?.takenAt ?: phone?.takenAt ?: 0L)), Modifier.weight(1f))
                     if (photo != null) IconButton(onClick = { work { library.changePhoto(photo.info.id) { it.copy(favorite = !it.favorite) } } }) { Icon(if (photo.favorite) Icons.Outlined.Star else Icons.Outlined.StarOutline, "Toggle favorite") }
                 }
                 HorizontalPager(pager, Modifier.weight(1f), key = { ids[it] }) { page ->
