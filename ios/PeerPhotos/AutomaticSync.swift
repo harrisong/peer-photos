@@ -29,6 +29,7 @@ import Combine
         workers = [:]
         trystero.close()
     }
+    func reportNearby(_ id: String, _ text: String) { states[id] = text }
     func retry(_ id: String) { workers[id]?.next = .distantPast; start() }
     func cancelActive() { if let id = activeAlbum { workers[id]?.close?() } }
     private func configuration(_ album: Album) -> Data { let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]; return (try? encoder.encode(ConnectionProfile(relay: album.relay, webrtc: album.webrtc, trystero: album.trystero))) ?? Data() }
@@ -62,7 +63,7 @@ import Combine
         states[id] = "Waiting for another device"
         let report: (String) -> Void = { [weak self] text in Task { @MainActor in
             guard let self, !worker.stopped else { return }
-            if worker.reserved && worker.task != nil { self.states[id] = "Syncing…" }
+            if worker.reserved && worker.task != nil { self.states[id] = text }
             if self.activeAlbum == id || (self.activeAlbum == nil && text.hasPrefix("Up to date")) { self.progress(text) }
         } }
         do {
@@ -87,7 +88,7 @@ import Combine
             if let rtc = connection as? ManagedWebRtc { await rtc.finish() }
             if let rtc = connection as? TrysteroTransport { try await rtc.finish() }
             succeeded = true
-            if !worker.stopped { states[id] = "Up to date" }
+            if !worker.stopped && states[id]?.hasPrefix("Up to date") != true { states[id] = "Up to date" }
         } catch { if !worker.stopped { states[id] = "Could not sync. Will try again." } }
     }
 }

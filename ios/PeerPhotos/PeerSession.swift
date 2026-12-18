@@ -31,7 +31,7 @@ final class PeerSession {
         try await send(Message(type: "done"))
         progress("Up to date with \(remote.device.name) · \(sent) sent, \(received) received")
     }
-    func accept(expectedAlbumID: String? = nil) async throws {
+    func accept(expectedAlbumID: String? = nil, authenticated: (String) -> Void = { _ in }) async throws {
         let hello: Hello = try await readJSON()
         try check(hello.version == 1 && validID(hello.albumId)); try validateNonce(hello.nonce)
         try check(expectedAlbumID == nil || hello.albumId == expectedAlbumID, "Relay connected a different album")
@@ -40,6 +40,7 @@ final class PeerSession {
         try await writeJSON(Challenge(nonce: serverNonce, proof: PeerPhotosCrypto.proof(secret: album.secret, role: "server", albumID: hello.albumId, clientNonce: hello.nonce, serverNonce: serverNonce)))
         let proof: Proof = try await readJSON()
         try check(PeerPhotosCrypto.equalHex(proof.proof, try PeerPhotosCrypto.proof(secret: album.secret, role: "client", albumID: hello.albumId, clientNonce: hello.nonce, serverNonce: serverNonce)), "Album authentication failed")
+        authenticated(hello.albumId)
         try keys(secret: album.secret, clientNonce: hello.nonce, serverNonce: serverNonce, client: false)
         let remote = try await expectInventory(hello.albumId)
         let merged = try library.mergeInventory(remote)

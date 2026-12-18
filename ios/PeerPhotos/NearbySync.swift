@@ -92,11 +92,22 @@ struct NearbyPeer: Identifiable {
         let transport = PeerTransport(connection); self.transport = transport
         let library = self.library
         Task.detached { [weak self] in
+            var syncingAlbum: String?
             do {
                 try await transport.start()
-                let session = PeerSession(transport: transport, library: library) { text in Task { @MainActor in self?.status = text } }
-                if let albumID { try await session.connect(albumID: albumID) } else { try await session.accept() }
-            } catch { let message = error.localizedDescription; await MainActor.run { self?.status = "\(message). Will retry automatically." } }
+                let session = PeerSession(transport: transport, library: library) { text in
+                    syncingAlbum = syncingAlbum ?? albumID
+                    let id = syncingAlbum
+                    Task { @MainActor in self?.status = text; if let id { self?.automatic.reportNearby(id, text) } }
+                }
+                if let albumID { try await session.connect(albumID: albumID) } else { try await session.accept { syncingAlbum = $0 } }
+            } catch {
+                let id = syncingAlbum, message = error.localizedDescription
+                await MainActor.run {
+                    self?.status = "\(message). Will retry automatically."
+                    if let id { self?.automatic.reportNearby(id, "Connection interrupted. Will retry automatically.") }
+                }
+            }
             transport.close()
             await MainActor.run { self?.busy = false; self?.transport = nil }
         }

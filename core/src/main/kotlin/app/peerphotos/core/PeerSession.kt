@@ -41,7 +41,7 @@ class PeerSession(private val input: DataInputStream, private val output: DataOu
         progress(SyncProgress("Up to date with ${remote.device.name}", sent, received))
     }
 
-    fun accept(expectedAlbumId: String? = null) {
+    fun accept(expectedAlbumId: String? = null, authenticated: (String) -> Unit = {}) {
         val hello = json.decodeFromString<Hello>(readRaw(4096).toString(Charsets.UTF_8))
         require(hello.version == 1); requireId(hello.albumId); requireNonce(hello.nonce)
         require(expectedAlbumId == null || hello.albumId == expectedAlbumId) { "Relay connected a different album" }
@@ -50,6 +50,7 @@ class PeerSession(private val input: DataInputStream, private val output: DataOu
         writeRaw(json.encodeToString(Challenge(serverNonce, Crypto.proof(album.secret, "server", hello.albumId, hello.nonce, serverNonce))).toByteArray())
         val proof = json.decodeFromString<Proof>(readRaw(4096).toString(Charsets.UTF_8))
         require(Crypto.equalHex(proof.proof, Crypto.proof(album.secret, "client", hello.albumId, hello.nonce, serverNonce))) { "Album authentication failed" }
+        authenticated(hello.albumId)
         keys(album.secret, hello.nonce, serverNonce, false)
         val remote = expectInventory(hello.albumId)
         val merged = repository.mergeInventory(remote)

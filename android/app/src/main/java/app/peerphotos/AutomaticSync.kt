@@ -32,7 +32,7 @@ class AutomaticSync(private val library: Library, private val factory: RtcFactor
     val states = mutable.asStateFlow()
     @Volatile var activeAlbum: String? = null; private set
     private var monitor: Job? = null
-    @Synchronized private fun status(id: String, text: String) { mutable.value = mutable.value + (id to text) }
+    @Synchronized internal fun status(id: String, text: String) { mutable.value = mutable.value + (id to text) }
     @Synchronized fun start() {
         if (monitor != null) return
         monitor = scope.launch { while (isActive) { reconcile(); delay(1000) } }
@@ -69,7 +69,7 @@ class AutomaticSync(private val library: Library, private val factory: RtcFactor
         try {
             val album = library.album(id) ?: return
             status(id, "Waiting for another device")
-            val report: (String) -> Unit = { text -> if (!worker.stopped && worker.reserved.get()) { status(id, "Syncing…"); progress(text) } }
+            val report: (String) -> Unit = { text -> if (!worker.stopped && worker.reserved.get()) { status(id, text); progress(text) } }
             if (album.trystero != null) {
                 TrysteroTransport(requireNotNull(trystero), album, library.state.value.device, { acquire(id, worker); true }, report).use { connection ->
                     worker.transport = connection
@@ -101,7 +101,7 @@ class AutomaticSync(private val library: Library, private val factory: RtcFactor
                 }
             }
             succeeded = true
-            if (!worker.stopped) status(id, "Up to date")
+            if (!worker.stopped && mutable.value[id]?.contains("Up to date") != true) status(id, "Up to date")
         } catch (_: CancellationException) { /* Lifecycle or per-album pause. */ }
         catch (error: Exception) { if (!worker.stopped) status(id, "Could not sync. Will try again.") }
         finally {

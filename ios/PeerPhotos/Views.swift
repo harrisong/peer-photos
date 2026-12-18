@@ -15,10 +15,14 @@ struct RootView: View {
         TabView(selection: $selection) {
             NavigationStack { GalleryView(collection: .all) }.toolbarBackground(Color("LibrarySurface"), for: .tabBar).tabItem { Label("Photos", systemImage: "photo.on.rectangle.angled") }.tag(0)
             NavigationStack { AlbumsView() }.toolbarBackground(Color("LibrarySurface"), for: .tabBar).tabItem { Label("Albums", systemImage: "rectangle.stack") }.tag(1)
-            NavigationStack { NearbyView() }.toolbarBackground(Color("LibrarySurface"), for: .tabBar).tabItem { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }.tag(2)
             NavigationStack { LibraryView() }.toolbarBackground(Color("LibrarySurface"), for: .tabBar).tabItem { Label("Library", systemImage: "square.grid.2x2") }.tag(3)
         }
         .onOpenURL { url in link = url.absoluteString; joining = true }
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            guard let url = activity.webpageURL, url.scheme == "https", url.host == "harrisonng.dev",
+                  url.path == "/peer-photos/join" || url.path == "/peer-photos/join/" else { return }
+            link = url.absoluteString; joining = true
+        }
         .sheet(isPresented: $joining) { JoinAlbumView(initial: link) { selection = 1 } }
         .onChange(of: nearby.busy) { _, busy in UIApplication.shared.isIdleTimerDisabled = busy }
     }
@@ -38,6 +42,7 @@ struct GalleryView: View {
     @State private var rename = false
     @State private var deletingAlbum = false
     @Environment(\.dismiss) private var dismissAlbum
+    @State private var configuring = false
     @State private var albumName = ""
     @State private var error: String?
     private var album: Album? { albumID.flatMap { library.catalog.albums[$0] } }
@@ -67,9 +72,11 @@ struct GalleryView: View {
                 if let album {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("\(photos.count) on this device · \(album.state.activeIDs.count) in album").foregroundStyle(.secondary)
+                        AlbumSyncStatus(automatic: nearby.automatic, albumID: album.id)
                         HStack {
                             ImportPhotosButton(albumID: album.id).buttonStyle(.bordered)
-                            NavigationLink { NearbyView(initialAlbumID: album.id) } label: { Label("Sync status", systemImage: "arrow.triangle.2.circlepath") }.buttonStyle(.borderedProminent)
+                            Button("Connection settings") { configuring = true }
+                            if nearby.busy && nearby.automatic.activeAlbum == album.id { Button("Cancel sync") { nearby.cancelSync() } }
                         }
                     }.padding(.horizontal)
                 }
@@ -105,6 +112,7 @@ struct GalleryView: View {
             }
         }
         .fullScreenCover(item: $viewing) { PhotoViewer(selection: $0, albumID: albumID) }
+        .sheet(isPresented: $configuring) { if let album { InternetSettingsView(album: album) } }
         .sheet(isPresented: $choosing) { if let album { ChoosePhotosView(albumID: album.id) } }
         .sheet(isPresented: $people) { if let album { AddPeopleView(albumID: album.id) } }
         .alert("Rename album", isPresented: $rename) {
@@ -204,6 +212,7 @@ struct PhotoTile: View {
 }
 
 struct AlbumsView: View {
+    @EnvironmentObject var nearby: NearbySync
     @EnvironmentObject var library: Library
     @State private var creating = false
     @State private var joining = false
@@ -221,6 +230,7 @@ struct AlbumsView: View {
                                 else { ZStack { Color("AlbumMint"); Image(systemName: "rectangle.stack").font(.custom("Manrope-Regular", size: 34, relativeTo: .largeTitle)).foregroundStyle(Color("OnAlbumMint")) } }
                             }.aspectRatio(1, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 22))
                             Text(album.state.title).font(.custom("Manrope-SemiBold", size: 17, relativeTo: .headline)).foregroundStyle(.primary)
+                            AlbumSyncStatus(automatic: nearby.automatic, albumID: album.id)
                             Text("\(album.state.activeIDs.count) photos").font(.custom("Manrope-Regular", size: 12, relativeTo: .caption)).foregroundStyle(.secondary)
                         }
                     }.buttonStyle(.plain)
@@ -276,55 +286,6 @@ struct JoinAlbumView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .onAppear { link = initial }
         }
-    }
-}
-
-struct NearbyView: View {
-    @EnvironmentObject var library: Library
-    @EnvironmentObject var nearby: NearbySync
-    var initialAlbumID: String? = nil
-    @State private var selection = ""
-    @State private var configuring = false
-    private var albums: [Album] { library.catalog.albums.values.sorted { $0.state.title < $1.state.title } }
-    private var album: Album? { library.catalog.albums[selection] ?? albums.first }
-    var body: some View {
-        List {
-            Section("Album status") {
-                if albums.isEmpty { Text("Create or join an album first.").foregroundStyle(.secondary) }
-                else {
-                    Picker("Album", selection: $selection) { ForEach(albums) { Text($0.state.title).tag($0.id) } }
-                    if let album, let link = try? Invites.webLink(album) { ShareLink(item: link) { Label("Share album invitation", systemImage: "link") } }
-                }
-            }
-            if let album {
-                Section {
-                    if album.trystero != nil || album.webrtc != nil || album.relay != nil {
-                        AlbumSyncStatus(automatic: nearby.automatic, albumID: album.id)
-                    }
-                    Button("Connection settings") { configuring = true }.disabled(nearby.busy)
-                }
-            }
-            Section("Nearby devices") {
-                if nearby.peers.isEmpty { HStack { ProgressView(); Text("Looking for nearby devices…").foregroundStyle(.secondary) } }
-                ForEach(nearby.peers) { peer in
-                    HStack {
-                        Label(peer.id, systemImage: "iphone.and.arrow.forward").font(.custom("Manrope-Regular", size: 15, relativeTo: .subheadline))
-                        Spacer()
-                    }
-                }
-            }
-            Section {
-                if nearby.busy { HStack { ProgressView(); Spacer(); Button("Cancel sync") { nearby.cancelSync() } } }
-                if !nearby.busy && nearby.status != "Ready for a direct connection" {
-                    Text(nearby.status.hasPrefix("Allow Local Network") ? nearby.status : nearby.status.contains("Up to date") ? "Up to date" : "Check your Wi-Fi connection and try again.")
-                }
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .background(Color("LibraryBackground"))
-        .navigationTitle("Sync")
-        .onAppear { if selection.isEmpty { selection = initialAlbumID ?? albums.first?.id ?? "" } }
-        .sheet(isPresented: $configuring) { if let album { InternetSettingsView(album: album) } }
     }
 }
 

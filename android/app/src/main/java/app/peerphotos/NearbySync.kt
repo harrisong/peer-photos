@@ -88,7 +88,7 @@ class NearbySync(context: Context, private val library: Library) {
                 while (isActive && !socket.isClosed) {
                     val incoming = try { socket.accept() } catch (_: Exception) { break }
                     if (!sessionActive.compareAndSet(false, true)) { incoming.close(); continue }
-                    scope.launch { runSession(incoming) { it.accept() } }
+                    scope.launch { runSession(incoming, null) }
                 }
             }
         }.onFailure { status.value = it.message ?: "Cannot start nearby sharing" }
@@ -125,7 +125,7 @@ class NearbySync(context: Context, private val library: Library) {
                         try {
                             sockets.add(socket)
                             socket.connect(InetSocketAddress(service.host, service.port), 10000)
-                            runSession(socket) { it.connect(albumId) }
+                            runSession(socket, albumId)
                         } catch (error: Exception) {
                             status.value = error.message ?: "Connection failed"; socket.close(); sockets.remove(socket); sessionActive.set(false); busy.value = false
                         }
@@ -138,11 +138,24 @@ class NearbySync(context: Context, private val library: Library) {
         }
         return true
     }
-    private fun runSession(socket: Socket, action: (PeerSession) -> Unit) {
+    private fun runSession(socket: Socket, outgoingAlbum: String?) {
+        var albumId = outgoingAlbum
+        var reporting = false
         sockets.add(socket); busy.value = true
         try {
-            socket.use { action(PeerSession(it, library) { progress -> status.value = "${progress.message} · ${progress.sent} sent, ${progress.received} received" }) }
-        } catch (error: Exception) { status.value = "${error.message ?: "Connection interrupted"}. Will retry automatically." }
+            socket.use {
+                val session = PeerSession(it, library) { progress ->
+                    val text = "${progress.message} · ${progress.sent} sent, ${progress.received} received"
+                    reporting = true
+                    status.value = text
+                    albumId?.let { id -> automatic.status(id, text) }
+                }
+                if (outgoingAlbum != null) session.connect(outgoingAlbum) else session.accept { id -> albumId = id; reporting = true; automatic.status(id, "Syncing nearby…") }
+            }
+        } catch (error: Exception) {
+            status.value = "${error.message ?: "Connection interrupted"}. Will retry automatically."
+            if (reporting) albumId?.let { automatic.status(it, "Connection interrupted. Will retry automatically.") }
+        }
         finally { sockets.remove(socket); sessionActive.set(false); busy.value = false }
     }
 }

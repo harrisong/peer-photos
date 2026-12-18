@@ -44,6 +44,11 @@ test('local import, album persistence, favorites, search, and original download'
   await page.getByRole('dialog').getByLabel('Album name').fill('Laptop memories');
   await page.getByRole('dialog').getByRole('button', { name: 'Create album', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Laptop memories' })).toBeVisible();
+  await expect(page.locator('.page-heading').getByRole('status')).toBeVisible();
+  await page.getByRole('button', { name: 'All albums', exact: true }).click();
+  const albumCard = page.getByRole('button', { name: /Laptop memories/ });
+  await expect(albumCard.getByRole('status')).toBeVisible();
+  await albumCard.click();
   await page.getByRole('button', { name: 'Choose saved photos', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Select Laptop-memory.png' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Add 1 photos' }).click();
@@ -83,7 +88,6 @@ test('the real Android WSS protocol exchanges originals with the browser', async
     child = spawn('java', ['-cp', classpath, 'app.peerphotos.core.BrowserInteropPeer', fixture.path], { stdio: ['ignore', 'pipe', 'pipe'] });
     let output = ''; let failures = ''; child.stdout!.on('data', bytes => { output += bytes.toString(); }); child.stderr!.on('data', bytes => { failures += bytes.toString(); });
     const completed = once(child, 'exit');
-    await page.getByRole('button', { name: 'Sync devices', exact: true }).click();
     // Automatic rechecks can replace the brief completion status. The native
     // process and both committed hashes are the durable success criteria.
     const [code] = await completed; expect(code, `${output}\n${failures}`).toBe(0);
@@ -128,7 +132,6 @@ test('two browser libraries sync and reconnect without duplicating files', async
     await join(first, fixture.invitation); await join(second, fixture.invitation);
     const one = png(4); const two = png(5);
     await importPhoto(first, 'First.png', one); await importPhoto(second, 'Second.png', two);
-    await first.getByRole('button', { name: 'Sync devices', exact: true }).click(); await second.getByRole('button', { name: 'Sync devices', exact: true }).click();
     await expect.poll(() => storedHash(first, hash(two)), { timeout: 60000 }).toBe(hash(two));
     await expect.poll(() => storedHash(second, hash(one)), { timeout: 60000 }).toBe(hash(one));
     await expect(first.getByRole('status').filter({ hasText: 'Up to date' })).toBeVisible();

@@ -159,6 +159,7 @@ private val appTypography = Typography().let { defaults ->
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun PeerPhotosApp(library: Library, nearby: NearbySync, updater: AppUpdater, incoming: String?, consumeLink: () -> Unit, incomingPhotos: List<Uri>, consumePhotos: () -> Unit, share: (String) -> Unit, sharePhoto: (Photo) -> Unit) {
     val context = LocalContext.current
+    val albumStates by nearby.automatic.states.collectAsStateWithLifecycle()
     val catalog by library.state.collectAsStateWithLifecycle()
     val busy by nearby.busy.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -214,7 +215,7 @@ private val appTypography = Typography().let { defaults ->
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(title = { Text(album?.state?.title ?: if (tab == 0) collection else listOf("Photos", "Albums", "Sync", "Your library")[tab], fontWeight = FontWeight.Bold) },
+            TopAppBar(title = { Text(album?.state?.title ?: if (tab == 0) collection else listOf("Photos", "Albums", "Your library").getOrElse(tab) { "Your library" }, fontWeight = FontWeight.Bold) },
                 navigationIcon = { if (album != null) IconButton(onClick = { albumId = null }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to albums") } },
                 actions = {
                     if (album == null && tab == 0 && collection == "All photos") IconButton(onClick = { importInto(null) }) { Icon(Icons.Outlined.AddPhotoAlternate, "Choose more photos") }
@@ -227,7 +228,7 @@ private val appTypography = Typography().let { defaults ->
         },
         bottomBar = {
             NavigationBar {
-                listOf("Photos" to Icons.Outlined.PhotoLibrary, "Albums" to Icons.Outlined.Collections, "Sync" to Icons.Outlined.Sync, "Library" to Icons.Outlined.FolderOpen).forEachIndexed { index, item ->
+                listOf("Photos" to Icons.Outlined.PhotoLibrary, "Albums" to Icons.Outlined.Collections, "Library" to Icons.Outlined.FolderOpen).forEachIndexed { index, item ->
                     NavigationBarItem(selected = tab == index, onClick = { tab = index; albumId = null; query = ""; collection = "All photos" }, icon = { Icon(item.second, item.first) }, label = { Text(item.first) })
                 }
             }
@@ -238,7 +239,7 @@ private val appTypography = Typography().let { defaults ->
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            if (importing || busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (importing) LinearProgressIndicator(Modifier.fillMaxWidth())
             when {
                 album == null && tab == 0 && collection == "People" -> PeopleScreen(catalog, library) { id, ids -> viewer = id; viewerIds = ids }
                 album == null && tab == 0 && collection == "Places" -> PlaceGroups(photos, library, open = { id, ids -> viewer = id; viewerIds = ids }, create = { placeIds = it; newAlbum = true })
@@ -246,9 +247,11 @@ private val appTypography = Typography().let { defaults ->
                     if (album != null) {
                         Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("${photos.size} on this device · ${album.state.activeIds().size} in album", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(albumStates[album.state.id] ?: "Waiting for another device", style = MaterialTheme.typography.bodySmall)
+                            if (busy && nearby.automatic.activeAlbum == album.state.id) TextButton(onClick = nearby::cancelSync) { Text("Cancel sync") }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FilledTonalButton(onClick = { people = true }) { Icon(Icons.Outlined.PersonAdd, null, Modifier.size(18.dp)); Text("Add people") }
-                                OutlinedButton(onClick = { tab = 2; albumId = null }) { Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp)); Text("Sync status") }
+                                TextButton(onClick = { connectionAlbum = album.state.id; connectionSettings = true }) { Text("Connection settings") }
                             }
                         }
                     }
@@ -276,12 +279,12 @@ private val appTypography = Typography().let { defaults ->
                                     else Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Collections, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer) }
                                 }
                                 Text(item.state.title, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleMedium)
+                                Text(albumStates[item.state.id] ?: "Waiting for another device", style = MaterialTheme.typography.bodySmall)
                                 Text("${item.state.activeIds().size} photos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
-                tab == 2 -> NearbyScreen(catalog, library, nearby, share)
                 else -> LibraryScreen(catalog, updater, onCollection = { collection = it; tab = 0 }, onRename = { name -> work { library.edit { it.copy(device = it.device.copy(name = name.trim().limited(80).ifBlank { "My Android" })) } } }, internet = { connectionAlbum = null; connectionSettings = true })
             }
         }
@@ -345,39 +348,6 @@ private val appTypography = Typography().let { defaults ->
         Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
     }
-}
-
-@Composable private fun NearbyScreen(catalog: Catalog, library: Library, nearby: NearbySync, share: (String) -> Unit) {
-    val states by nearby.automatic.states.collectAsStateWithLifecycle()
-    val peers by nearby.peers.collectAsStateWithLifecycle()
-    val status by nearby.status.collectAsStateWithLifecycle()
-    val busy by nearby.busy.collectAsStateWithLifecycle()
-    var configuring by remember { mutableStateOf<String?>(null) }
-    LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { Text("All shared albums sync automatically when another member is reachable.") }
-        if (catalog.albums.isEmpty()) item { Text("Create or join an album first.") }
-        items(catalog.albums.values.toList(), key = { it.state.id }) { album ->
-            Card { Column(Modifier.padding(16.dp)) {
-                Text(album.state.title, style = MaterialTheme.typography.titleMedium)
-                val internet = album.trystero != null || album.relay != null || album.webrtc != null
-                Text(if (internet) states[album.state.id] ?: "Waiting for another device" else "Nearby sync")
-                Row {
-                    TextButton(onClick = { share(Invites.webLink(album)) }) { Text("Share invitation") }
-                    TextButton(onClick = { configuring = album.state.id }) { Text("Connection settings") }
-                }
-            } }
-        }
-        if (busy || status != "Ready for a direct connection") item {
-            Text(if (busy) "Syncing…" else if (status.contains("Up to date")) "Up to date" else "Check your connection and try again.", color = MaterialTheme.colorScheme.secondary)
-        }
-        if (busy) item { OutlinedButton(onClick = { nearby.cancelSync() }) { Text("Cancel sync") } }
-        item { Text("Nearby devices", style = MaterialTheme.typography.titleMedium) }
-        if (peers.isEmpty()) item { Text("Looking for nearby devices…") }
-        items(peers, key = { it.name }) { peer ->
-            ListItem(headlineContent = { Text(peer.name) }, leadingContent = { Icon(Icons.Outlined.Smartphone, null) })
-        }
-    }
-    configuring?.let { catalog.albums[it] }?.let { album -> InternetSettingsDialog(album, library, nearby) { configuring = null } }
 }
 
 @Composable private fun InternetSettingsDialog(album: Album?, library: Library, nearby: NearbySync, dismiss: () -> Unit) {

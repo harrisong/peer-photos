@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { MapPin, ScanFace } from 'lucide-react';
-import { Album as AlbumIcon, Archive, ArrowDownToLine, ArrowLeft, ArrowRight, Check, CheckCircle2, ChevronLeft, ChevronRight, CircleHelp, Copy, Download, Ellipsis, FolderDown, FolderPlus, Globe2, HardDrive, ImagePlus, Images, Info, Laptop, Link2, LoaderCircle, LockKeyhole, Menu, Pencil, Plus, Search, ShieldCheck, Smartphone, Star, Trash2, Upload, Users, Wifi, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { Album as AlbumIcon, Archive, ArrowDownToLine, ArrowLeft, ArrowRight, Check, CheckCircle2, ChevronLeft, ChevronRight, CircleHelp, Copy, Download, Ellipsis, FolderDown, FolderPlus, HardDrive, ImagePlus, Images, Info, Laptop, Link2, LoaderCircle, LockKeyhole, Menu, Pencil, Plus, Search, ShieldCheck, Smartphone, Star, Trash2, Upload, Users, Wifi, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { activeIds, errorMessage, formatBytes, limited, type Album, type Catalog, type Invitation, type Photo, type RelayConfig } from '../core/models';
 import { invitationLink, parseInvitation } from '../core/invitations';
 import { BrowserLibrary } from '../storage/library';
@@ -20,9 +20,9 @@ const Places = lazy(() => import('./Places'));
 const PlaceGroups = lazy(() => import('./Places').then(module => ({ default: module.PlaceGroups })));
 
 let opening: Promise<BrowserLibrary> | undefined;
-type Tab = 'photos' | 'albums' | 'favorites' | 'archive' | 'trash' | 'sync' | 'storage' | 'places' | 'people';
+type Tab = 'photos' | 'albums' | 'favorites' | 'archive' | 'trash' | 'storage' | 'places' | 'people';
 type Notice = { text: string; error?: boolean };
-type Dialog = { kind: 'map'; ids: string[] } | { kind: 'delete-everyone'; albumId: string; ids: string[] } | { kind: 'delete-album'; album: Album } | { kind: 'internet' } | { kind: 'join'; link?: string } | { kind: 'create'; ids?: string[] } | { kind: 'edit'; album: Album } | { kind: 'invite'; albumId: string } | { kind: 'choose'; albumId: string } | { kind: 'add-to-album'; ids: string[] } | { kind: 'delete'; ids: string[] };
+type Dialog = { kind: 'map'; ids: string[] } | { kind: 'delete-everyone'; albumId: string; ids: string[] } | { kind: 'delete-album'; album: Album } | { kind: 'internet'; album?: Album } | { kind: 'join'; link?: string } | { kind: 'create'; ids?: string[] } | { kind: 'edit'; album: Album } | { kind: 'invite'; albumId: string } | { kind: 'choose'; albumId: string } | { kind: 'add-to-album'; ids: string[] } | { kind: 'delete'; ids: string[] };
 
 export function App() {
   const [library, setLibrary] = useState<BrowserLibrary>(); const [error, setError] = useState('');
@@ -45,7 +45,7 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
   const autoStates = useSyncExternalStore(automatic.subscribe, automatic.getSnapshot);
   useEffect(() => { automatic.start(); return () => automatic.stop(); }, [automatic]);
   const [tab, setTab] = useState<Tab>('photos'); const [albumId, setAlbumId] = useState<string>();
-  const [syncAlbum, setSyncAlbum] = useState<string>(); const [query, setQuery] = useState('');
+  const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set()); const [viewer, setViewer] = useState<string>();
   const [viewerIds, setViewerIds] = useState<string[]>();
   const [dialog, setDialog] = useState<Dialog>(); const [notice, setNotice] = useState<Notice>();
@@ -55,8 +55,6 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
   const album = albumId ? catalog.albums[albumId] : undefined;
   const totalBytes = Object.values(catalog.photos).reduce((sum, photo) => sum + photo.info.size, 0);
   const favorites = Object.values(catalog.photos).filter(photo => photo.favorite && photo.trashedAt === null).length;
-  const autoActive = Object.values(autoStates).find(state => state.phase === 'syncing' && catalog.albums[state.albumId ?? '']);
-  const busy = !!autoActive;
   const shown = useMemo(() => Object.values(catalog.photos).filter(photo => {
     const visible = album ? photo.trashedAt === null && !!album.state.entries[photo.info.id]?.present : tab === 'trash' ? photo.trashedAt !== null : photo.trashedAt === null && (tab === 'favorites' ? photo.favorite : tab === 'archive' ? photo.archived : !photo.archived);
     const albumNames = Object.values(catalog.albums).filter(album => album.state.entries[photo.info.id]?.present).map(album => album.state.title).join(' ');
@@ -107,8 +105,7 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
     finally { setTask(''); }
   }
   function toggle(id: string) { setSelected(previous => { const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id); return next; }); }
-  function viewSyncStatus(id?: string) { setSyncAlbum(id ?? albumId); navigate('sync'); }
-  const title = album?.state.title ?? ({ photos: 'Your photos', albums: 'Shared albums', favorites: 'Favorites', archive: 'Archive', trash: 'Trash', sync: 'Sync', storage: 'Storage', places: 'Places', people: 'People' } satisfies Record<Tab, string>)[tab];
+  const title = album?.state.title ?? ({ photos: 'Your photos', albums: 'Shared albums', favorites: 'Favorites', archive: 'Archive', trash: 'Trash', storage: 'Storage', places: 'Places', people: 'People' } satisfies Record<Tab, string>)[tab];
 
   return <div className="app-layout">
     <aside className={`sidebar ${navigation ? 'open' : ''}`}>
@@ -121,7 +118,6 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
         <NavItem active={tab === 'favorites'} icon={<Star />} label="Favorites" count={favorites} onClick={() => navigate('favorites')} />
         <NavItem active={tab === 'people'} icon={<ScanFace />} label="People" onClick={() => navigate('people')} />
         <NavItem active={tab === 'places'} icon={<MapPin />} label="Places" onClick={() => navigate('places')} />
-        <NavItem active={tab === 'sync'} icon={<Globe2 />} label="Sync devices" trailing={busy && <span className="activity-dot" />} onClick={() => navigate('sync')} />
         <div className="nav-divider" />
         <NavItem active={tab === 'archive'} icon={<Archive />} label="Archive" onClick={() => navigate('archive')} />
         <NavItem active={tab === 'trash'} icon={<Trash2 />} label="Trash" onClick={() => navigate('trash')} />
@@ -135,7 +131,6 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
       <header className="topbar">
         <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setNavigation(true)}><Menu /></button>
         <div className="search"><Search size={19} /><input aria-label="Search photos" placeholder="Search your photos, captions, dates, albums" value={query} onChange={event => { setQuery(event.target.value); if (!gallery) { setTab('photos'); setAlbumId(undefined); } }} />{query && <button className="icon-button" aria-label="Clear search" onClick={() => setQuery('')}><X size={17} /></button>}</div>
-        {busy && <button className="icon-button sync-indicator" aria-label="Syncing automatically. View status" title="Syncing automatically" onClick={() => viewSyncStatus(autoActive?.albumId)}><LoaderCircle size={18} className="spin" /></button>}
         <button className="top-join button subtle" onClick={() => setDialog({ kind: 'join' })}><Link2 size={18} />Join album</button>
         <button className="device-avatar" title={catalog.device.name} aria-label="Laptop storage settings" onClick={() => navigate('storage')}>{Array.from(catalog.device.name)[0]?.toLocaleUpperCase()}</button>
       </header>
@@ -143,9 +138,9 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
       {folderState.folder && ['permission', 'error'].includes(folderState.phase) && tab !== 'storage' && <div className="work-banner" role="status"><Info size={16} /><span>{folderState.message}</span><button onClick={() => navigate('storage')}>Folder settings</button></div>}
       <section className="content">
         {album && <button className="back-link" onClick={() => { setAlbumId(undefined); setQuery(''); }}><ArrowLeft size={16} />All albums</button>}
-        <div className="page-heading"><div><div className="section-kicker">{query ? 'Library search' : album ? 'Shared collection' : gallery ? 'Photo collection' : 'Library workspace'}</div><h1>{query ? 'Search results' : title}</h1>{album ? <p>{activeIds(album.state).length} photos · <span className="album-sync-note" role="status">{album.trystero || album.webrtc || album.relay ? syncLabel(autoStates[album.state.id]) : 'Set up sharing in Add people'}</span>{album.state.description && ` · ${album.state.description}`}</p> : gallery ? <p>{shown.length} {shown.length === 1 ? 'item' : 'items'}{query ? ' matching your search' : ' in this collection'}</p> : null}</div>
+        <div className="page-heading"><div><div className="section-kicker">{query ? 'Library search' : album ? 'Shared collection' : gallery ? 'Photo collection' : 'Library workspace'}</div><h1>{query ? 'Search results' : title}</h1>{album ? <p>{activeIds(album.state).length} photos · <AlbumSyncStatus album={album} state={autoStates[album.state.id]} />{album.state.description && ` · ${album.state.description}`}</p> : gallery ? <p>{shown.length} {shown.length === 1 ? 'item' : 'items'}{query ? ' matching your search' : ' in this collection'}</p> : null}</div>
           <div className="heading-actions">
-            {album ? <><button className="button secondary" onClick={() => setDialog({ kind: 'choose', albumId: album.state.id })}><ImagePlus size={17} />Choose saved photos</button><button className="button primary" disabled={!!task} onClick={() => chooseImport(album.state.id)}><Plus size={17} />Add photos to album</button><button className="button secondary" onClick={() => setDialog({ kind: 'invite', albumId: album.state.id })}><Users size={17} />Add people</button><button className="icon-button" aria-label="Edit album" onClick={() => setDialog({ kind: 'edit', album })}><Pencil size={18} /></button><button className="icon-button danger" aria-label="Delete album" title="Delete album" onClick={() => setDialog({ kind: 'delete-album', album })}><Trash2 size={18} /></button></> : tab === 'albums' ? <button className="button primary" onClick={() => setDialog({ kind: 'create' })}><Plus size={18} />New album</button> : gallery && tab !== 'trash' ? <button className="button primary" disabled={!!task} onClick={() => chooseImport()}><Upload size={17} />Import photos</button> : null}
+            {album ? <><button className="button secondary" onClick={() => setDialog({ kind: 'choose', albumId: album.state.id })}><ImagePlus size={17} />Choose saved photos</button><button className="button primary" disabled={!!task} onClick={() => chooseImport(album.state.id)}><Plus size={17} />Add photos to album</button><button className="button secondary" onClick={() => setDialog({ kind: 'invite', albumId: album.state.id })}><Users size={17} />Add people</button><button className="icon-button" aria-label="Connection settings" title="Connection settings" onClick={() => setDialog({ kind: 'internet', album })}><Wifi size={18} /></button>{autoStates[album.state.id]?.phase === 'syncing' && <button className="button subtle" onClick={() => automatic.cancel(album.state.id)}>Cancel sync</button>}<button className="icon-button" aria-label="Edit album" onClick={() => setDialog({ kind: 'edit', album })}><Pencil size={18} /></button><button className="icon-button danger" aria-label="Delete album" title="Delete album" onClick={() => setDialog({ kind: 'delete-album', album })}><Trash2 size={18} /></button></> : tab === 'albums' ? <button className="button primary" onClick={() => setDialog({ kind: 'create' })}><Plus size={18} />New album</button> : gallery && tab !== 'trash' ? <button className="button primary" disabled={!!task} onClick={() => chooseImport()}><Upload size={17} />Import photos</button> : null}
           </div>
         </div>
 
@@ -167,9 +162,9 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
         </> : tab === 'albums' ? <>
           {Object.values(catalog.albums).length ? <div className="album-grid">{Object.values(catalog.albums).sort((a, b) => b.state.createdAt - a.state.createdAt).map(album => {
             const photos = activeIds(album.state).map(id => catalog.photos[id]).filter((photo): photo is Photo => !!photo && photo.trashedAt === null).sort((a, b) => b.info.takenAt - a.info.takenAt);
-            return <button className="album-card" key={album.state.id} onClick={() => openAlbum(album.state.id)}><div className={`album-cover ${photos.length > 1 ? 'mosaic' : ''}`}>{photos.length ? photos.slice(0, 4).map(photo => <div key={photo.info.id}><PhotoImage photo={photo} library={library} /></div>) : <AlbumIcon size={43} />}<span className="cover-badge"><Users size={14} />Shared</span></div><strong>{album.state.title}</strong><span>{photos.length} saved here · {activeIds(album.state).length} in album</span></button>;
+            return <button className="album-card" key={album.state.id} onClick={() => openAlbum(album.state.id)}><div className={`album-cover ${photos.length > 1 ? 'mosaic' : ''}`}>{photos.length ? photos.slice(0, 4).map(photo => <div key={photo.info.id}><PhotoImage photo={photo} library={library} /></div>) : <AlbumIcon size={43} />}<span className="cover-badge"><Users size={14} />Shared</span></div><strong>{album.state.title}</strong><span>{photos.length} saved here · {activeIds(album.state).length} in album</span><AlbumSyncStatus album={album} state={autoStates[album.state.id]} /></button>;
           })}<button className="new-album-card" onClick={() => setDialog({ kind: 'create' })}><span><Plus size={30} /></span>Create an album</button></div> : <Empty icon={<AlbumIcon size={44} />} title="No albums yet" action={<button className="button primary" onClick={() => setDialog({ kind: 'create' })}><Plus size={18} />Create an album</button>}>Create an album or join with an invitation.</Empty>}
-        </> : tab === 'people' ? <PeoplePage library={library} catalog={catalog} query={query} open={openPhoto} /> : tab === 'places' ? <Suspense fallback={<p>Opening map…</p>}><PlaceGroups photos={shown} library={library} open={openPhoto} create={ids => setDialog({ kind: 'create', ids })} /></Suspense> : tab === 'sync' ? <SyncPage library={library} catalog={catalog} automatic={automatic} initialAlbumId={syncAlbum} invite={id => setDialog({ kind: 'invite', albumId: id })} join={() => setDialog({ kind: 'join' })} create={() => setDialog({ kind: 'create' })} /> : <div className="settings-stack"><FolderSettings folders={folders} /><section className="panel"><h2>Internet sharing</h2><p>{catalog.internet ? 'Saved connection · Used for new albums' : 'Ready for new albums'}</p><button className="button secondary" onClick={() => setDialog({ kind: 'internet' })}>{catalog.internet ? 'Edit internet sharing' : 'Set up internet sharing'}</button></section><StoragePage library={library} catalog={catalog} bytes={totalBytes} exportAll={() => void exportFolder(Object.keys(catalog.photos))} perform={perform} /></div>}
+        </> : tab === 'people' ? <PeoplePage library={library} catalog={catalog} query={query} open={openPhoto} /> : tab === 'places' ? <Suspense fallback={<p>Opening map…</p>}><PlaceGroups photos={shown} library={library} open={openPhoto} create={ids => setDialog({ kind: 'create', ids })} /></Suspense> : <div className="settings-stack"><FolderSettings folders={folders} /><section className="panel"><h2>Internet sharing</h2><p>{catalog.internet ? 'Saved connection · Used for new albums' : 'Ready for new albums'}</p><button className="button secondary" onClick={() => setDialog({ kind: 'internet' })}>{catalog.internet ? 'Edit internet sharing' : 'Set up internet sharing'}</button></section><StoragePage library={library} catalog={catalog} bytes={totalBytes} exportAll={() => void exportFolder(Object.keys(catalog.photos))} perform={perform} /></div>}
       </section>
       {dragging && <div className="drop-overlay"><Upload size={48} /><h2>Drop your photos here</h2><p>{album ? `Add them to ${album.state.title}` : 'Save originals in your laptop library'}</p></div>}
     </main>
@@ -178,7 +173,7 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
     {viewer && shown.some(photo => photo.info.id === viewer) && catalog.photos[viewer] && <PhotoViewer library={library} catalog={catalog} photo={catalog.photos[viewer]!} ids={viewerIds?.filter(id => !!catalog.photos[id] && catalog.photos[id].trashedAt === null) ?? shown.map(photo => photo.info.id)} albumId={albumId} navigate={setViewer} close={() => setViewer(undefined)} perform={perform} add={id => setDialog({ kind: 'add-to-album', ids: [id] })} remove={id => { setViewer(undefined); setDialog({ kind: 'delete', ids: [id] }); }} map={id => { setViewer(undefined); setDialog({ kind: 'map', ids: [id] }); }} purge={id => { if (albumId) { setViewer(undefined); setDialog({ kind: 'delete-everyone', albumId, ids: [id] }); } }} />}
     {dialog?.kind === 'map' && <Modal title="Image GPS location" wide close={() => setDialog(undefined)}><Suspense fallback={<p>Opening map…</p>}><Places photos={dialog.ids.map(id => catalog.photos[id]).filter((photo): photo is Photo => !!photo)} open={openPhoto} /></Suspense></Modal>}
     {dialog?.kind === 'join' && <JoinDialog library={library} initial={dialog.link ?? ''} close={() => setDialog(undefined)} joined={id => { setDialog(undefined); openAlbum(id); setNotice({ text: 'Album joined.' }); }} />}
-    {dialog?.kind === 'internet' && <InternetSettings library={library} close={() => setDialog(undefined)} />}
+    {dialog?.kind === 'internet' && <InternetSettings library={library} album={dialog.album} close={() => setDialog(undefined)} />}
     {dialog?.kind === 'delete-album' && <Modal title={`Delete ${dialog.album.state.title}?`} close={() => setDialog(undefined)}><p className="dialog-copy">Remove this album from this device and stop its sync. Originals stay in your library; other members keep their album.</p><div className="modal-actions"><button className="button secondary" onClick={() => setDialog(undefined)}>Cancel</button><button className="button danger-solid" onClick={() => void perform(async () => { await library.deleteAlbum(dialog.album.state.id); setDialog(undefined); navigate('albums'); }, 'Album deleted. Originals kept in your library.')}>Delete album</button></div></Modal>}
     {(dialog?.kind === 'create' || dialog?.kind === 'edit') && <AlbumDialog album={dialog.kind === 'edit' ? dialog.album : undefined} close={() => setDialog(undefined)} save={async (title, description) => { if (dialog.kind === 'edit') await library.editAlbum(dialog.album.state.id, title, description); else { const id = await library.createAlbum(title, dialog.ids); if (description) await library.editAlbum(id, title, description); openAlbum(id); } setDialog(undefined); }} />}
     {dialog?.kind === 'invite' && catalog.albums[dialog.albumId] && <AddPeople album={catalog.albums[dialog.albumId]!} library={library} close={() => setDialog(undefined)} copied={() => setNotice({ text: 'Invitation copied' })} />}
@@ -225,24 +220,15 @@ function syncLabel(state?: SyncState) {
   }
 }
 
-function SyncPage({ library, catalog, automatic, initialAlbumId, invite, join, create }: { library: BrowserLibrary; catalog: Catalog; automatic: AutomaticSync; initialAlbumId?: string; invite: (id: string) => void; join: () => void; create: () => void }) {
-  const autoStates = useSyncExternalStore(automatic.subscribe, automatic.getSnapshot);
-  const albums = Object.values(catalog.albums).sort((a, b) => a.state.title.localeCompare(b.state.title));
-  const [selected, setSelected] = useState(initialAlbumId ?? albums[0]?.state.id ?? '');
-  const album = catalog.albums[selected] ?? albums[0];
-  const state: SyncState = (album && autoStates[album.state.id]) || { phase: 'idle', message: 'Waiting for another device', sent: 0, received: 0, bytesSent: 0, bytesReceived: 0 };
-  const [editing, setEditing] = useState(false);
-  const busy = state.phase === 'syncing';
-  useEffect(() => { setEditing(false); }, [album?.state.id]);
-  return <div className="sync-main-card">
-    {!album ? <div className="sync-get-started"><p>Create or join a shared album to get started.</p><button className="button primary" onClick={join}><Link2 size={17} />Join an album</button><button className="button secondary" onClick={create}><Plus size={17} />Create an album</button></div> : <>
-      <label className="field">Album status<select value={album.state.id} disabled={busy} onChange={event => setSelected(event.target.value)}>{albums.map(album => <option key={album.state.id} value={album.state.id}>{album.state.title}</option>)}</select></label>
-      <button className="button subtle" disabled={busy} onClick={() => setEditing(true)}>Connection settings</button>
-      {editing && <InternetSettings album={album} library={library} close={() => setEditing(false)} />}
-      <div className={`sync-status ${state.phase === 'error' ? 'failed' : state.phase === 'complete' ? 'complete' : ''}`} role="status">{busy ? <LoaderCircle size={23} className="spin" /> : state.phase === 'complete' ? <CheckCircle2 size={23} /> : state.phase === 'error' ? <Info size={23} /> : <ShieldCheck size={23} />}<div><strong>{syncLabel(state)}</strong><span>{state.sent} sent · {state.received} received{state.bytesReceived + state.bytesSent > 0 ? ` · ${formatBytes(state.bytesReceived + state.bytesSent)} transferred` : ''}</span></div></div>
-      <div className="sync-controls">{busy && <button className="button secondary" onClick={() => automatic.cancel(album.state.id)}><X size={17} />Cancel sync</button>}<button className="button secondary" onClick={() => invite(album.state.id)}><Link2 size={17} />Share invitation</button></div>
-    </>}
-  </div>;
+function AlbumSyncStatus({ album, state }: { album: Album; state?: SyncState }) {
+  const transferring = state?.phase === 'syncing';
+  const showCounts = transferring || state?.phase === 'complete';
+  return <span className="album-sync-note" role="status">
+    {transferring && <LoaderCircle size={14} className="spin" aria-hidden="true" />}
+    {album.trystero || album.webrtc || album.relay ? syncLabel(state) : 'Set up sharing in Add people'}
+    {showCounts && state && ` · ${state.sent} sent · ${state.received} received`}
+    {showCounts && state && state.bytesReceived + state.bytesSent > 0 && ` · ${formatBytes(state.bytesReceived + state.bytesSent)}`}
+  </span>;
 }
 
 function StoragePage({ library, catalog, bytes, exportAll, perform }: { library: BrowserLibrary; catalog: Catalog; bytes: number; exportAll: () => void; perform: (action: () => Promise<unknown>, message?: string) => Promise<void> }) {

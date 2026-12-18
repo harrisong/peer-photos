@@ -6,7 +6,7 @@ import java.net.URLDecoder
 import java.util.Base64
 
 object Invites {
-    fun webLink(album: Album) = "https://harrisong.github.io/peer-photos/#invite=" + create(album).substringAfter("invite=")
+    fun webLink(album: Album) = "https://harrisonng.dev/peer-photos/join/#invite=" + create(album).substringAfter("invite=")
     fun create(album: Album): String {
         val invitation = Invitation(version = if (album.trystero != null) 4 else if (album.webrtc?.localOnly == true) 3 else if (album.webrtc != null) 2 else 1, album = album.state.copy(entries = emptyMap()), secret = album.secret, relay = album.relay, webrtc = album.webrtc, trystero = album.trystero)
         return "peerphotos://join?invite=" + Base64.getUrlEncoder().withoutPadding().encodeToString(json.encodeToString(invitation).toByteArray(Charsets.UTF_8))

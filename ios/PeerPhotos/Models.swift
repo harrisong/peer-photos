@@ -113,7 +113,7 @@ struct Inventory: Codable {
 struct Message: Codable { var type: String; var inventory: Inventory? = nil; var id: String? = nil }
 
 enum Invites {
-    static func webLink(_ album: Album) throws -> URL { URL(string: "https://harrisong.github.io/peer-photos/#invite=" + (try create(album)).absoluteString.components(separatedBy: "invite=")[1])! }
+    static func webLink(_ album: Album) throws -> URL { URL(string: "https://harrisonng.dev/peer-photos/join/#invite=" + (try create(album)).absoluteString.components(separatedBy: "invite=")[1])! }
     static func create(_ album: Album) throws -> URL {
         var header = album.state; header.entries = [:]
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]

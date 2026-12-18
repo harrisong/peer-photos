@@ -7,7 +7,7 @@ import { InternetSettings } from './InternetSettings';
 
 export function AddPeople({ album, library, close, copied }: { album: Album; library: BrowserLibrary; close(): void; copied(): void }) {
   const [qr, setQr] = useState(''); const [showQR, setShowQR] = useState(false); const [error, setError] = useState(''); const [setup, setSetup] = useState(false);
-  const base = location.protocol === 'https:' ? new URL(import.meta.env.BASE_URL, location.origin).href : 'https://harrisong.github.io/peer-photos/';
+  const base = 'https://harrisonng.dev/peer-photos/join/';
   const link = invitationLink(album, base);
   useEffect(() => { let active = true; setQr(''); if (showQR) void import('qrcode').then(module => module.default.toDataURL(link, { width: 900, margin: 4, errorCorrectionLevel: 'M' })).then(value => { if (active) setQr(value); }).catch(() => { if (active) setError('These connection settings are too large for a QR code. Share or copy the link instead.'); }); return () => { active = false; }; }, [link, showQR]);
   if (setup) return <InternetSettings album={album} library={library} close={() => setSetup(false)} />;

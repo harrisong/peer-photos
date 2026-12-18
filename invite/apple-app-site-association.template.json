@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["APPLE_APP_ID_PREFIX.app.peerphotos"],
+        "components": [{ "/": "/peer-photos/join/" }]
+      }
+    ]
+  }
+}
