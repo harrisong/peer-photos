@@ -45,6 +45,18 @@ object PhonePhotos {
     fun canRead(context: Context) = permissions().any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
     fun importPermissions() = permissions() + if (Build.VERSION.SDK_INT >= 29) arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION) else emptyArray()
     fun limited(context: Context) = Build.VERSION.SDK_INT >= 33 && (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED)
+    private fun galleryDate(taken: Long, addedSeconds: Long): Long? =
+        taken.takeIf { it in 1..8_640_000_000_000_000L }
+            ?: addedSeconds.takeIf { it in 1..8_640_000_000_000L }?.times(1000)
+
+    fun galleryDate(context: Context, uri: Uri): Long? {
+        if (uri.authority != MediaStore.AUTHORITY) return null
+        return try {
+            context.contentResolver.query(uri, arrayOf(MediaStore.Images.Media.DATE_TAKEN, MediaStore.Images.Media.DATE_ADDED), null, null, null)?.use {
+                if (it.moveToFirst()) galleryDate(it.getLong(0), it.getLong(1)) else null
+            }
+        } catch (_: RuntimeException) { null } // Some picker providers do not expose these columns.
+    }
     fun folders(context: Context): List<PhoneFolder> {
         val result = linkedMapOf<String, String>()
         context.contentResolver.query(collection, arrayOf(MediaStore.Images.Media.BUCKET_ID, MediaStore.Images.Media.BUCKET_DISPLAY_NAME), mediaSelection, null, null)?.use { cursor ->
@@ -57,7 +69,7 @@ object PhonePhotos {
         context.contentResolver.query(collection, arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.DATE_ADDED, MediaStore.Files.FileColumns.MEDIA_TYPE, MediaStore.Images.Media.DATE_TAKEN),
             mediaSelection + (day?.let { " AND ((datetaken BETWEEN ${it.first} AND ${it.last}) OR ((datetaken IS NULL OR datetaken <= 0) AND date_added BETWEEN ${it.first / 1000} AND ${it.last / 1000}))" } ?: "") + (folder?.let { " AND ${MediaStore.Images.Media.BUCKET_ID} = ?" } ?: ""), folder?.let { arrayOf(it) }, "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC")?.use { cursor ->
             if (offset > 0 && !cursor.moveToPosition(offset - 1)) return result
-            while (result.size < limit && cursor.moveToNext()) result.add(PhonePhoto(ContentUris.withAppendedId(collection, cursor.getLong(0)), cursor.getString(1) ?: "Photo", cursor.getLong(4).takeIf { it > 0 } ?: (cursor.getLong(2) * 1000), cursor.getInt(3) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO))
+            while (result.size < limit && cursor.moveToNext()) result.add(PhonePhoto(ContentUris.withAppendedId(collection, cursor.getLong(0)), cursor.getString(1) ?: "Photo", galleryDate(cursor.getLong(4), cursor.getLong(2)) ?: 0L, cursor.getInt(3) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO))
         }
         return result
     }

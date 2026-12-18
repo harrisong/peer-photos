@@ -85,7 +85,17 @@ class PhonePhotosTest {
             }
             val library = Library(context, directory); val id = library.createAlbum("From my phone")
             library.importPhoto(discovered.uri, id); library.importPhoto(discovered.uri, id)
-            assertEquals(setOf(Crypto.hash(bytes)), library.album(id)?.state?.activeIds())
+            val hash = Crypto.hash(bytes)
+            assertEquals(discovered.takenAt, library.state.value.photos.getValue(hash).info.takenAt)
+            // Reproduce the pre-fix catalog for an original imported a week after the gallery date.
+            val oldImportDate = discovered.takenAt + 7L * 24 * 60 * 60 * 1000
+            library.changePhoto(hash) { it.copy(importedAt = oldImportDate, info = it.info.copy(takenAt = oldImportDate), favorite = true) }
+            library.repairImportedDates()
+            val repaired = Library(context, directory).state.value.photos.getValue(hash)
+            assertEquals(discovered.takenAt, repaired.info.takenAt)
+            assertEquals(oldImportDate, repaired.importedAt)
+            assertTrue(repaired.favorite)
+            assertEquals(setOf(hash), library.album(id)?.state?.activeIds())
             assertEquals(1, library.state.value.photos.size)
             assertEquals(discovered.uri.toString(), Library(context, directory).state.value.photos[Crypto.hash(bytes)]?.deviceUri)
             assertArrayEquals(bytes, library.readPhoto(Crypto.hash(bytes)))

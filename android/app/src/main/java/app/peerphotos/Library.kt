@@ -21,6 +21,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.security.MessageDigest
 
 class Library(private val context: Context, storageDirectory: File = File(context.noBackupFilesDir, "peerphotos")) : SyncRepository {
     private val directory = storageDirectory.apply { mkdirs() }
@@ -203,7 +204,8 @@ class Library(private val context: Context, storageDirectory: File = File(contex
                 require(cursor.isNull(1) || cursor.getLong(1) <= MAX_PHOTO_BYTES) { "$name exceeds 50 MB" }
             }
         }
-        val source = if (Build.VERSION.SDK_INT >= 29 && uri.authority == "media" && ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED) MediaStore.setRequireOriginal(uri) else uri
+        val galleryDate = PhonePhotos.galleryDate(context, uri)
+        val source = originalUri(uri)
         val input = runCatching { context.contentResolver.openInputStream(source) }.getOrElse { context.contentResolver.openInputStream(uri) }
         val bytes = requireNotNull(input).use { stream ->
             val out = java.io.ByteArrayOutputStream()
@@ -223,9 +225,9 @@ class Library(private val context: Context, storageDirectory: File = File(contex
                     val height = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
                     // An unset MP4 creation time may be exposed as the 1904
                     // container epoch. Use import time for dates outside our wire range.
-                    val captured = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)?.let { value -> runCatching { SimpleDateFormat("yyyyMMdd'T'HHmmss.SSSX", Locale.US).apply { isLenient = false }.parse(value)?.time }.getOrNull() }?.takeIf { it in 0..8_640_000_000_000_000 } ?: System.currentTimeMillis()
+                    val captured = galleryDate ?: metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)?.let { value -> runCatching { SimpleDateFormat("yyyyMMdd'T'HHmmss.SSSX", Locale.US).apply { isLenient = false }.parse(value)?.time }.getOrNull() }?.takeIf { it in 0..8_640_000_000_000_000 } ?: System.currentTimeMillis()
                     val info = PhotoInfo(Crypto.hash(bytes), name.limited(240), mime, width, height, bytes.size, captured)
-                    storePhoto(info, bytes, state.value.device, albumId); changePhoto(info.id) { it.copy(trashedAt = null, deviceUri = deviceUri(uri) ?: it.deviceUri) }
+                    storePhoto(info, bytes, state.value.device, albumId); finishImport(info.id, uri, galleryDate)
                     if (albumId != null) changeMembership(albumId, setOf(info.id), true)
                 } finally { metadata.release() }
             } finally { temporary.delete() }
@@ -234,12 +236,52 @@ class Library(private val context: Context, storageDirectory: File = File(contex
         val dimensions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, dimensions)
         val exif = runCatching { ExifInterface(bytes.inputStream()) }.getOrNull()
-        val date = exif?.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)?.let { runCatching { SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).parse(it)?.time }.getOrNull() }?.takeIf { it in 0..8_640_000_000_000_000 } ?: System.currentTimeMillis()
+        val date = galleryDate ?: exif?.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)?.let { runCatching { SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).parse(it)?.time }.getOrNull() }?.takeIf { it in 0..8_640_000_000_000_000 } ?: System.currentTimeMillis()
         val info = PhotoInfo(Crypto.hash(bytes), name.limited(240), context.contentResolver.getType(uri) ?: dimensions.outMimeType ?: "image/jpeg", dimensions.outWidth, dimensions.outHeight, bytes.size, date)
         storePhoto(info, bytes, state.value.device, albumId)
-        changePhoto(info.id) { it.copy(trashedAt = null, deviceUri = deviceUri(uri) ?: it.deviceUri) }
+        finishImport(info.id, uri, galleryDate)
         if (albumId != null) changeMembership(albumId, setOf(info.id), true)
     }
+    private fun originalUri(uri: Uri): Uri = if (Build.VERSION.SDK_INT >= 29 && uri.authority == MediaStore.AUTHORITY && ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED) MediaStore.setRequireOriginal(uri) else uri
+
+    private fun finishImport(id: String, uri: Uri, galleryDate: Long?) = changePhoto(id) { photo ->
+        photo.copy(info = photo.info.copy(takenAt = galleryDate ?: photo.info.takenAt), trashedAt = null, deviceUri = deviceUri(uri) ?: photo.deviceUri)
+    }
+
+    fun repairImportedDates() {
+        val corrections = mutableMapOf<String, Pair<Photo, Long>>()
+        for (photo in state.value.photos.values) {
+            val uri = photo.deviceUri?.let(Uri::parse) ?: continue
+            // Old imports without a capture date were stamped immediately before storage.
+            if (kotlin.math.abs(photo.importedAt - photo.info.takenAt) > 300_000) continue
+            val date = PhonePhotos.galleryDate(context, uri) ?: continue
+            if (date == photo.info.takenAt) continue
+            // MediaStore can reuse an ID. Verify the source before rewriting a saved date.
+            if (listOf(originalUri(uri), uri).distinct().any { matchesOriginal(it, photo) }) corrections[photo.info.id] = photo to date
+        }
+        if (corrections.isNotEmpty()) edit { catalog -> catalog.copy(photos = catalog.photos.mapValues { (id, current) ->
+            val correction = corrections[id]
+            if (correction != null && current.deviceUri == correction.first.deviceUri && current.info.takenAt == correction.first.info.takenAt)
+                current.copy(info = current.info.copy(takenAt = correction.second)) else current
+        }) }
+    }
+
+    private fun matchesOriginal(uri: Uri, photo: Photo): Boolean = try {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            var total = 0L
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                if (total > photo.info.size) return@use false
+                digest.update(buffer, 0, count)
+            }
+            total == photo.info.size.toLong() && digest.digest().hex() == photo.info.id
+        } == true
+    } catch (_: Exception) { false }
+
     private fun deviceUri(uri: Uri): String? {
         if (uri.authority != MediaStore.AUTHORITY || uri.pathSegments.firstOrNull() != "external") return null
         val id = uri.lastPathSegment?.toLongOrNull() ?: return null

@@ -45,6 +45,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import app.peerphotos.core.*
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +66,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState); enableEdgeToEdge()
         receiveIntent(intent)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                if (PhonePhotos.canRead(this@MainActivity)) withContext(Dispatchers.IO) { app.library.repairImportedDates() }
+            }
+        }
         setContent {
             val syncing by app.nearby.busy.collectAsStateWithLifecycle()
             LaunchedEffect(syncing) { if (syncing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
