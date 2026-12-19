@@ -121,12 +121,12 @@ test('automatic sync ignores legacy pause preferences and follows new photos acr
 test('cancelling a transfer does not disable automatic retries', async ({ browser }) => {
   test.setTimeout(90000);
   const fixture = await startManagedFixture({ useTurn: false });
-  const a = await browser.newContext(); const b = await browser.newContext();
+  const a = await browser.newContext({ ignoreHTTPSErrors: true }); const b = await browser.newContext({ ignoreHTTPSErrors: true });
   const page = await a.newPage(); const other = await b.newPage();
   await page.addInitScript(() => {
     let requests = 0;
     Object.defineProperty(navigator, 'wakeLock', { value: { request: () => ++requests > 1 ? Promise.resolve({ release: async () => {} }) : new Promise(resolve => {
-      Object.assign(window, { releaseTestWakeRequest: () => resolve({ release: async () => {} }) });
+      Object.assign(window, { releaseTestWakeRequest: () => resolve({ release: async () => { Object.assign(window, { lateWakeLockReleased: true }); } }) });
     }) } });
   });
   const body = { version: 2, album: { id: 'managed-cancel-0001', title: 'Cancel sync', description: '', createdAt: 1700000000000, revision: { counter: 1, actor: 'device-fixture-0001' }, entries: {} }, secret: '00'.repeat(31) + '01', webrtc: { publishableKey, signalingUrl: fixture.url, iceServers: fixture.servers } };
@@ -135,8 +135,9 @@ test('cancelling a transfer does not disable automatic retries', async ({ browse
   await join(page, invitation); await add(page, 'After-cancel.png', png(144)); await join(other, invitation);
   await page.waitForFunction(() => 'releaseTestWakeRequest' in window);
   await page.getByRole('button', { name: 'Cancel sync', exact: true }).click();
-  await page.evaluate(() => (window as unknown as { releaseTestWakeRequest(): void }).releaseTestWakeRequest());
   await expect(page.getByRole('status').filter({ hasText: 'Sync cancelled. Completed photos are saved.' })).toBeVisible();
   await expect(other.getByRole('button', { name: 'View After-cancel.png' })).toBeVisible({ timeout: 60000 });
+  await page.evaluate(() => (window as unknown as { releaseTestWakeRequest(): void }).releaseTestWakeRequest());
+  await expect.poll(() => page.evaluate(() => 'lateWakeLockReleased' in window)).toBe(true);
   } finally { await a.close(); await b.close(); await fixture.close(); }
 });

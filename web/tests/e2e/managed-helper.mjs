@@ -23,7 +23,7 @@ export async function startManagedFixture({ useTurn = true } = {}) {
   }
   const key = join(directory, 'key.pem'); const cert = join(directory, 'cert.pem');
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'], { stdio: 'ignore' });
-  const servers = [{ urls: [`turn:127.0.0.1:${port}?transport=udp`, `turn:127.0.0.1:${port}?transport=tcp`], username: 'test-user', credential: 'test-password' }];
+  const servers = useTurn ? [{ urls: [`turn:127.0.0.1:${port}?transport=udp`, `turn:127.0.0.1:${port}?transport=tcp`], username: 'test-user', credential: 'test-password' }] : [];
   const server = https.createServer({ key: readFileSync(key), cert: readFileSync(cert) });
   const wss = new WebSocketServer({ server, path: '/v1', verifyClient: ({ req }) => new URL(req.url, 'https://localhost').searchParams.get('key') === publishableKey });
   const peers = new Map(); const messages = []; let nextId = 0;

@@ -12,12 +12,25 @@ export class SyncController {
   private listeners = new Set<() => void>();
   private transport?: Transport & { close(): void; finish?(): Promise<void>; path?: string };
   private cancelled = false;
+  private cancelWakeWait?: () => void;
   constructor(private library: BrowserLibrary, private automatic = false) {}
   getSnapshot = (): SyncState => this.state;
   subscribe = (callback: () => void): (() => void) => { this.listeners.add(callback); return () => { this.listeners.delete(callback); }; };
   get busy(): boolean { return ['connecting', 'waiting', 'syncing'].includes(this.state.phase); }
   private update(patch: Partial<SyncState>): void { this.state = { ...this.state, ...patch }; this.listeners.forEach(callback => callback()); }
-  cancel(): void { this.cancelled = true; this.transport?.close(); }
+  cancel(): void { this.cancelled = true; this.cancelWakeWait?.(); this.transport?.close(); }
+  private async requestWakeLock(): Promise<WakeLockSentinel | undefined> {
+    try {
+      return await new Promise<WakeLockSentinel | undefined>(resolve => {
+        let abandoned = false;
+        this.cancelWakeWait = () => { abandoned = true; resolve(undefined); };
+        navigator.wakeLock.request('screen').then(lock => {
+          if (abandoned) void lock.release().catch(() => {});
+          else resolve(lock);
+        }, () => resolve(undefined));
+      });
+    } finally { this.cancelWakeWait = undefined; }
+  }
   async start(albumId: string): Promise<void> {
     if (this.busy) return;
     const album = this.library.album(albumId);
@@ -30,7 +43,7 @@ export class SyncController {
       const reserve = (): boolean => { if (transferReserved || this.cancelled) return false; transferReserved = true; reserved = true; this.update({ phase: 'syncing' }); return true; };
       try {
         if (this.cancelled) throw new Error('Sync cancelled');
-        if (!this.automatic && 'wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen').catch(() => undefined);
+        if (!this.automatic && 'wakeLock' in navigator) wakeLock = await this.requestWakeLock();
         if (this.cancelled) throw new Error('Sync cancelled');
         let client: boolean;
         if (album.trystero) {
@@ -49,7 +62,7 @@ export class SyncController {
           if (!reserve()) throw new Error('Another album is syncing; queued for retry');
         }
         this.update({ phase: 'syncing', message: 'Authenticating and comparing albums…' });
-        if (this.automatic && 'wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen').catch(() => undefined);
+        if (this.automatic && 'wakeLock' in navigator) wakeLock = await this.requestWakeLock();
         if (this.cancelled) throw new Error('Sync cancelled');
         const session = new PeerSession(this.transport, this.library, progress => this.update({ ...progress, message: this.transport?.path ? `${this.transport.path} · ${progress.message}` : progress.message }));
         if (client) await session.connect(albumId); else await session.accept(albumId);
