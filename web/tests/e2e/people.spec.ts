@@ -19,6 +19,7 @@ test('faces group automatically, names persist, and wrong matches can be split a
   await page.getByRole('button', { name: 'Save name', exact: true }).click();
   await expect(page.locator('.person-heading')).toContainText('Casey');
   await page.getByRole('button', { name: 'View First-person-photo.jpg' }).click();
+  await page.getByRole('button', { name: 'Photo details', exact: true }).click();
   await page.getByRole('button', { name: /^Name face 1: Casey$/ }).click();
   await page.getByRole('button', { name: 'This is someone else' }).click();
   await expect(page.getByRole('button', { name: /^Name face 1: Unnamed person$/ })).toBeVisible();

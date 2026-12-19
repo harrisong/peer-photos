@@ -58,7 +58,22 @@
 .button { border-radius: 24px; }
 .photo-grid { gap: clamp(5px, .75vw, 12px); }
 .photo-tile, .album-card { border-radius: 12px; }
+.album-sync-progress { width: 64px; height: 5px; margin-right: 6px; vertical-align: middle; accent-color: var(--primary); }
 .album-card > .album-sync-note { display: block; margin-top: 4px; }
+.modal.viewer[open] {
+  display: flex;
+  flex-direction: column;
+  width: 100%; height: 100dvh;
+  max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; border-radius: 0;
+}
+.viewer .modal-heading { flex: none; gap: 6px; padding: max(4px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 4px max(12px, env(safe-area-inset-left)); }
+.viewer .modal-heading h2 { flex: 1; min-width: 0; font-size: 14px; }
+.viewer .modal-heading .icon-button { margin: 0; min-height: 40px; }
+.viewer-actions, .viewer-management { display: flex; align-items: center; gap: 2px; }
+.viewer-management { flex-wrap: wrap; margin-top: 16px; }
+.viewer .viewer-body, .viewer .viewer-body:has(.photo-details) { flex: 1; min-height: 0; height: auto; border-bottom: 0; }
+.viewer .photo-details .photo-insights, .viewer .photo-details .face-people-strip { padding-inline: 0; }
 .date-group h2 span { color: var(--muted); border: 1px solid var(--line); padding: 2px 7px; border-radius: 15px; }
 .empty { max-width: none; border: 1px solid var(--line); border-radius: 18px; background: radial-gradient(ellipse at top, var(--primary-soft), transparent 70%), var(--surface); }
 .empty-art .orbit { display: none; }

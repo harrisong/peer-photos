@@ -3,6 +3,9 @@ import Combine
 
 @MainActor final class AutomaticSync: ObservableObject {
     @Published private(set) var states: [String: String] = [:]
+    @Published private(set) var transfer: (albumID: String, percent: Int)?
+    func transferPercent(_ id: String, _ percent: Int) { transfer = (id, percent) }
+    func endTransfer() { transfer = nil }
     private final class Worker {
         let config: Data
         var content = Data(); var next = Date.distantPast; var stopped = false; var reserved = false
@@ -49,14 +52,14 @@ import Combine
         }
     }
     private func acquire(_ id: String, _ worker: Worker) -> Bool {
-        guard !worker.stopped, reserve() else { return false }; worker.reserved = true; activeAlbum = id; return true
+        guard !worker.stopped, reserve() else { return false }; worker.reserved = true; activeAlbum = id; transferPercent(id, -1); return true
     }
     private func sync(_ id: String, _ worker: Worker) async {
         var succeeded = false
         let contentAtStart = worker.content
         defer {
             worker.close?(); worker.close = nil; worker.task = nil
-            if worker.reserved { worker.reserved = false; activeAlbum = nil; release() }
+            if worker.reserved { worker.reserved = false; activeAlbum = nil; endTransfer(); release() }
             worker.next = succeeded && worker.content != contentAtStart ? .distantPast : Date().addingTimeInterval(succeeded ? Double.random(in: 18...28) : Double.random(in: 6...16))
         }
         guard let album = library.album(id) else { return }
@@ -83,6 +86,7 @@ import Combine
             let repository = library
             try await Task.detached {
                 let session = PeerSession(transport: connection, library: repository, progress: report)
+                session.onTransferPercent = { percent in await self.transferPercent(id, percent) }
                 if caller { try await session.connect(albumID: id) } else { try await session.accept(expectedAlbumID: id) }
             }.value
             if let rtc = connection as? ManagedWebRtc { await rtc.finish() }

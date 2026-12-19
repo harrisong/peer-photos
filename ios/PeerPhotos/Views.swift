@@ -300,7 +300,19 @@ private struct AlbumSyncStatus: View {
         }
         return status
     }
-    var body: some View { Text(label).font(.custom("Manrope-Regular", size: 12, relativeTo: .caption)).foregroundStyle(.secondary) }
+    var body: some View {
+        HStack(spacing: 5) {
+            if let transfer = automatic.transfer, transfer.albumID == albumID {
+                if transfer.percent >= 0 {
+                    ProgressView(value: Double(transfer.percent), total: 100)
+                        .progressViewStyle(.linear).frame(width: 64).accessibilityLabel("Album transfer progress")
+                } else {
+                    Capsule().fill(Color.secondary.opacity(0.25)).frame(width: 64, height: 4).accessibilityLabel("Preparing transfer")
+                }
+            }
+            Text(label).font(.custom("Manrope-Regular", size: 12, relativeTo: .caption)).foregroundStyle(.secondary)
+        }
+    }
 }
 
 struct LibraryView: View {

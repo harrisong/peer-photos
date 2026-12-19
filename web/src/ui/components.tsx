@@ -3,7 +3,7 @@ import { Check, ImageOff, Star, X } from 'lucide-react';
 import type { Photo } from '../core/models';
 import type { BrowserLibrary } from '../storage/library';
 
-export function Modal({ title, children, close, wide = false, className = '' }: { title: string; children: ReactNode; close: () => void; wide?: boolean; className?: string }) {
+export function Modal({ title, children, close, wide = false, className = '', headerActions }: { headerActions?: ReactNode; title: string; children: ReactNode; close: () => void; wide?: boolean; className?: string }) {
   const dialog = useRef<HTMLDialogElement>(null); const id = useId();
   useEffect(() => { const element = dialog.current; element?.showModal(); return () => element?.close(); }, []);
   return <dialog ref={dialog} aria-labelledby={id} className={`modal ${wide ? 'wide' : ''} ${className}`} onCancel={event => { event.preventDefault(); close(); }} onClick={event => {
@@ -11,12 +11,12 @@ export function Modal({ title, children, close, wide = false, className = '' }: 
     const bounds = dialog.current.getBoundingClientRect();
     if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) close();
   }}>
-    <div className="modal-heading"><h2 id={id}>{title}</h2><button className="icon-button" aria-label="Close dialog" onClick={close}><X size={21} /></button></div>
+    <div className="modal-heading"><h2 id={id}>{title}</h2>{headerActions}<button className="icon-button" aria-label="Close dialog" onClick={close}><X size={21} /></button></div>
     {children}
   </dialog>;
 }
 
-export function PhotoImage({ photo, library, full = false }: { photo: Photo; library: BrowserLibrary; full?: boolean }) {
+export function PhotoImage({ photo, library, full = false, showFaces = false }: { photo: Photo; library: BrowserLibrary; full?: boolean; showFaces?: boolean }) {
     const [source, setSource] = useState<string>(); const [failed, setFailed] = useState(false);
   const [dimensions, setDimensions] = useState<{ width: number; height: number }>();
   useEffect(() => {
@@ -28,7 +28,7 @@ export function PhotoImage({ photo, library, full = false }: { photo: Photo; lib
   if (source && full && photo.info.mimeType.startsWith('video/')) return <video key={photo.info.id} src={source} aria-label={`Play ${photo.info.fileName}`} controls playsInline preload="metadata" onError={() => setFailed(true)} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} />;
   if (!source) return <div className="image-skeleton" />;
   const image = <img src={source} alt={photo.info.caption || photo.info.fileName} loading={full ? 'eager' : 'lazy'} decoding="async" draggable={false} onError={() => setFailed(true)} onLoad={event => { if (full) setDimensions({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight }); }} />;
-  return full ? <div className="photo-image-full">{image}{dimensions && !!photo.insights?.faces.length && <svg className="face-overlay" viewBox={`0 0 ${dimensions.width} ${dimensions.height}`} preserveAspectRatio="xMidYMid meet" aria-label={`${photo.insights.faces.length} detected face regions`}>{photo.insights.faces.map((face, index) => <rect key={index} x={face.x * dimensions.width} y={face.y * dimensions.height} width={face.width * dimensions.width} height={face.height * dimensions.height} vectorEffect="non-scaling-stroke" />)}</svg>}</div> : image;
+  return full ? <div className="photo-image-full">{image}{showFaces && dimensions && !!photo.insights?.faces.length && <svg className="face-overlay" viewBox={`0 0 ${dimensions.width} ${dimensions.height}`} preserveAspectRatio="xMidYMid meet" aria-label={`${photo.insights.faces.length} detected face regions`}>{photo.insights.faces.map((face, index) => <rect key={index} x={face.x * dimensions.width} y={face.y * dimensions.height} width={face.width * dimensions.width} height={face.height * dimensions.height} vectorEffect="non-scaling-stroke" />)}</svg>}</div> : image;
 }
 
 export function PhotoTile({ photo, library, selected, choosing = false, open, toggle }: { photo: Photo; library: BrowserLibrary; selected: boolean; choosing?: boolean; open: () => void; toggle: () => void }) {

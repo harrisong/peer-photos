@@ -171,6 +171,7 @@ private val appTypography = Typography().let { defaults ->
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun PeerPhotosApp(library: Library, nearby: NearbySync, updater: AppUpdater, incoming: String?, consumeLink: () -> Unit, incomingPhotos: List<Uri>, consumePhotos: () -> Unit, share: (String) -> Unit, sharePhoto: (Photo) -> Unit) {
     val context = LocalContext.current
+    val transfer by nearby.automatic.transferProgress.collectAsStateWithLifecycle()
     val albumStates by nearby.automatic.states.collectAsStateWithLifecycle()
     val catalog by library.state.collectAsStateWithLifecycle()
     val busy by nearby.busy.collectAsStateWithLifecycle()
@@ -269,9 +270,11 @@ private val appTypography = Typography().let { defaults ->
                     album == null && tab == 0 && collection == "Places" -> PlaceGroups(photos, library, open = { id, ids -> viewer = id; viewerIds = ids }, create = { placeIds = it; newAlbum = true })
                     album != null || tab == 0 -> {
                         if (album != null) {
-                            Text("${photos.size} here · ${album.state.activeIds().size} in album · ${albumSyncLabel(albumStates[album.state.id])}",
-                                Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall)
+                            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                AlbumTransferBar(transfer, album.state.id)
+                                Text("${photos.size} here · ${album.state.activeIds().size} in album · ${albumSyncLabel(albumStates[album.state.id])}",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                         if (album == null) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), placeholder = { Text("Search photos, captions, dates, albums") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = RoundedCornerShape(28.dp))
                         if (album == null && collection == "All photos") PhoneTimeline(catalog, photos, library, query, share = { photo -> work { sharePhoto(photo) } }, work = ::work, choosePhotos = { importInto(null) }, add = { uri, target -> importUris(listOf(uri), target) },
@@ -297,6 +300,7 @@ private val appTypography = Typography().let { defaults ->
                                         else Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Collections, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer) }
                                     }
                                     Text(item.state.title, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleMedium)
+                                    AlbumTransferBar(transfer, item.state.id)
                                     Text(albumSyncLabel(albumStates[item.state.id]), style = MaterialTheme.typography.bodySmall)
                                     Text("${item.state.activeIds().size} photos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -379,6 +383,13 @@ private val appTypography = Typography().let { defaults ->
         Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
     }
+}
+
+@Composable private fun AlbumTransferBar(transfer: Pair<String, Int>?, albumId: String) {
+    if (transfer == null || transfer.first != albumId) return
+    val modifier = Modifier.padding(end = 6.dp).width(64.dp).height(4.dp)
+    if (transfer.second < 0) LinearProgressIndicator(modifier)
+    else LinearProgressIndicator(progress = { transfer.second / 100f }, modifier = modifier)
 }
 
 private fun albumSyncLabel(status: String?): String {

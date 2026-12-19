@@ -18,6 +18,7 @@ async function stored(page: Page, id: string) {
 }
 async function deleteEveryone(page: Page) {
   await page.getByRole('button', { name: 'View Shared.png' }).click();
+  await page.getByRole('button', { name: 'Photo details', exact: true }).click();
   await page.getByRole('button', { name: 'Delete for everyone', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete for everyone?' });
   await expect(dialog).toContainText('when they reconnect');

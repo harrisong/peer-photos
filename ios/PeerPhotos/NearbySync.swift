@@ -89,6 +89,7 @@ struct NearbyPeer: Identifiable {
     private func run(connection: NWConnection, albumID: String?) {
         guard foreground, !busy else { connection.cancel(); return }
         busy = true; status = "Connecting directly…"
+        if let albumID { automatic.transferPercent(albumID, -1) }
         let transport = PeerTransport(connection); self.transport = transport
         let library = self.library
         Task.detached { [weak self] in
@@ -100,6 +101,9 @@ struct NearbyPeer: Identifiable {
                     let id = syncingAlbum
                     Task { @MainActor in self?.status = text; if let id { self?.automatic.reportNearby(id, text) } }
                 }
+                session.onTransferPercent = { percent in
+                    if let id = syncingAlbum ?? albumID { await self?.automatic.transferPercent(id, percent) }
+                }
                 if let albumID { try await session.connect(albumID: albumID) } else { try await session.accept { syncingAlbum = $0 } }
             } catch {
                 let id = syncingAlbum, message = error.localizedDescription
@@ -109,7 +113,7 @@ struct NearbyPeer: Identifiable {
                 }
             }
             transport.close()
-            await MainActor.run { self?.busy = false; self?.transport = nil }
+            await MainActor.run { self?.automatic.endTransfer(); self?.busy = false; self?.transport = nil }
         }
     }
 }

@@ -21,6 +21,26 @@ class PeerSession(private val input: DataInputStream, private val output: DataOu
     private var sent = 0
     private var received = 0
 
+    var onTransferPercent: (Int) -> Unit = {}
+    private var plannedBytes = 0L
+    private var transferredBytes = 0L
+    private var lastPercent = -1
+    private fun plan(local: Inventory, remote: Inventory, merged: AlbumState) {
+        val active = merged.activeIds()
+        fun missing(from: Inventory, at: Inventory): Long {
+            val existing = at.photos.mapTo(hashSetOf()) { it.id }
+            return from.photos.filter { it.id in active && it.id !in existing }.sumOf { it.size.toLong() }
+        }
+        plannedBytes = missing(local, remote) + missing(remote, local)
+        advance(0)
+    }
+    private fun advance(bytes: Int) {
+        transferredBytes += bytes
+        if (plannedBytes == 0L) return
+        val percent = (100 * transferredBytes / plannedBytes).coerceAtMost(100).toInt()
+        if (lastPercent != percent) { lastPercent = percent; onTransferPercent(percent) }
+    }
+
     fun connect(albumId: String) {
         val album = repository.album(albumId) ?: error("Join this album first")
         val clientNonce = Crypto.randomHex(16)
@@ -34,6 +54,7 @@ class PeerSession(private val input: DataInputStream, private val output: DataOu
         send(Message("inventory", inventory = local))
         val remote = expectInventory(albumId)
         val merged = repository.mergeInventory(remote)
+        plan(local, remote, merged)
         pull(remote, merged)
         send(Message("turn"))
         serve(local, remote.device, "done")
@@ -55,6 +76,7 @@ class PeerSession(private val input: DataInputStream, private val output: DataOu
         val remote = expectInventory(hello.albumId)
         val merged = repository.mergeInventory(remote)
         val local = repository.inventory(hello.albumId)
+        plan(local, remote, merged)
         send(Message("inventory", inventory = local))
         serve(local, remote.device, "turn")
         pull(remote, merged)
@@ -86,7 +108,7 @@ class PeerSession(private val input: DataInputStream, private val output: DataOu
             while (offset < info.size) {
                 val chunk = readEncrypted(65536 + 17)
                 require(chunk.isNotEmpty() && chunk[0] == 2.toByte() && chunk.size > 1 && offset + chunk.size - 1 <= info.size) { "Invalid photo chunk" }
-                chunk.copyInto(bytes, offset, 1); offset += chunk.size - 1
+                chunk.copyInto(bytes, offset, 1); offset += chunk.size - 1; advance(chunk.size - 1)
             }
             val end = readMessage(); require(end.type == "end" && end.id == info.id)
             require(Crypto.hash(bytes) == info.id) { "Photo integrity check failed" }
@@ -112,7 +134,7 @@ class PeerSession(private val input: DataInputStream, private val output: DataOu
             while (offset < bytes.size) {
                 require(repository.album(local.album.id)?.state?.entries?.get(id)?.purged == false) { "This item was deleted from the shared album" }
                 val end = minOf(offset + 65536, bytes.size)
-                writeEncrypted(byteArrayOf(2) + bytes.copyOfRange(offset, end)); offset = end
+                writeEncrypted(byteArrayOf(2) + bytes.copyOfRange(offset, end)); advance(end - offset); offset = end
             }
             send(Message("end", id = id))
             val ack = readMessage(); require(ack.type == "ack" && ack.id == id)

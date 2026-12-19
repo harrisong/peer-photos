@@ -12,6 +12,27 @@ final class PeerSession {
     private var sendSequence: UInt64 = 0; private var receiveSequence: UInt64 = 0
     private var sent = 0; private var received = 0
     init(transport: any SyncTransport, library: any SyncRepository, progress: @escaping (String) -> Void) { self.transport = transport; self.library = library; self.progress = progress }
+    var onTransferPercent: (Int) async -> Void = { _ in }
+    private var plannedBytes: Int64 = 0
+    private var transferredBytes: Int64 = 0
+    private var lastPercent = -1
+    private func plan(_ local: Inventory, _ remote: Inventory, _ merged: AlbumState) async {
+        let active = merged.activeIDs
+        func missing(_ from: Inventory, _ at: Inventory) -> Int64 {
+            let existing = Set(at.photos.map(\.id))
+            return from.photos.reduce(0) { sum, photo in
+                sum + (active.contains(photo.id) && !existing.contains(photo.id) ? Int64(photo.size) : 0)
+            }
+        }
+        plannedBytes = missing(local, remote) + missing(remote, local)
+        await advance(0)
+    }
+    private func advance(_ bytes: Int) async {
+        transferredBytes += Int64(bytes)
+        guard plannedBytes > 0 else { return }
+        let percent = min(100, Int(100 * transferredBytes / plannedBytes))
+        if percent != lastPercent { lastPercent = percent; await onTransferPercent(percent) }
+    }
     func connect(albumID: String) async throws {
         guard let album = library.album(albumID) else { throw PeerPhotosError("Join this album first") }
         let clientNonce = try PeerPhotosCrypto.randomHex(bytes: 16)
@@ -25,6 +46,7 @@ final class PeerSession {
         try await send(Message(type: "inventory", inventory: local))
         let remote = try await expectInventory(albumID)
         let merged = try library.mergeInventory(remote)
+        await plan(local, remote, merged)
         try await pull(remote, merged: merged)
         try await send(Message(type: "turn"))
         try await serve(local, peer: remote.device, terminal: "done")
@@ -45,6 +67,7 @@ final class PeerSession {
         let remote = try await expectInventory(hello.albumId)
         let merged = try library.mergeInventory(remote)
         let local = try library.inventory(hello.albumId)
+        await plan(local, remote, merged)
         try await send(Message(type: "inventory", inventory: local))
         try await serve(local, peer: remote.device, terminal: "turn")
         try await pull(remote, merged: merged)
@@ -75,6 +98,7 @@ final class PeerSession {
                 let chunk = try await readEncrypted(max: 65536 + 17)
                 try check(chunk.first == 2 && chunk.count > 1 && bytes.count + chunk.count - 1 <= info.size, "Invalid photo chunk")
                 bytes.append(chunk.dropFirst())
+                await advance(chunk.count - 1)
             }
             let end = try await readMessage(); try check(end.type == "end" && end.id == info.id)
             try check(PeerPhotosCrypto.hash(bytes) == info.id, "Photo integrity check failed")
@@ -95,7 +119,7 @@ final class PeerSession {
             progress("Sending \(info.fileName) · \(sent) sent, \(received) received")
             try await send(Message(type: "start", id: id))
             var offset = 0
-            while offset < bytes.count { try check(library.album(local.album.id)?.state.entries[id]?.purged == false, "This item was deleted from the shared album"); let end = min(offset + 65536, bytes.count); try await writeEncrypted(Data([2]) + bytes.subdata(in: offset..<end)); offset = end }
+            while offset < bytes.count { try check(library.album(local.album.id)?.state.entries[id]?.purged == false, "This item was deleted from the shared album"); let end = min(offset + 65536, bytes.count); try await writeEncrypted(Data([2]) + bytes.subdata(in: offset..<end)); await advance(end - offset); offset = end }
             try await send(Message(type: "end", id: id))
             let ack = try await readMessage(); try check(ack.type == "ack" && ack.id == id)
             try library.recordCopy(id, peer: peer); sent += 1

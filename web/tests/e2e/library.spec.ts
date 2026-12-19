@@ -55,6 +55,21 @@ test('a metadata-free camera export appears on the day in its original filename'
   await expect(page.locator('.date-group h2')).toContainText('July 14, 2018');
 });
 
+test('the photo viewport fills the screen beneath one toolbar until details are requested', async ({ page }) => {
+  await page.goto('/');
+  await importPhoto(page, 'Viewport.png', png(37));
+  await page.getByRole('button', { name: 'View Viewport.png' }).click();
+  for (const [width, height] of [[1400, 900], [390, 844], [844, 390]] as const) {
+    await page.setViewportSize({ width, height });
+    const area = await page.locator('.viewer-image-area').boundingBox();
+    expect(area!.width).toBeGreaterThanOrEqual(width - 2);
+    expect(area!.height).toBeGreaterThanOrEqual(height - 60);
+    await expect(page.getByLabel('Local image analysis')).toHaveCount(0);
+  }
+  await page.getByRole('button', { name: 'Photo details' }).click();
+  await expect(page.getByLabel('Capture date')).toBeVisible();
+});
+
 test('local import, album persistence, favorites, search, and original download', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');

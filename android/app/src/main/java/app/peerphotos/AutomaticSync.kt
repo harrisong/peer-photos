@@ -30,6 +30,10 @@ class AutomaticSync(private val library: Library, private val factory: RtcFactor
     private val workers = ConcurrentHashMap<String, Worker>()
     private val mutable = MutableStateFlow<Map<String, String>>(emptyMap())
     val states = mutable.asStateFlow()
+    private val transfer = MutableStateFlow<Pair<String, Int>?>(null)
+    val transferProgress = transfer.asStateFlow()
+    internal fun transferPercent(id: String, percent: Int) { transfer.value = id to percent }
+    internal fun endTransfer() { transfer.value = null }
     @Volatile var activeAlbum: String? = null; private set
     private var monitor: Job? = null
     @Synchronized internal fun status(id: String, text: String) { mutable.value = mutable.value + (id to text) }
@@ -60,7 +64,7 @@ class AutomaticSync(private val library: Library, private val factory: RtcFactor
     private fun configuration(album: Album) = "${album.secret}|${album.webrtc}|${album.relay}|${album.trystero}"
     private fun acquire(id: String, worker: Worker) = synchronized(worker) {
         if (worker.stopped || !worker.accepting || !reserve()) throw IOException("Another album is syncing; queued for retry")
-        worker.reserved.set(true); activeAlbum = id
+        worker.reserved.set(true); activeAlbum = id; transferPercent(id, -1)
     }
     private suspend fun sync(id: String, worker: Worker) {
         var succeeded = false
@@ -76,6 +80,7 @@ class AutomaticSync(private val library: Library, private val factory: RtcFactor
                     if (worker.stopped) throw CancellationException()
                     val caller = connection.awaitConnection()
                     val session = PeerSession(connection.stream.input, connection.stream.output, library) { report("${connection.path} · ${it.message} · ${it.sent} sent, ${it.received} received") }
+                    session.onTransferPercent = { transferPercent(id, it) }
                     if (caller) session.connect(id) else session.accept(id)
                     connection.finish()
                 }
@@ -86,6 +91,7 @@ class AutomaticSync(private val library: Library, private val factory: RtcFactor
                     if (worker.stopped) throw CancellationException()
                     val caller = connection.awaitConnection()
                     val session = PeerSession(connection.stream.input, connection.stream.output, library) { report("${connection.path} · ${it.message} · ${it.sent} sent, ${it.received} received") }
+                    session.onTransferPercent = { transferPercent(id, it) }
                     if (caller) session.connect(id) else session.accept(id)
                     connection.finish()
                 }
@@ -97,6 +103,7 @@ class AutomaticSync(private val library: Library, private val factory: RtcFactor
                     val caller = Relay.join(connection.input, connection.output, album, library.state.value.device) { report("Waiting for another device") }
                     acquire(id, worker); connection.readTimeoutSeconds = 60
                     val session = PeerSession(connection.input, connection.output, library) { report("${it.message} · ${it.sent} sent, ${it.received} received") }
+                    session.onTransferPercent = { transferPercent(id, it) }
                     if (caller) session.connect(id) else session.accept(id)
                 }
             }
@@ -106,7 +113,7 @@ class AutomaticSync(private val library: Library, private val factory: RtcFactor
         catch (error: Exception) { if (!worker.stopped) status(id, "Could not sync. Will try again.") }
         finally {
             worker.transport?.close(); worker.transport = null
-            synchronized(worker) { worker.accepting = false; if (worker.reserved.compareAndSet(true, false)) { activeAlbum = null; release() } }
+            synchronized(worker) { worker.accepting = false; if (worker.reserved.compareAndSet(true, false)) { endTransfer(); activeAlbum = null; release() } }
             worker.next = if (succeeded && worker.content != contentAtStart) 0 else System.currentTimeMillis() + if (succeeded) Random.nextLong(18000, 28000) else Random.nextLong(6000, 16000)
         }
     }

@@ -51,7 +51,8 @@ for (const { strategy, forceRelay } of [{ strategy: 'nostr', forceRelay: false }
     await expect.poll(() => originalHash(b!, id), { timeout: 60000 }).toBe(id);
     if (forceRelay) for (const page of [a!, b!]) await expect.poll(() => page.evaluate(() => (window as unknown as { trysteroCandidateTypes: string[] }).trysteroCandidateTypes), { timeout: 5000 }).toContain('relay');
     await a!.getByRole('button', { name: 'View Trystero-original.jpg' }).click();
-    await a!.getByRole('button', { name: 'Delete for everyone', exact: true }).click();
+    await a!.getByRole('button', { name: 'Photo details', exact: true }).click();
+  await a!.getByRole('button', { name: 'Delete for everyone', exact: true }).click();
     await a!.getByRole('dialog', { name: 'Delete for everyone?' }).getByRole('button', { name: 'Delete for everyone', exact: true }).click();
     await expect.poll(() => originalHash(b!, id), { timeout: 60000 }).toBe(null);
     expect(JSON.stringify(relay.messages)).not.toContain('Trystero-original.jpg');

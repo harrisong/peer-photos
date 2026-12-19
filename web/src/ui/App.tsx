@@ -244,9 +244,11 @@ function syncLabel(state?: SyncState) {
 function AlbumSyncStatus({ album, state }: { album: Album; state?: SyncState }) {
   const transferring = state?.phase === 'syncing';
   const showCounts = transferring || state?.phase === 'complete';
+  const percent = transferring && state.plannedBytes ? Math.min(100, Math.floor(100 * (state.bytesSent + state.bytesReceived) / state.plannedBytes)) : undefined;
   return <span className="album-sync-note" role="status">
-    {transferring && <LoaderCircle size={14} className="spin" aria-hidden="true" />}
+    {transferring && <progress className="album-sync-progress" max={100} value={percent} aria-label="Album transfer progress" />}
     {album.trystero || album.webrtc || album.relay ? syncLabel(state) : 'Set up sharing in Add people'}
+    {percent !== undefined && (percent === 100 ? ' · Finalizing' : ` · ${percent}%`)}
     {showCounts && state && ` · ${state.sent} sent · ${state.received} received`}
     {showCounts && state && state.bytesReceived + state.bytesSent > 0 && ` · ${formatBytes(state.bytesReceived + state.bytesSent)}`}
   </span>;
@@ -275,31 +277,31 @@ function PhotoViewer({ library, catalog, photo, ids, albumId, navigate, close, p
     };
     document.addEventListener('keydown', handler); return () => document.removeEventListener('keydown', handler);
   }, [index, ids, navigate]);
-  return <Modal title={photo.info.fileName} close={close} wide className="viewer">
-    <div className="viewer-toolbar"><span>{new Date(photo.info.takenAt).toLocaleDateString(undefined, { dateStyle: 'long' })}</span><div>
+  return <Modal title={photo.info.fileName} close={close} wide className="viewer" headerActions={<div className="viewer-actions">
       <button className={`icon-button ${photo.favorite ? 'starred' : ''}`} aria-label={photo.favorite ? 'Remove favorite' : 'Favorite photo'} onClick={() => void perform(() => library.changePhotos([photo.info.id], { favorite: !photo.favorite }))}><Star size={20} fill={photo.favorite ? 'currentColor' : 'none'} /></button>
       <button className="icon-button" aria-label="Download original" onClick={() => void perform(() => library.download(photo.info.id))}><Download size={21} /></button>
       <button className="icon-button" aria-label="Add photo to album" onClick={() => add(photo.info.id)}><FolderPlus size={21} /></button>
-      <button className={`icon-button ${details ? 'active' : ''}`} aria-label="Photo details" onClick={() => setDetails(!details)}><Info size={21} /></button>
-    </div></div>
-    <PhotoInsights photo={photo} map={() => map(photo.info.id)} retry={() => void perform(() => library.resetInsights(photo.info.id))} />
-    <FacePeopleStrip photo={photo} library={library} catalog={catalog} />
+      <button className={`icon-button ${details ? 'active' : ''}`} aria-label="Photo details" title="Photo details" aria-expanded={details} onClick={() => setDetails(!details)}><Info size={21} /></button>
+    </div>}>
     <div className="viewer-body"><div className="viewer-image-area">
       <div className={`zoom-area ${zoom > 1 ? 'zoomed' : ''}`} onDoubleClick={() => { setZoom(zoom > 1 ? 1 : 2); setPan({ x: 0, y: 0 }); }} onPointerDown={event => { if (zoom <= 1 || event.button !== 0) return; event.currentTarget.setPointerCapture(event.pointerId); drag.current = { x: event.clientX - pan.x, y: event.clientY - pan.y }; }} onPointerMove={event => { if (!drag.current) return; const rect = event.currentTarget.getBoundingClientRect(); setPan({ x: Math.max(-rect.width * (zoom - 1) / 2, Math.min(rect.width * (zoom - 1) / 2, event.clientX - drag.current.x)), y: Math.max(-rect.height * (zoom - 1) / 2, Math.min(rect.height * (zoom - 1) / 2, event.clientY - drag.current.y)) }); }} onPointerUp={() => { drag.current = undefined; }} onPointerCancel={() => { drag.current = undefined; }}>
-        <div className="zoom-image" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}><PhotoImage photo={photo} library={library} full /></div>
+        <div className="zoom-image" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}><PhotoImage photo={photo} library={library} full showFaces={details} /></div>
       </div>
       {index > 0 && <button className="viewer-prev" aria-label="Previous photo" onClick={() => navigate(ids[index - 1]!)}><ChevronLeft /></button>}{index < ids.length - 1 && <button className="viewer-next" aria-label="Next photo" onClick={() => navigate(ids[index + 1]!)}><ChevronRight /></button>}
       <div className="zoom-controls"><button aria-label="Zoom out" disabled={zoom <= 1} onClick={() => { setZoom(Math.max(1, zoom - 0.5)); setPan({ x: 0, y: 0 }); }}><ZoomOut size={18} /></button><button onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>{Math.round(zoom * 100)}%</button><button aria-label="Zoom in" disabled={zoom >= 5} onClick={() => setZoom(Math.min(5, zoom + 0.5))}><ZoomIn size={18} /></button></div>
-    </div>{details && <aside className="photo-details"><h3>Photo details</h3><dl><dt>Original</dt><dd>{photo.info.fileName}</dd><dt>Dimensions</dt><dd>{photo.info.width} × {photo.info.height}</dd><dt>File size</dt><dd>{formatBytes(photo.info.size)}</dd><dt>Captured</dt><dd><input type="date" aria-label="Capture date" value={localDateValue(photo.info.takenAt)} onChange={event => {
+    </div>{details && <aside className="photo-details"><h3>Photo details</h3>
+    <PhotoInsights photo={photo} map={() => map(photo.info.id)} retry={() => void perform(() => library.resetInsights(photo.info.id))} />
+    <FacePeopleStrip photo={photo} library={library} catalog={catalog} />
+    <dl><dt>Original</dt><dd>{photo.info.fileName}</dd><dt>Dimensions</dt><dd>{photo.info.width} × {photo.info.height}</dd><dt>File size</dt><dd>{formatBytes(photo.info.size)}</dd><dt>Captured</dt><dd><input type="date" aria-label="Capture date" value={localDateValue(photo.info.takenAt)} onChange={event => {
       if (!event.target.value) return;
       const [year, month, day] = event.target.value.split('-').map(Number);
       const date = new Date(photo.info.takenAt); date.setFullYear(year!, month! - 1, day!);
       void perform(() => library.correctDate(photo.info.id, date.getTime()), 'Capture date updated');
-    }} /></dd></dl><form onSubmit={event => { event.preventDefault(); void perform(() => library.caption(photo.info.id, caption), 'Caption saved'); }}><label className="field">Caption <span className="optional">Local</span><textarea maxLength={1000} rows={3} value={caption} onChange={event => setCaption(limited(event.target.value, 1000))} placeholder="A little more about this moment" /></label><button className="button secondary small-button">Save caption</button></form><h4>Copies last seen</h4><div className="copy-row"><Laptop size={17} /><span>This laptop<small>Original saved here</small></span></div>{Object.entries(photo.copies).map(([id, copy]) => <div className="copy-row" key={id}><Smartphone size={17} /><span>{copy.name}<small>{new Date(copy.lastSeen).toLocaleDateString()}</small></span></div>)}<p className="small muted">Other copy counts reflect the last sync, not live availability.</p></aside>}</div>
-    <div className="viewer-footer"><span><ShieldCheck size={16} />{Object.keys(photo.copies).length ? `${Object.keys(photo.copies).length + 1} copies seen at last sync` : 'Only on this laptop'}</span><div>
+    }} /></dd></dl><form onSubmit={event => { event.preventDefault(); void perform(() => library.caption(photo.info.id, caption), 'Caption saved'); }}><label className="field">Caption <span className="optional">Local</span><textarea maxLength={1000} rows={3} value={caption} onChange={event => setCaption(limited(event.target.value, 1000))} placeholder="A little more about this moment" /></label><button className="button secondary small-button">Save caption</button></form><h4>Copies last seen</h4><div className="copy-row"><Laptop size={17} /><span>This laptop<small>Original saved here</small></span></div>{Object.entries(photo.copies).map(([id, copy]) => <div className="copy-row" key={id}><Smartphone size={17} /><span>{copy.name}<small>{new Date(copy.lastSeen).toLocaleDateString()}</small></span></div>)}<p className="small muted">Other copy counts reflect the last sync, not live availability.</p>
+    <div className="viewer-management">
       {albumId && <><button className="button subtle" onClick={() => void perform(async () => { await library.changeMembership(albumId, [photo.info.id], false); close(); }, 'Removed from album')}>Remove from album</button><button className="button subtle danger" onClick={() => purge(photo.info.id)}>Delete for everyone</button></>}
       <button className="button subtle" onClick={() => void perform(async () => { await library.changePhotos([photo.info.id], { archived: !photo.archived }); close(); })}><Archive size={16} />{photo.archived ? 'Unarchive' : 'Archive'}</button>
       {photo.trashedAt !== null ? <><button className="button subtle" onClick={() => void perform(async () => { await library.changePhotos([photo.info.id], { trashedAt: null }); close(); }, 'Photo restored')}>Restore</button><button className="button subtle danger" onClick={() => remove(photo.info.id)}>Delete permanently</button></> : <button className="icon-button" aria-label="Move photo to trash" onClick={() => void perform(async () => { await library.changePhotos([photo.info.id], { trashedAt: Date.now() }); close(); }, 'Moved to trash')}><Trash2 size={18} /></button>}
-    </div></div>
+    </div></aside>}</div>
   </Modal>;
 }

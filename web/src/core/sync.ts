@@ -23,7 +23,7 @@ export class SyncController {
     const album = this.library.album(albumId);
     if (!album || (!album.relay && !album.webrtc && !album.trystero)) { this.update({ phase: 'error', message: 'Choose Trystero discovery or join an album invitation to connect.' }); return; }
     this.cancelled = false;
-    this.update({ phase: 'connecting', albumId, message: 'Connecting for internet sync…', sent: 0, received: 0, bytesSent: 0, bytesReceived: 0 });
+    this.update({ phase: 'connecting', albumId, message: 'Connecting for internet sync…', sent: 0, received: 0, bytesSent: 0, bytesReceived: 0, plannedBytes: undefined });
     const run = async (): Promise<void> => {
       let wakeLock: WakeLockSentinel | undefined;
       let reserved = false;

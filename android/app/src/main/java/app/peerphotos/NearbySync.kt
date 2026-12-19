@@ -150,12 +150,14 @@ class NearbySync(context: Context, private val library: Library) {
                     status.value = text
                     albumId?.let { id -> automatic.status(id, text) }
                 }
-                if (outgoingAlbum != null) session.connect(outgoingAlbum) else session.accept { id -> albumId = id; reporting = true; automatic.status(id, "Syncing nearby…") }
+                session.onTransferPercent = { percent -> albumId?.let { id -> automatic.transferPercent(id, percent) } }
+                if (outgoingAlbum != null) automatic.transferPercent(outgoingAlbum, -1)
+                if (outgoingAlbum != null) session.connect(outgoingAlbum) else session.accept { id -> albumId = id; automatic.transferPercent(id, -1); reporting = true; automatic.status(id, "Syncing nearby…") }
             }
         } catch (error: Exception) {
             status.value = "${error.message ?: "Connection interrupted"}. Will retry automatically."
             if (reporting) albumId?.let { automatic.status(it, "Connection interrupted. Will retry automatically.") }
         }
-        finally { sockets.remove(socket); sessionActive.set(false); busy.value = false }
+        finally { automatic.endTransfer(); sockets.remove(socket); sessionActive.set(false); busy.value = false }
     }
 }

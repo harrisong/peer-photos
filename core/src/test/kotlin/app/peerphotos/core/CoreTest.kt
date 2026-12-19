@@ -127,6 +127,7 @@ class CoreTest {
         fun client() = OkHttpClient.Builder().sslSocketFactory(clientTLS.sslSocketFactory(), clientTLS.trustManager).build()
         val a = MemoryRepo(actorA, Album(base, secret, relay = config)); val b = MemoryRepo(actorB, Album(base, secret, relay = config))
         val first = a.add(ByteArray(180001) { (it % 251).toByte() }); val second = b.add(ByteArray(92003) { (it % 199).toByte() })
+        val percentages = mutableListOf<Int>()
         val executor = Executors.newFixedThreadPool(2)
         val waiting = java.util.concurrent.CountDownLatch(1)
         try {
@@ -142,10 +143,12 @@ class CoreTest {
                 RelayTransport(config, client()).use { transport ->
                     transport.awaitOpen(); transport.readTimeoutSeconds = 10
                     assertTrue(Relay.join(transport.input, transport.output, b.value, Device(actorB)) {})
-                    PeerSession(transport.input, transport.output, b).connect(base.id)
+                    PeerSession(transport.input, transport.output, b).apply { onTransferPercent = { percentages.add(it) } }.connect(base.id)
                 }
             }
             futureA.get(15, TimeUnit.SECONDS); futureB.get(15, TimeUnit.SECONDS)
+            assertEquals(0, percentages.first()); assertEquals(100, percentages.last())
+            assertTrue(percentages.any { it in 1..99 }); assertTrue(percentages.zipWithNext().all { (a, b) -> a < b })
             assertTrue(a.hasPhoto(second)); assertTrue(b.hasPhoto(first))
             assertEquals(1, a.receives); assertEquals(1, b.receives)
             assertEquals("Bearer ${config.accessToken}", server.takeRequest(5, TimeUnit.SECONDS)?.getHeader("Authorization"))

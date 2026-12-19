@@ -16,7 +16,7 @@ export interface Repository {
   recordCopy(id: string, peer: Device): Promise<void>;
   recordCopies?(ids: string[], peer: Device): Promise<void>;
 }
-export type Progress = { message: string; sent: number; received: number; bytesSent: number; bytesReceived: number };
+export type Progress = { message: string; sent: number; received: number; bytesSent: number; bytesReceived: number; plannedBytes?: number };
 const nonceSchema = z.string().regex(/^[a-f0-9]{32}$/);
 const helloSchema = z.object({ version: z.literal(1), albumId: idSchema, nonce: nonceSchema });
 const challengeSchema = z.object({ nonce: nonceSchema, proof: hashSchema });
@@ -41,6 +41,7 @@ export class PeerSession {
     await this.send({ type: 'inventory', inventory: local });
     const remote = await this.expectInventory(albumId);
     const merged = await this.repository.mergeInventory(remote);
+    this.planTransfer(local, remote, merged);
     await this.pull(remote, merged);
     await this.send({ type: 'turn' });
     await this.serve(local, remote.device, 'done');
@@ -58,6 +59,7 @@ export class PeerSession {
     const remote = await this.expectInventory(hello.albumId);
     const merged = await this.repository.mergeInventory(remote);
     const local = await this.repository.inventory(hello.albumId);
+    this.planTransfer(local, remote, merged);
     await this.send({ type: 'inventory', inventory: local });
     await this.serve(local, remote.device, 'turn');
     await this.pull(remote, merged);
@@ -79,6 +81,15 @@ export class PeerSession {
     if (inventory.album.id !== albumId || inventory.device.id === this.repository.device.id) throw new Error('This peer is not a different device in this album');
     if (!inventory.capabilities?.includes(SHARED_DELETE_CAPABILITY) && (purgedIds(inventory.album).length || purgedIds(this.getAlbum(albumId).state).length)) throw new Error('Update the other device to support shared deletions');
     return inventory;
+  }
+  private planTransfer(local: Inventory, remote: Inventory, merged: AlbumState): void {
+    const active = new Set(activeIds(merged));
+    const localIds = new Set(local.photos.map(photo => photo.id));
+    const remoteIds = new Set(remote.photos.map(photo => photo.id));
+    const missingBytes = (photos: PhotoInfo[], existing: Set<string>) => photos.reduce((sum, photo) =>
+      sum + (active.has(photo.id) && !existing.has(photo.id) ? photo.size : 0), 0);
+    this.progress.plannedBytes = missingBytes(local.photos, remoteIds) + missingBytes(remote.photos, localIds);
+    this.emit('Compared album inventories');
   }
   private async pull(remote: Inventory, merged: AlbumState): Promise<void> {
     const active = new Set(activeIds(merged));
