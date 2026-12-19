@@ -35,6 +35,27 @@ test('local face detection and EXIF GPS indexing survive reload and render map c
   expect(errors).toEqual([]);
 });
 
+test('a local name for zero-degree coordinates persists, can be renamed, and can be removed', async ({ page }) => {
+  await page.route('https://tile.openstreetmap.org/**', route => route.abort());
+  await page.goto('/');
+  await page.locator('#import-photos').setInputFiles({ name: 'Equator.jpg', mimeType: 'image/jpeg', buffer: readFileSync(resolve('../protocol/fixtures/zero-gps.jpg')) });
+  await page.getByRole('button', { name: 'Places', exact: true }).click();
+  await page.getByRole('button', { name: /0\.000, 0\.000/ }).click();
+  await page.getByRole('button', { name: 'Name place', exact: true }).click();
+  await page.getByLabel('Place name', { exact: true }).fill('Equator trip');
+  await page.getByRole('button', { name: 'Save name' }).click();
+  await expect(page.getByRole('heading', { name: 'Equator trip' })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Places', exact: true }).click();
+  await page.getByRole('button', { name: /Equator trip/ }).click();
+  for (const name of ['Ocean stop', '']) {
+    await page.getByRole('button', { name: 'Rename place', exact: true }).click();
+    await page.getByLabel('Place name', { exact: true }).fill(name);
+    await page.getByRole('button', { name: 'Save name' }).click();
+    await expect(page.getByRole('heading', { name: name || '0.000, 0.000' })).toBeVisible();
+  }
+});
+
 test('zero-degree GPS coordinates are retained as real metadata', async ({ page }) => {
   await page.goto('/');
   await page.locator('#import-photos').setInputFiles({ name: 'Zero-coordinates.jpg', mimeType: 'image/jpeg', buffer: readFileSync(resolve('../protocol/fixtures/zero-gps.jpg')) });

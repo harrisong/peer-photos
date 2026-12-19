@@ -239,6 +239,13 @@ export class BrowserLibrary implements Repository {
   async renamePerson(id: string, name: string): Promise<void> { await this.mutate(draft => People.renamePerson(draft, id, name)); }
   async assignFace(photoId: string, faceId: string, personId?: string, name = ''): Promise<void> { await this.mutate(draft => People.assignFace(draft, photoId, faceId, personId, name)); }
   async mergePeople(source: string, target: string): Promise<void> { await this.mutate(draft => People.mergePeople(draft, source, target)); }
+  async namePlace(key: string, name: string): Promise<void> {
+    const label = limited(name.trim(), 120);
+    await this.mutate(draft => {
+      draft.placeNames ??= {};
+      if (label) draft.placeNames[key] = label; else delete draft.placeNames[key];
+    });
+  }
   async consolidatePeople(): Promise<void> {
     if (this.catalog.peopleDeduplicated) return;
     await this.mutate(draft => {

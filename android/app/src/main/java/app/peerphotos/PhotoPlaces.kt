@@ -13,6 +13,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.peerphotos.core.GeoPoint
+import app.peerphotos.core.limited
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
 import app.peerphotos.core.Photo
 import android.location.Location
 import androidx.activity.compose.BackHandler
@@ -29,7 +35,24 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 
+private fun placeKey(point: GeoPoint, names: Map<String, String>): String {
+    var key = "%.6f,%.6f".format(Locale.ROOT, point.latitude, point.longitude)
+    var nearest = 5000f
+    val distance = FloatArray(1)
+    for (candidate in names.keys.sorted()) {
+        val parts = candidate.split(','); if (parts.size != 2) continue
+        val latitude = parts[0].toDoubleOrNull() ?: continue
+        val longitude = parts[1].toDoubleOrNull() ?: continue
+        Location.distanceBetween(point.latitude, point.longitude, latitude, longitude, distance)
+        if (distance[0] <= nearest) { nearest = distance[0]; key = candidate }
+    }
+    return key
+}
+
 @Composable fun PlaceGroups(photos: List<Photo>, library: Library, open: (String, List<String>) -> Unit, create: (Set<String>) -> Unit) {
+    val catalog by library.state.collectAsState()
+    val names = catalog.placeNames
+    val scope = rememberCoroutineScope()
     val groups = remember(photos) {
         val groups = mutableListOf<MutableList<Photo>>()
         val distance = FloatArray(1)
@@ -49,6 +72,27 @@ import org.maplibre.android.maps.Style
     if (group != null) {
         BackHandler { selected = null }
         val ids = group.map { it.info.id }
+        val point = group.first().insights!!.location!!
+        val key = placeKey(point, names)
+        val name = names[key]
+        var editing by remember(selected) { mutableStateOf(false) }
+        var draft by remember(selected) { mutableStateOf("") }
+        var failure by remember(selected) { mutableStateOf<String?>(null) }
+        Row {
+            Text(name ?: key.replace(",", ", "), Modifier.weight(1f).padding(12.dp), style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = { draft = name.orEmpty(); failure = null; editing = true }) { Text(if (name == null) "Name place" else "Rename place") }
+        }
+        if (editing) AlertDialog(onDismissRequest = { editing = false }, title = { Text("Name place") }, text = {
+            Column { OutlinedTextField(draft, { draft = it.limited(120) }, label = { Text("Place name") }, singleLine = true)
+                Text("${key.replace(",", ", ")} · Leave blank to remove the local name.", style = MaterialTheme.typography.bodySmall)
+                failure?.let { Text(it) }
+            }
+        }, confirmButton = { TextButton(onClick = {
+            val value = draft.trim(); scope.launch {
+                try { withContext(Dispatchers.IO) { library.edit { c -> c.copy(placeNames = if (value.isEmpty()) c.placeNames - key else c.placeNames + (key to value)) } }; editing = false }
+                catch (e: Exception) { failure = e.localizedMessage ?: "Could not save place name" }
+            }
+        }) { Text("Save name") } }, dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } })
         var chooseDays by remember(selected) { mutableStateOf(false) }
         if (chooseDays) PhotoSelection(group, library, { chooseDays = false }, "Create album") { selectedIds ->
             chooseDays = false; create(selectedIds)
@@ -61,12 +105,12 @@ import org.maplibre.android.maps.Style
         val cover = place.first(); val point = cover.insights!!.location!!
         ListItem(modifier = Modifier.clickable { selected = cover.info.id },
             leadingContent = { AsyncImage(library.thumbnail(cover.info.id), null, Modifier.size(64.dp), contentScale = ContentScale.Crop) },
-            headlineContent = { Text("%.3f, %.3f".format(point.latitude, point.longitude)) },
+            headlineContent = { Text(names[placeKey(point, names)] ?: "%.3f, %.3f".format(point.latitude, point.longitude)) },
             supportingContent = { Text("${DateFormat.getDateInstance().format(Date(cover.info.takenAt))} · ${place.size} photos") })
     } }
 }
 
-@Composable fun PhotoPlaces(photos: List<Photo>, open: (String) -> Unit, modifier: Modifier = Modifier) {
+@Composable fun PhotoPlaces(photos: List<Photo>, names: Map<String, String>, open: (String) -> Unit, modifier: Modifier = Modifier) {
     val located = photos.filter { it.insights?.location?.valid() == true }
     if (located.isEmpty()) { Column(modifier.padding(24.dp)) { Text("No GPS-tagged photos yet", style = MaterialTheme.typography.titleLarge); Text("Photos with embedded latitude and longitude appear here after local indexing. Some gallery apps remove GPS tags when sharing files.", Modifier.padding(top = 12.dp)) }; return }
     val context = LocalContext.current; val owner = LocalLifecycleOwner.current
@@ -87,12 +131,12 @@ import org.maplibre.android.maps.Style
         onDispose { active = false; owner.lifecycle.removeObserver(observer); view.onPause(); view.onStop(); view.onDestroy() }
     }
     val signature = located.joinToString { "${it.info.id}:${it.insights?.location}" }
-    LaunchedEffect(map, ready, signature) {
+    LaunchedEffect(map, ready, signature, names) {
         val value = map ?: return@LaunchedEffect; if (!ready) return@LaunchedEffect
         value.clear(); markerPhotos.clear()
         val points = located.map { photo ->
             val location = photo.insights!!.location!!; val point = LatLng(location.latitude, location.longitude)
-            val marker = value.addMarker(MarkerOptions().position(point).title(photo.info.fileName).snippet("%.6f, %.6f".format(location.latitude, location.longitude)))
+            val marker = value.addMarker(MarkerOptions().position(point).title(names[placeKey(location, names)] ?: photo.info.fileName).snippet("%.6f, %.6f".format(location.latitude, location.longitude)))
             markerPhotos[marker.id] = photo.info.id; point
         }
         if (points.size == 1) value.moveCamera(CameraUpdateFactory.newLatLngZoom(points.first(), 13.0))

@@ -5,6 +5,9 @@ struct PlacesView: View {
     @EnvironmentObject var library: Library
     var photoIDs: [String]? = nil
     @State private var viewing: PhotoSelection?
+    @State private var naming = false
+    @State private var name = ""
+    @State private var editingKey = ""
     @State private var creating = false
     @State private var createdAlbumID: String?
     @State private var title = ""
@@ -30,6 +33,20 @@ struct PlacesView: View {
         }
         return groups
     }
+    private func placeKey(_ anchor: CLLocation) -> String {
+        var nearest: CLLocationDistance = 5000
+        var key = String(format: "%.6f,%.6f", locale: Locale(identifier: "en_US_POSIX"), anchor.coordinate.latitude, anchor.coordinate.longitude)
+        for candidate in (library.catalog.placeNames ?? [:]).keys.sorted() {
+            let parts = candidate.split(separator: ",")
+            guard parts.count == 2, let lat = Double(parts[0]), let lon = Double(parts[1]) else { continue }
+            let distance = anchor.distance(from: CLLocation(latitude: lat, longitude: lon))
+            if distance <= nearest { nearest = distance; key = candidate }
+        }
+        return key
+    }
+    private var selectedKey: String? {
+        photos.first?.insights?.location.map { placeKey(CLLocation(latitude: $0.latitude, longitude: $0.longitude)) }
+    }
     var body: some View {
         Group {
             if photos.isEmpty { ContentUnavailableView("No photos with a location yet", systemImage: "map") }
@@ -39,7 +56,7 @@ struct PlacesView: View {
                         HStack {
                             PhotoTile(photo: place.photos[0]).frame(width: 64, height: 64)
                             VStack(alignment: .leading) {
-                                Text(String(format: "%.3f, %.3f", place.anchor.coordinate.latitude, place.anchor.coordinate.longitude))
+                                Text(library.catalog.placeNames?[placeKey(place.anchor)] ?? String(format: "%.3f, %.3f", place.anchor.coordinate.latitude, place.anchor.coordinate.longitude))
                                 Text("\(photoDate(place.photos[0].info.takenAt).formatted(date: .abbreviated, time: .omitted)) · \(place.photos.count) photos").font(.custom("Manrope-Regular", size: 12, relativeTo: .caption))
                             }
                         }
@@ -51,7 +68,7 @@ struct PlacesView: View {
                     Map {
                         ForEach(photos) { photo in
                             if let point = photo.insights?.location {
-                                Annotation(photo.info.fileName, coordinate: CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude)) {
+                                Annotation(library.catalog.placeNames?[placeKey(CLLocation(latitude: point.latitude, longitude: point.longitude))] ?? photo.info.fileName, coordinate: CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude)) {
                                     Button { viewing = PhotoSelection(id: photo.id, ids: photos.map(\.id)) } label: { Image(systemName: "mappin.circle.fill").font(.custom("Manrope-Regular", size: 34, relativeTo: .largeTitle)).foregroundStyle(.teal, .white) }.accessibilityLabel("Open \(photo.info.fileName)")
                                 }
                             }
@@ -68,8 +85,26 @@ struct PlacesView: View {
                 }
             }
         }
-        .navigationTitle("Places")
-        .toolbar { if canCreateAlbum { Button("Create album") { title = ""; creating = true } } }
+        .navigationTitle(photoIDs == nil ? "Places" : selectedKey.flatMap { library.catalog.placeNames?[$0] } ?? "Places")
+        .toolbar {
+            if photoIDs != nil, let key = selectedKey {
+                Button(library.catalog.placeNames?[key] == nil ? "Name place" : "Rename place") {
+                    editingKey = key; name = library.catalog.placeNames?[key] ?? ""; naming = true
+                }
+            }
+            if canCreateAlbum { Button("Create album") { title = ""; creating = true } }
+        }
+        .alert("Name place", isPresented: $naming) {
+            TextField("Place name", text: $name)
+            Button("Save name") {
+                let value = name.trimmingCharacters(in: .whitespacesAndNewlines).limited(120)
+                do { try library.edit { state in
+                    if state.placeNames == nil { state.placeNames = [:] }
+                    state.placeNames?[editingKey] = value.isEmpty ? nil : value
+                } } catch { self.error = error.localizedDescription }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("\(editingKey.replacingOccurrences(of: ",", with: ", ")) · Leave blank to remove the local name.") }
         .alert("New shared album", isPresented: $creating) {
             TextField("Album name", text: $title)
             Button("Create") {

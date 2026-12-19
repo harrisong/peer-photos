@@ -666,7 +666,7 @@ private fun albumSyncLabel(status: String?): String {
     if (photo != null && mapping) Dialog(onDismissRequest = { mapping = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) { Column(Modifier.systemBarsPadding()) {
             TextButton(onClick = { mapping = false }) { Text("Back to photo") }
-            PhotoPlaces(listOf(photo), open = { mapping = false }, modifier = Modifier.weight(1f))
+            PhotoPlaces(listOf(photo), catalog.placeNames, open = { mapping = false }, modifier = Modifier.weight(1f))
         } }
     }
     if (addToAlbum) AlertDialog(onDismissRequest = { addToAlbum = false }, title = { Text("Add to album") }, text = { Column { if (catalog.albums.isEmpty()) Text("Create an album in the Albums tab first."); catalog.albums.values.forEach { album -> TextButton(onClick = { if (photo != null) work { library.changeMembership(album.state.id, setOf(photo.info.id), true) } else if (phone != null) { addPhone?.invoke(phone.uri, album.state.id); dismiss() }; addToAlbum = false }) { Text(album.state.title) } } } }, confirmButton = { TextButton(onClick = { addToAlbum = false }) { Text("Done") } })
