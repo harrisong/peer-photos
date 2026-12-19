@@ -146,7 +146,7 @@ private data class TimelineTile(val key: String, val date: Long, val name: Strin
             items(items, key = { it.key }) { tile ->
                 Box(Modifier.aspectRatio(1f).clickable(enabled = !selectingDay) { if (selected.isEmpty()) opened = tile.key else toggle(tile.key) }) {
                     AsyncImage(tile.phone?.uri ?: library.thumbnail(tile.key), tile.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    if (selected.isNotEmpty()) Checkbox(tile.key in selected, null, Modifier.align(Alignment.TopEnd))
+                    if (selected.isNotEmpty()) CircularCheckbox(tile.key in selected, Modifier.align(Alignment.TopEnd).padding(4.dp))
                     if (tile.video || tile.favorite) Text(if (tile.video) "▶" else "★", Modifier.align(Alignment.BottomEnd).padding(6.dp), color = androidx.compose.ui.graphics.Color.White)
                 }
             }

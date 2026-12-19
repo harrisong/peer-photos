@@ -146,7 +146,7 @@ object PhonePhotos {
                 items(photos, key = { it.uri }) { photo ->
                     Box(Modifier.padding(2.dp).aspectRatio(1f).clickable { selected = if (photo.uri in selected) selected - photo.uri else selected + photo.uri }) {
                         AsyncImage(photo.uri, photo.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        Checkbox(photo.uri in selected, null, Modifier.align(Alignment.TopEnd))
+                        CircularCheckbox(photo.uri in selected, Modifier.align(Alignment.TopEnd).padding(4.dp))
                     }
                 }
                 if (more) item(span = { GridItemSpan(maxLineSpan) }) { TextButton(enabled = !loading, onClick = { pages++ }) { Text("Load more photos") } }

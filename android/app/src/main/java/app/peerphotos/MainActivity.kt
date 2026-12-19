@@ -17,6 +17,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
@@ -477,7 +479,7 @@ private fun albumSyncLabel(status: String?): String {
                     }
                     OutlinedTextField(discoveryUrls, { discoveryUrls = it }, label = { Text("Relay URLs (optional for Nostr)") }, maxLines = 4)
                     OutlinedTextField(iceJson, { iceJson = it.take(24000) }, label = { Text("ICE server JSON") }, minLines = 3, maxLines = 6)
-                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(force, { force = it }); Text("Force TURN relay") }
+                    Row(Modifier.toggleable(force, role = Role.Checkbox) { force = it }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { CircularCheckbox(force); Text("Force TURN relay") }
                     Text("Restrictive networks may need TURN URLs, username and credential.", style = MaterialTheme.typography.bodySmall)
                 }
             } else if (managed) {
@@ -497,7 +499,7 @@ private fun albumSyncLabel(status: String?): String {
                 if (advanced) {
                     OutlinedTextField(prefix, { prefix = it }, label = { Text("Channel prefix") }, singleLine = true)
                     OutlinedTextField(signaling, { signaling = it }, label = { Text("Signaling server") }, singleLine = true)
-                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(force, { force = it }); Text("Force TURN relay", style = MaterialTheme.typography.bodySmall) }
+                    Row(Modifier.toggleable(force, role = Role.Checkbox) { force = it }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { CircularCheckbox(force); Text("Force TURN relay", style = MaterialTheme.typography.bodySmall) }
                 }
             } else {
                 Text("Use the address and access token from your PeerPhotos relay operator.")
@@ -505,7 +507,7 @@ private fun albumSyncLabel(status: String?): String {
                 OutlinedTextField(token, { token = it }, label = { Text("Relay access token") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
             }
             Text("Share a new invitation after changing settings.", style = MaterialTheme.typography.bodySmall)
-            if (album != null) Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(useDefault, { useDefault = it }); Text("Use this connection for new albums") }
+            if (album != null) Row(Modifier.toggleable(useDefault, role = Role.Checkbox) { useDefault = it }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { CircularCheckbox(useDefault); Text("Use this connection for new albums") }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (profile != null) TextButton(onClick = { save(true) }) { Text(if (album == null) "Remove saved default" else "Disable internet sharing here") }
         }
@@ -561,7 +563,7 @@ private fun albumSyncLabel(status: String?): String {
                         items(group, key = { it.info.id }) { photo ->
                             Box(Modifier.padding(2.dp).aspectRatio(1f).clickable { selection = if (photo.info.id in selection) selection - photo.info.id else selection + photo.info.id }) {
                                 AsyncImage(library.thumbnail(photo.info.id), photo.info.fileName, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                                Checkbox(photo.info.id in selection, null, Modifier.align(Alignment.TopEnd))
+                                CircularCheckbox(photo.info.id in selection, Modifier.align(Alignment.TopEnd).padding(4.dp))
                             }
                         }
                     }

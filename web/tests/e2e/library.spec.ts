@@ -70,6 +70,35 @@ test('the photo viewport fills the screen beneath one toolbar until details are 
   await expect(page.getByLabel('Capture date')).toBeVisible();
 });
 
+test('the Photos month scrollbar jumps across years and respects filtered results', async ({ page }) => {
+  await page.setViewportSize({ width: 440, height: 560 });
+  await page.goto('/');
+  for (const [index, name] of ['IMG_20240115_090000.png', 'IMG_20220615_090000.png', 'IMG_20190115_090000.png'].entries()) {
+    await importPhoto(page, name, png(index + 80));
+  }
+  const rail = page.getByRole('slider', { name: 'Scroll photos by month' });
+  await expect(rail).toHaveAttribute('aria-valuetext', 'January 2024');
+  const dial = page.getByRole('complementary', { name: 'Timeline navigation' });
+  await expect(dial).toHaveCSS('opacity', '0');
+  await page.mouse.wheel(0, 60);
+  await expect(dial).toHaveCSS('opacity', '1');
+  const bounds = (await rail.boundingBox())!;
+  const before = await page.evaluate(() => window.scrollY);
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height - 4, { steps: 6 });
+  await expect(rail).toHaveAttribute('aria-valuetext', 'January 2019');
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  await page.mouse.up();
+  await expect(rail).toHaveAttribute('aria-valuetext', 'January 2019');
+  await expect(page.getByRole('button', { name: 'View IMG_20190115_090000.png' })).toBeInViewport();
+  await expect(dial).toHaveCSS('opacity', '0');
+  await rail.press('Home');
+  await expect(rail).toHaveAttribute('aria-valuetext', 'January 2024');
+  await page.getByRole('textbox', { name: 'Search photos' }).fill('20220615');
+  await expect(rail).toHaveCount(0);
+});
+
 test('local import, album persistence, favorites, search, and original download', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
