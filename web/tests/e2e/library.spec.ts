@@ -99,6 +99,27 @@ test('the Photos month scrollbar jumps across years and respects filtered result
   await expect(rail).toHaveCount(0);
 });
 
+test('Shift-click selects a visible range in the gallery and album picker', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#import-photos').setInputFiles([1, 2, 3, 4].map(day => ({ name: `IMG_2024050${day}_120000.png`, mimeType: 'image/png', buffer: png(day) })));
+  const tiles = page.locator('.photo-open');
+  await expect(tiles).toHaveCount(4);
+  await tiles.nth(3).click({ modifiers: ['Shift'] });
+  await tiles.nth(1).click({ modifiers: ['Shift'] });
+  await expect(page.locator('.selection-bar strong')).toHaveText('3 selected');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Albums', exact: true }).click();
+  await page.getByRole('button', { name: 'New album' }).click();
+  await page.getByLabel('Album name', { exact: true }).fill('Range');
+  await page.getByRole('dialog').getByRole('button', { name: 'Create album' }).click();
+  await page.getByRole('button', { name: 'Add photos from library' }).click();
+  const picker = page.getByRole('dialog');
+  await picker.locator('.photo-check').first().click();
+  await picker.locator('.photo-open').nth(2).click({ modifiers: ['Shift'] });
+  await picker.getByRole('button', { name: 'Add 3 photos' }).click();
+  await expect(tiles).toHaveCount(3);
+});
+
 test('using arrow keys in a focused video does not navigate to another original', async ({ page }) => {
   await page.goto('/');
   const clip = Buffer.from(readFileSync(resolve('../protocol/fixtures/clip.mp4.base64'), 'utf8'), 'base64');

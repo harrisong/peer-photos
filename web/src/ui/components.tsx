@@ -31,10 +31,10 @@ export function PhotoImage({ photo, library, full = false, showFaces = false }: 
   return full ? <div className="photo-image-full">{image}{showFaces && dimensions && !!photo.insights?.faces.length && <svg className="face-overlay" viewBox={`0 0 ${dimensions.width} ${dimensions.height}`} preserveAspectRatio="xMidYMid meet" aria-label={`${photo.insights.faces.length} detected face regions`}>{photo.insights.faces.map((face, index) => <rect key={index} x={face.x * dimensions.width} y={face.y * dimensions.height} width={face.width * dimensions.width} height={face.height * dimensions.height} vectorEffect="non-scaling-stroke" />)}</svg>}</div> : image;
 }
 
-export function PhotoTile({ photo, library, selected, choosing = false, open, toggle }: { photo: Photo; library: BrowserLibrary; selected: boolean; choosing?: boolean; open: () => void; toggle: () => void }) {
+export function PhotoTile({ photo, library, selected, choosing = false, open, toggle }: { photo: Photo; library: BrowserLibrary; selected: boolean; choosing?: boolean; open: () => void; toggle: (extend: boolean) => void }) {
   return <div className={`photo-tile ${selected ? 'selected' : ''}`}>
-    <button className="photo-open" onClick={choosing ? toggle : open} aria-label={`View ${photo.info.fileName}`}><PhotoImage photo={photo} library={library} /></button>
-    <button className={`photo-check ${choosing || selected ? 'shown' : ''}`} aria-label={`Select ${photo.info.fileName}`} aria-pressed={selected} onClick={toggle}>{selected ? <Check size={15} strokeWidth={3} /> : <span />}</button>
+    <button className="photo-open" onClick={event => choosing || event.shiftKey ? toggle(event.shiftKey) : open()} aria-label={`View ${photo.info.fileName}`}><PhotoImage photo={photo} library={library} /></button>
+    <button className={`photo-check ${choosing || selected ? 'shown' : ''}`} aria-label={`Select ${photo.info.fileName}`} aria-pressed={selected} title="Select photo · Shift-click to select a range" onClick={event => toggle(event.shiftKey)}>{selected ? <Check size={15} strokeWidth={3} /> : <span />}</button>
     {photo.favorite && <Star className="photo-favorite" size={17} fill="currentColor" aria-label="Favorite" />}
     {photo.info.mimeType.startsWith('video/') && <span style={{ position: 'absolute', bottom: 8, left: 8, color: 'white', background: '#0009', padding: '2px 6px', borderRadius: 4, pointerEvents: 'none' }}>▶ Video</span>}
   </div>;

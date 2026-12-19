@@ -47,7 +47,7 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
   useEffect(() => { automatic.start(); return () => automatic.stop(); }, [automatic]);
   const [tab, setTab] = useState<Tab>('photos'); const [albumId, setAlbumId] = useState<string>();
   const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState<Set<string>>(new Set()); const [viewer, setViewer] = useState<string>();
+  const [viewer, setViewer] = useState<string>();
   const [viewerIds, setViewerIds] = useState<string[]>();
   const [dialog, setDialog] = useState<Dialog>(); const [notice, setNotice] = useState<Notice>();
   const openPhoto = useCallback((id: string, ids?: string[]) => { setDialog(undefined); setViewer(id); setViewerIds(ids); }, []);
@@ -86,6 +86,7 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
     const peopleNames = photo.faceIndex?.faces.map(face => catalog.people?.[face.personId]?.name ?? '').join(' ') ?? '';
     return visible && (!query || `${photo.info.fileName} ${photo.info.caption} ${new Date(photo.info.takenAt).toLocaleDateString(undefined, { dateStyle: 'long' })} ${albumNames} ${peopleNames}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   }).sort((a, b) => b.info.takenAt - a.info.takenAt || a.info.id.localeCompare(b.info.id)), [catalog, album, tab, query]);
+  const { selected, setSelected, toggle } = usePhotoSelection(shown);
   const groups = useMemo(() => {
     const groups = new Map<string, Photo[]>();
     for (const photo of shown) { const day = new Date(photo.info.takenAt).toDateString(); const list = groups.get(day) ?? []; list.push(photo); groups.set(day, list); }
@@ -143,7 +144,6 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
     catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) setNotice({ text: errorMessage(error), error: true }); }
     finally { setTask(''); }
   }
-  function toggle(id: string) { setSelected(previous => { const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id); return next; }); }
   const title = album?.state.title ?? ({ photos: 'Your photos', albums: 'Shared albums', favorites: 'Favorites', archive: 'Archive', trash: 'Trash', storage: 'Storage', places: 'Places', people: 'People' } satisfies Record<Tab, string>)[tab];
 
   return <div className={`app-layout${compactSidebar ? ' compact-sidebar' : ''}`}>
@@ -205,7 +205,7 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
           </div></div>}
           {shown.length === 0 ? <Empty icon={query ? <Search size={44} /> : album ? <AlbumIcon size={44} /> : tab === 'trash' ? <Trash2 size={44} /> : tab === 'favorites' ? <Star size={44} /> : <Images size={44} />} title={query ? 'No matching photos' : album ? 'No photos yet' : tab === 'trash' ? 'Nothing in the trash' : tab === 'favorites' ? 'No favorites yet' : tab === 'archive' ? 'Your archive is empty' : 'No photos yet'} action={!query && tab === 'photos' ? <div className="empty-buttons"><button className="button secondary" onClick={() => setDialog({ kind: 'join' })}><Link2 size={17} />Join a shared album</button></div> : undefined}>
             {query ? 'Try a filename, a date, a caption, or the name of an album.' : album ? 'Add photos here. Shared originals arrive automatically when another member is online.' : tab === 'trash' ? 'Photos you move to trash will appear here. You can restore them anytime before permanent deletion.' : tab === 'favorites' ? 'Tap the star on any photo to keep it close.' : tab === 'archive' ? 'Archive a photo to keep it in your library, outside the main timeline.' : 'Use Import photos to add photos from your device.'}
-          </Empty> : <div className={`timeline${months.length > 1 ? ' with-month-scrollbar' : ''}`}>{months.length > 1 && <MonthScrollbar months={months} />}{Array.from(groups, ([day, photos]) => <section className="date-group" key={day} id={`day-${photos[0]!.info.id}`}><h2>{dateLabel(photos[0]!.info.takenAt)}<span>{photos.length}</span></h2><div className="photo-grid">{photos.map(photo => <PhotoTile key={photo.info.id} photo={photo} library={library} selected={selected.has(photo.info.id)} choosing={selected.size > 0} open={() => openPhoto(photo.info.id)} toggle={() => toggle(photo.info.id)} />)}</div></section>)}</div>}
+          </Empty> : <div className={`timeline${months.length > 1 ? ' with-month-scrollbar' : ''}`}>{months.length > 1 && <MonthScrollbar months={months} />}{Array.from(groups, ([day, photos]) => <section className="date-group" key={day} id={`day-${photos[0]!.info.id}`}><h2>{dateLabel(photos[0]!.info.takenAt)}<span>{photos.length}</span></h2><div className="photo-grid">{photos.map(photo => <PhotoTile key={photo.info.id} photo={photo} library={library} selected={selected.has(photo.info.id)} choosing={selected.size > 0} open={() => openPhoto(photo.info.id)} toggle={extend => toggle(photo.info.id, extend)} />)}</div></section>)}</div>}
         </> : tab === 'albums' ? <>
           {Object.values(catalog.albums).length ? <div className="album-grid">{Object.values(catalog.albums).sort((a, b) => b.state.createdAt - a.state.createdAt).map(album => {
             const photos = activeIds(album.state).map(id => catalog.photos[id]).filter((photo): photo is Photo => !!photo && photo.trashedAt === null).sort((a, b) => b.info.takenAt - a.info.takenAt);
@@ -251,10 +251,32 @@ function AlbumDialog({ album, close, save }: { album?: Album; close: () => void;
   return <Modal title={album ? 'Edit album' : 'Create a shared album'} close={close}><form onSubmit={event => { event.preventDefault(); setBusy(true); void save(title, description).catch(error => { setError(errorMessage(error)); setBusy(false); }); }}><label className="field">Album name<input autoFocus required maxLength={120} value={title} placeholder="A weekend to remember" onChange={event => setTitle(event.target.value)} /></label><label className="field">Description <span className="optional">Optional</span><textarea maxLength={1000} value={description} placeholder="The people, the place, the little things." onChange={event => setDescription(event.target.value)} rows={3} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="modal-actions"><button type="button" className="button secondary" onClick={close}>Cancel</button><button className="button primary" disabled={busy || !title.trim()}>{album ? 'Save changes' : 'Create album'}</button></div></form></Modal>;
 }
 
+function usePhotoSelection(photos: Photo[]) {
+  const [selected, setSelected] = useState(new Set<string>());
+  const anchor = useRef<string | undefined>(undefined);
+  function toggle(id: string, extend = false) {
+    const start = extend && anchor.current && selected.has(anchor.current) ? photos.findIndex(photo => photo.info.id === anchor.current) : -1;
+    if (start >= 0) {
+      const end = photos.findIndex(photo => photo.info.id === id);
+      const range = photos.slice(Math.min(start, end), Math.max(start, end) + 1);
+      setSelected(previous => new Set([...previous, ...range.map(photo => photo.info.id)]));
+    } else {
+      anchor.current = id;
+      setSelected(previous => {
+        const next = new Set(previous);
+        if (next.has(id)) next.delete(id); else next.add(id);
+        return next;
+      });
+    }
+  }
+  return { selected, setSelected, toggle };
+}
+
 function ChoosePhotos({ library, photos, close, save }: { library: BrowserLibrary; photos: Photo[]; close: () => void; save: (ids: string[]) => Promise<void> }) {
-  const [selected, setSelected] = useState(new Set<string>()); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
-  function toggle(id: string) { setSelected(previous => { const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id); return next; }); }
-  return <Modal title="Add photos from your library" wide close={close}><p className="dialog-copy">{selected.size} selected</p><div className="choose-grid photo-grid">{photos.sort((a, b) => b.info.takenAt - a.info.takenAt).map(photo => <PhotoTile key={photo.info.id} photo={photo} library={library} selected={selected.has(photo.info.id)} choosing toggle={() => toggle(photo.info.id)} open={() => toggle(photo.info.id)} />)}</div>{!photos.length && <p className="dialog-copy">Import a few photos first, then add them to this album.</p>}{error && <p className="form-error">{error}</p>}<div className="modal-actions"><button className="button secondary" onClick={close}>Cancel</button><button className="button primary" disabled={!selected.size || busy} onClick={() => { setBusy(true); void save([...selected]).catch(error => { setError(errorMessage(error)); setBusy(false); }); }}>Add {selected.size || ''} photos</button></div></Modal>;
+  const ordered = useMemo(() => [...photos].sort((a, b) => b.info.takenAt - a.info.takenAt), [photos]);
+  const { selected, toggle } = usePhotoSelection(ordered);
+  const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  return <Modal title="Add photos from your library" wide close={close}><p className="dialog-copy">{selected.size} selected</p><div className="choose-grid photo-grid">{ordered.map(photo => <PhotoTile key={photo.info.id} photo={photo} library={library} selected={selected.has(photo.info.id)} choosing toggle={extend => toggle(photo.info.id, extend)} open={() => toggle(photo.info.id)} />)}</div>{!photos.length && <p className="dialog-copy">Import a few photos first, then add them to this album.</p>}{error && <p className="form-error">{error}</p>}<div className="modal-actions"><button className="button secondary" onClick={close}>Cancel</button><button className="button primary" disabled={!selected.size || busy} onClick={() => { setBusy(true); void save([...selected]).catch(error => { setError(errorMessage(error)); setBusy(false); }); }}>Add {selected.size || ''} photos</button></div></Modal>;
 }
 
 function syncLabel(state?: SyncState) {
