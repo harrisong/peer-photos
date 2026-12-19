@@ -305,12 +305,14 @@ function ChoosePhotos({ library, photos, close, save }: { library: BrowserLibrar
   return <Modal title="Add photos from your library" wide close={close}><p className="dialog-copy">{selected.size} selected</p><div className="choose-grid photo-grid">{ordered.map(photo => <PhotoTile key={photo.info.id} photo={photo} library={library} selected={selected.has(photo.info.id)} choosing toggle={extend => toggle(photo.info.id, extend)} open={() => toggle(photo.info.id)} />)}</div>{!photos.length && <p className="dialog-copy">Import a few photos first, then add them to this album.</p>}{error && <p className="form-error">{error}</p>}<div className="modal-actions"><button className="button secondary" onClick={close}>Cancel</button><button className="button primary" disabled={!selected.size || busy} onClick={() => { setBusy(true); void save([...selected]).catch(error => { setError(errorMessage(error)); setBusy(false); }); }}>Add {selected.size || ''} photos</button></div></Modal>;
 }
 
-function syncLabel(state?: SyncState) {
+function syncLabel(state?: SyncState, localOnly = false) {
   switch (state?.phase) {
     case 'connecting': return 'Connecting…';
     case 'syncing': return 'Syncing…';
     case 'complete': return state.message.split(' · ').find(part => part.startsWith('Up to date')) ?? 'Up to date';
-    case 'error': return state.message.startsWith('Sync cancelled') ? state.message : 'Could not sync. Check your connection.';
+    case 'error':
+      if (state.message.startsWith('Sync cancelled')) return state.message;
+      return localOnly ? 'Offline Wi-Fi unavailable. Keep the host open on the same Wi-Fi and allow local-network access in Chrome or Edge.' : 'Could not sync. Check your connection.';
     default: return 'Waiting for another device';
   }
 }
@@ -321,7 +323,7 @@ function AlbumSyncStatus({ album, state }: { album: Album; state?: SyncState }) 
   const percent = transferring && state.plannedBytes ? Math.min(100, Math.floor(100 * (state.bytesSent + state.bytesReceived) / state.plannedBytes)) : undefined;
   return <span className="album-sync-note" role="status">
     {transferring && <progress className="album-sync-progress" max={100} value={percent} aria-label="Album transfer progress" />}
-    {album.trystero || album.webrtc || album.relay ? syncLabel(state) : 'Set up sharing in Add people'}
+    {album.trystero || album.webrtc || album.relay ? syncLabel(state, album.webrtc?.localOnly) : 'Set up sharing in Add people'}
     {percent !== undefined && (percent === 100 ? ' · Finalizing' : ` · ${percent}%`)}
     {showCounts && state && ` · ${state.sent} sent · ${state.received} received`}
     {showCounts && state && state.bytesReceived + state.bytesSent > 0 && ` · ${formatBytes(state.bytesReceived + state.bytesSent)}`}
