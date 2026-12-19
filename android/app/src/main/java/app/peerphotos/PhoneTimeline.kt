@@ -6,7 +6,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -112,13 +112,16 @@ private data class TimelineTile(val key: String, val date: Long, val name: Strin
                 TextButton(onClick = { addTo(album.state.id) }) { Text(album.state.title) }
             }
         } }, confirmButton = { TextButton(onClick = { choosingAlbum = false }) { Text("Cancel") } })
-    LazyVerticalGrid(GridCells.Adaptive(110.dp), contentPadding = PaddingValues(bottom = 100.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val grid = rememberLazyGridState()
+    val keys = remember(groups) { groups.values.flatten().map { it.key } }
+    val gesture = if (selectingDay) Modifier else Modifier.dragSelect(grid, keys, selected) { selected = it }
+    LazyVerticalGrid(GridCells.Adaptive(110.dp), modifier = gesture, state = grid, contentPadding = PaddingValues(bottom = 100.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         groups.forEach { (date, items) ->
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(date, Modifier.weight(1f).padding(12.dp), style = MaterialTheme.typography.titleSmall)
                     val clear = items.all { it.key in selected }
-                    TextButton(enabled = !selectingDay, onClick = {
+                    DaySelectionButton(date, clear, enabled = !selectingDay) {
                         selectingDay = true
                         scope.launch {
                             try {
@@ -137,11 +140,11 @@ private data class TimelineTile(val key: String, val date: Long, val name: Strin
                             catch (_: Exception) { error = "Could not select this day. Check photo access and try again." }
                             finally { selectingDay = false }
                         }
-                    }) { Text(if (clear) "Toggle day" else "Select day") }
+                    }
                 }
             }
             items(items, key = { it.key }) { tile ->
-                Box(Modifier.aspectRatio(1f).combinedClickable(enabled = !selectingDay, onLongClick = { toggle(tile.key) }, onClick = { if (selected.isEmpty()) opened = tile.key else toggle(tile.key) })) {
+                Box(Modifier.aspectRatio(1f).clickable(enabled = !selectingDay) { if (selected.isEmpty()) opened = tile.key else toggle(tile.key) }) {
                     AsyncImage(tile.phone?.uri ?: library.thumbnail(tile.key), tile.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     if (selected.isNotEmpty()) Checkbox(tile.key in selected, null, Modifier.align(Alignment.TopEnd))
                     if (tile.video || tile.favorite) Text(if (tile.video) "▶" else "★", Modifier.align(Alignment.BottomEnd).padding(6.dp), color = androidx.compose.ui.graphics.Color.White)

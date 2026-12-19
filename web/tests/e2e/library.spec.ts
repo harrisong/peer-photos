@@ -29,6 +29,24 @@ async function storedHash(page: Page, id: string): Promise<string | null> {
   }, id);
 }
 
+test('sidebar adapts to width and remembers the icon-only preference', async ({ page }) => {
+  await page.goto('/');
+  await page.setViewportSize({ width: 960, height: 800 });
+  const sidebar = page.locator('#library-sidebar');
+  await expect(sidebar).toHaveCSS('width', '72px');
+  await page.getByRole('button', { name: 'Expand sidebar' }).click();
+  await expect(sidebar).not.toHaveCSS('width', '72px');
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.reload();
+  await expect(sidebar).toHaveCSS('width', '72px');
+  await sidebar.getByRole('button', { name: 'Albums', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Shared albums' })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await expect(sidebar.getByText('Albums', { exact: true })).toBeVisible();
+});
+
 test('a metadata-free camera export appears on the day in its original filename', async ({ page }) => {
   await page.goto('/');
   await importPhoto(page, 'IMG_20180714_123045.png', png(81));

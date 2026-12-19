@@ -140,8 +140,10 @@ object PhonePhotos {
             }
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (photos.isEmpty() && !loading) Text("No accessible photos in this folder. Try the Android photo picker or allow more photos.", Modifier.padding(20.dp))
-            LazyVerticalGrid(GridCells.Adaptive(105.dp), Modifier.weight(1f), contentPadding = PaddingValues(bottom = 96.dp)) {
-                items(photos, key = { it.uri.toString() }) { photo ->
+            val grid = rememberLazyGridState()
+            val keys = remember(photos) { photos.map { it.uri } }
+            LazyVerticalGrid(GridCells.Adaptive(105.dp), Modifier.weight(1f).dragSelect(grid, keys, selected) { selected = it }, state = grid, contentPadding = PaddingValues(bottom = 96.dp)) {
+                items(photos, key = { it.uri }) { photo ->
                     Box(Modifier.padding(2.dp).aspectRatio(1f).clickable { selected = if (photo.uri in selected) selected - photo.uri else selected + photo.uri }) {
                         AsyncImage(photo.uri, photo.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         Checkbox(photo.uri in selected, null, Modifier.align(Alignment.TopEnd))

@@ -13,6 +13,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.activity.compose.setContent
+import app.peerphotos.core.Photo
+import app.peerphotos.core.PhotoInfo
 import androidx.compose.ui.test.printToString
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -30,6 +34,29 @@ import java.io.File
 @OptIn(ExperimentalTestApi::class)
 class PhonePhotosTest {
     @get:Rule val compose = createEmptyComposeRule()
+    @Test fun holdAndDragAddsAndRemovesARangeInThePhotoPicker() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE)
+        val photos = (0..2).map { index ->
+            Photo(PhotoInfo(Crypto.hash(byteArrayOf(index.toByte())), "Tile $index", "image/jpeg", 1, 1, 1, 1700000000000), 1700000000000)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity -> activity.setContent {
+                PhotoSelection(photos, (context.applicationContext as PeerPhotosApplication).library, {}) {}
+            } }
+            val first = compose.onNode(hasContentDescription("Tile 0"))
+            val last = compose.onNode(hasContentDescription("Tile 2"))
+            val distance = last.fetchSemanticsNode().boundsInRoot.center - first.fetchSemanticsNode().boundsInRoot.center
+            fun dragRange() = first.performTouchInput {
+                down(center); advanceEventTime(800); moveTo(center); moveBy(distance); up()
+            }
+            dragRange()
+            compose.onNodeWithText("3 selected").assertIsDisplayed()
+            dragRange()
+            compose.onNodeWithText("0 selected").assertIsDisplayed()
+        }
+    }
     @Test fun importsVideoAndDeletingAlbumKeepsTheOriginal() {
         val instrumentation = InstrumentationRegistry.getInstrumentation(); val context = instrumentation.targetContext
         val bytes = android.util.Base64.decode(instrumentation.context.assets.open("clip.mp4.base64").bufferedReader().use { it.readText() }, android.util.Base64.DEFAULT)
@@ -78,7 +105,7 @@ class PhonePhotosTest {
                 val app = context.applicationContext as PeerPhotosApplication
                 assertFalse(app.library.state.value.photos.containsKey(Crypto.hash(bytes)))
                 compose.onNodeWithText("Search photos, captions, dates, albums").performTextInput(name)
-                compose.onNodeWithText("Select day").performClick()
+                compose.onNode(hasContentDescription("Select day:", substring = true)).performClick()
                 compose.onNodeWithText("1 selected").assertIsDisplayed()
                 compose.onNodeWithText("Add to album").performClick()
                 compose.onNodeWithText("Create new album").assertIsDisplayed()

@@ -495,15 +495,17 @@ private fun albumSyncLabel(status: String?): String {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.systemBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = dismiss) { Text("Cancel") }; Text("${selection.size} selected", Modifier.weight(1f)); Button(enabled = selection.isNotEmpty(), onClick = { confirm(selection) }) { Text(action) } }
-                LazyVerticalGrid(GridCells.Adaptive(100.dp)) {
+                val grid = rememberLazyGridState()
+                val keys = remember(days) { days.values.flatten().map { it.info.id } }
+                LazyVerticalGrid(GridCells.Adaptive(100.dp), Modifier.dragSelect(grid, keys, selection) { selection = it }, state = grid) {
                     days.forEach { (date, group) ->
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             val ids = group.map { it.info.id }
                             val all = selection.containsAll(ids)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(date, Modifier.weight(1f).padding(12.dp))
-                                TextButton(onClick = { selection = if (all) selection - ids.toSet() else selection + ids }) {
-                                    Text(if (all) "Clear day" else "Select day")
+                                DaySelectionButton(date, all) {
+                                    selection = if (all) selection - ids.toSet() else selection + ids
                                 }
                             }
                         }
@@ -563,11 +565,22 @@ private fun albumSyncLabel(status: String?): String {
                     IconButton(onClick = { addToAlbum = true }) { Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, "Add to album") }
                     IconButton(onClick = { info = true }) { Icon(Icons.Outlined.Info, "Photo details") }
                     IconButton(onClick = { work { library.changePhoto(photo.info.id) { it.copy(archived = !it.archived) } }; dismiss() }) { Icon(Icons.Outlined.Archive, "Toggle archive") }
-                    IconButton(onClick = { deleting = true }) { Icon(Icons.Outlined.DeleteOutline, "Move to trash") }
+                    Box {
+                        var removalMenu by remember(photo.info.id) { mutableStateOf(false) }
+                        val localAction = if (photo.trashedAt == null) "Move to trash" else "Delete permanently"
+                        IconButton(onClick = { if (albumId == null) deleting = true else removalMenu = true }) {
+                            Icon(Icons.Outlined.DeleteOutline, if (albumId == null) localAction else "Removal options")
+                        }
+                        if (albumId != null) DropdownMenu(expanded = removalMenu, onDismissRequest = { removalMenu = false }) {
+                            DropdownMenuItem(text = { Text("Remove from this album") }, onClick = {
+                                removalMenu = false; work { library.changeMembership(albumId, setOf(photo.info.id), false) }; dismiss()
+                            })
+                            DropdownMenuItem(text = { Text(localAction) }, onClick = { removalMenu = false; deleting = true })
+                            DropdownMenuItem(text = { Text("Delete for everyone", color = MaterialTheme.colorScheme.error) }, onClick = { removalMenu = false; deletingEveryone = true })
+                        }
+                    }
                 }
                 if (photo.trashedAt != null) TextButton(onClick = { work { library.changePhoto(photo.info.id) { it.copy(trashedAt = null) } }; dismiss() }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Restore photo") }
-                if (albumId != null) TextButton(onClick = { work { library.changeMembership(albumId, setOf(photo.info.id), false) }; dismiss() }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Remove from this album") }
-                if (albumId != null) TextButton(onClick = { deletingEveryone = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Delete for everyone", color = MaterialTheme.colorScheme.error) }
             }
         }
     }

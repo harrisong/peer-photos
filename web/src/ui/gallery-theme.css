@@ -27,6 +27,19 @@
 
 
 .sidebar-bottom { padding-top: 22px; }
+.sidebar-toggle { display: none; }
+@media (min-width: 761px) {
+  .sidebar-toggle { display: inline-flex; }
+  .compact-sidebar .sidebar { width: 72px; padding-inline: 10px; }
+  .compact-sidebar .main { margin-left: 72px; width: calc(100% - 72px); }
+  .compact-sidebar .brand, .compact-sidebar .nav-item, .compact-sidebar .storage-shortcut { justify-content: center; padding-inline: 0; }
+  .compact-sidebar .brand span, .compact-sidebar .nav-label, .compact-sidebar .nav-item span,
+  .compact-sidebar .nav-item small, .compact-sidebar .storage-shortcut span, .compact-sidebar .storage-shortcut svg:last-child { display: none; }
+  .compact-sidebar nav { margin-top: 30px; }
+  .compact-sidebar .nav-divider { margin-inline: 6px; }
+  .compact-sidebar .toast { left: calc(50% + 36px); }
+  .compact-sidebar .drop-overlay { left: 87px; }
+}
 .topbar { background: var(--bg); }
 .search { background: var(--surface); border-color: var(--line); border-radius: 24px; }
 .search:focus-within { border-color: var(--primary); }
@@ -45,6 +58,7 @@
 .button { border-radius: 24px; }
 .photo-grid { gap: clamp(5px, .75vw, 12px); }
 .photo-tile, .album-card { border-radius: 12px; }
+.album-card > .album-sync-note { display: block; margin-top: 4px; }
 .date-group h2 span { color: var(--muted); border: 1px solid var(--line); padding: 2px 7px; border-radius: 15px; }
 .empty { max-width: none; border: 1px solid var(--line); border-radius: 18px; background: radial-gradient(ellipse at top, var(--primary-soft), transparent 70%), var(--surface); }
 .empty-art .orbit { display: none; }

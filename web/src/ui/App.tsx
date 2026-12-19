@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
-import { MapPin, ScanFace } from 'lucide-react';
+import { MapPin, PanelLeftClose, PanelLeftOpen, ScanFace } from 'lucide-react';
 import { Album as AlbumIcon, Archive, ArrowDownToLine, ArrowLeft, ArrowRight, Check, CheckCircle2, ChevronLeft, ChevronRight, CircleHelp, Copy, Download, Ellipsis, FolderDown, FolderPlus, HardDrive, ImagePlus, Images, Info, Laptop, Link2, LoaderCircle, LockKeyhole, Menu, Pencil, Plus, Search, ShieldCheck, Smartphone, Star, Trash2, Upload, Users, Wifi, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { activeIds, errorMessage, formatBytes, limited, type Album, type Catalog, type Invitation, type Photo, type RelayConfig } from '../core/models';
 import { invitationLink, parseInvitation } from '../core/invitations';
@@ -51,6 +51,25 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
   const [dialog, setDialog] = useState<Dialog>(); const [notice, setNotice] = useState<Notice>();
   const openPhoto = useCallback((id: string, ids?: string[]) => { setDialog(undefined); setViewer(id); setViewerIds(ids); }, []);
   const [task, setTask] = useState(''); const [dragging, setDragging] = useState(false); const [navigation, setNavigation] = useState(false);
+  const [sidebarPreference, setSidebarPreference] = useState<boolean | null>(() => {
+    try {
+      const saved = localStorage.getItem('peerphotos-sidebar');
+      return saved === 'compact' ? true : saved === 'expanded' ? false : null;
+    } catch { return null; }
+  });
+  const [narrowLayout, setNarrowLayout] = useState(() => matchMedia('(max-width: 1120px)').matches);
+  useEffect(() => {
+    const media = matchMedia('(max-width: 1120px)');
+    const resize = () => setNarrowLayout(media.matches);
+    media.addEventListener('change', resize);
+    return () => media.removeEventListener('change', resize);
+  }, []);
+  const compactSidebar = sidebarPreference ?? narrowLayout;
+  const toggleLabel = compactSidebar ? 'Expand sidebar' : 'Collapse sidebar';
+  function toggleSidebar() {
+    setSidebarPreference(!compactSidebar);
+    try { localStorage.setItem('peerphotos-sidebar', compactSidebar ? 'expanded' : 'compact'); } catch { /* Session preference still applies. */ }
+  }
   const fileInput = useRef<HTMLInputElement>(null); const importAlbum = useRef<string | undefined>(undefined);
   const album = albumId ? catalog.albums[albumId] : undefined;
   const totalBytes = Object.values(catalog.photos).reduce((sum, photo) => sum + photo.info.size, 0);
@@ -107,9 +126,9 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
   function toggle(id: string) { setSelected(previous => { const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id); return next; }); }
   const title = album?.state.title ?? ({ photos: 'Your photos', albums: 'Shared albums', favorites: 'Favorites', archive: 'Archive', trash: 'Trash', storage: 'Storage', places: 'Places', people: 'People' } satisfies Record<Tab, string>)[tab];
 
-  return <div className="app-layout">
-    <aside className={`sidebar ${navigation ? 'open' : ''}`}>
-      <a className="brand" href={import.meta.env.BASE_URL} onClick={event => { event.preventDefault(); navigate('photos'); }}><BrandMark />PeerPhotos</a>
+  return <div className={`app-layout${compactSidebar ? ' compact-sidebar' : ''}`}>
+    <aside id="library-sidebar" className={`sidebar ${navigation ? 'open' : ''}`}>
+      <a className="brand" aria-label="PeerPhotos" title="PeerPhotos" href={import.meta.env.BASE_URL} onClick={event => { event.preventDefault(); navigate('photos'); }}><BrandMark /><span>PeerPhotos</span></a>
       <div className="nav-label">YOUR LIBRARY</div>
       <nav aria-label="Main navigation">
         <NavItem active={tab === 'photos'} icon={<Images />} label="Photos" onClick={() => navigate('photos')} />
@@ -122,12 +141,15 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
         <NavItem active={tab === 'trash'} icon={<Trash2 />} label="Trash" onClick={() => navigate('trash')} />
       </nav>
       <div className="sidebar-bottom">
-        <button className={`storage-shortcut ${tab === 'storage' ? 'active' : ''}`} onClick={() => navigate('storage')}><HardDrive size={20} /><span><strong>Stored on this laptop</strong><small>{formatBytes(totalBytes)} · {Object.keys(catalog.photos).length} originals</small></span><ChevronRight size={16} /></button>
+        <button aria-label="Storage" title="Storage" className={`storage-shortcut ${tab === 'storage' ? 'active' : ''}`} onClick={() => navigate('storage')}><HardDrive size={20} /><span><strong>Stored on this laptop</strong><small>{formatBytes(totalBytes)} · {Object.keys(catalog.photos).length} originals</small></span><ChevronRight size={16} /></button>
       </div>
     </aside>
     {navigation && <button className="nav-backdrop" aria-label="Close navigation" onClick={() => setNavigation(false)} />}
     <main className="main" onDragOver={event => { if (Array.from(event.dataTransfer.types).includes('Files')) { event.preventDefault(); setDragging(true); } }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }} onDrop={event => { event.preventDefault(); setDragging(false); void importFiles(Array.from(event.dataTransfer.files), albumId); }}>
       <header className="topbar">
+        <button className="icon-button sidebar-toggle" aria-controls="library-sidebar" aria-expanded={!compactSidebar} aria-label={toggleLabel} title={toggleLabel} onClick={toggleSidebar}>
+          {compactSidebar ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
+        </button>
         <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setNavigation(true)}><Menu /></button>
         <div className="search"><Search size={19} /><input aria-label="Search photos" placeholder="Search your photos, captions, dates, albums" value={query} onChange={event => { setQuery(event.target.value); if (!gallery) { setTab('photos'); setAlbumId(undefined); } }} />{query && <button className="icon-button" aria-label="Clear search" onClick={() => setQuery('')}><X size={17} /></button>}</div>
         <button className="top-join button subtle" onClick={() => setDialog({ kind: 'join' })}><Link2 size={18} />Join album</button>
@@ -183,7 +205,7 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
   </div>;
 }
 
-function NavItem({ active, icon, label, count, trailing, onClick }: { active: boolean; icon: ReactNode; label: string; count?: number; trailing?: ReactNode; onClick: () => void }) { return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick} aria-current={active ? 'page' : undefined}>{icon}<span>{label}</span>{!!count && <small>{count}</small>}{trailing}</button>; }
+function NavItem({ active, icon, label, count, trailing, onClick }: { active: boolean; icon: ReactNode; label: string; count?: number; trailing?: ReactNode; onClick: () => void }) { return <button aria-label={label} title={label} className={`nav-item ${active ? 'active' : ''}`} onClick={onClick} aria-current={active ? 'page' : undefined}>{icon}<span>{label}</span>{!!count && <small>{count}</small>}{trailing}</button>; }
 
 function JoinDialog({ library, initial, close, joined }: { library: BrowserLibrary; initial: string; close: () => void; joined: (id: string) => void }) {
   const [link, setLink] = useState(initial); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
