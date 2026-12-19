@@ -139,6 +139,27 @@ test('Turkish photo search preserves dotted and dotless I when folding accents',
   } finally { await context.close(); }
 });
 
+test('editing a caption out of search results does not reopen the viewer on a later search', async ({ page }) => {
+  await page.goto('/');
+  await importPhoto(page, 'Caption.png', png(153, 48, 48));
+  const tile = page.getByRole('button', { name: 'View Caption.png' });
+  const search = page.getByRole('textbox', { name: 'Search photos' });
+  async function editCaption(value: string) {
+    await tile.click();
+    await page.getByRole('button', { name: 'Photo details', exact: true }).click();
+    await page.getByPlaceholder('A little more about this moment').fill(value);
+    await page.getByRole('button', { name: 'Save caption' }).click();
+  }
+  await editCaption('Québec winter walk');
+  await page.getByRole('button', { name: 'Close dialog' }).click();
+  await search.fill('walk quebec');
+  await editCaption('Spring picnic');
+  await expect(page.getByRole('heading', { name: 'No matching photos' })).toBeVisible();
+  await search.fill('picnic spring');
+  await expect(tile).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
 test('local import, album persistence, favorites, search, and original download', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');

@@ -107,6 +107,11 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
       return visible && terms.every(term => searchIndex.get(photo.info.id)?.includes(term));
     }).sort((a, b) => b.info.takenAt - a.info.takenAt || a.info.id.localeCompare(b.info.id));
   }, [catalog.photos, album, tab, query, searchIndex]);
+  useEffect(() => {
+    if (viewer && !shown.some(photo => photo.info.id === viewer)) {
+      setViewer(undefined); setViewerIds(undefined);
+    }
+  }, [viewer, shown]);
   const { selected, setSelected, toggle } = usePhotoSelection(shown);
   const groups = useMemo(() => {
     const groups = new Map<string, Photo[]>();
