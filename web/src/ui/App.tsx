@@ -324,7 +324,7 @@ function AlbumSyncStatus({ album, state }: { album: Album; state?: SyncState }) 
 }
 
 function normalizeSearch(value: string): string {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase();
+  return value.toLocaleLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 }
 
 function localDateValue(timestamp: number): string {

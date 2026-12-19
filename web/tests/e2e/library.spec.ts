@@ -132,6 +132,20 @@ test('using arrow keys in a focused video does not navigate to another original'
   await expect(dialog).toBeVisible();
 });
 
+test('Turkish photo search preserves dotted and dotless I when folding accents', async ({ browser }) => {
+  const context = await browser.newContext({ locale: 'tr-TR' });
+  try {
+    const page = await context.newPage(); await page.goto('/');
+    await importPhoto(page, 'İstanbul.png', png(56));
+    await importPhoto(page, 'Isparta.png', png(57));
+    const search = page.getByRole('textbox', { name: 'Search photos' });
+    await search.fill('istanbul');
+    await expect(page.getByRole('button', { name: 'View İstanbul.png' })).toBeVisible();
+    await search.fill('ısparta');
+    await expect(page.getByRole('button', { name: 'View Isparta.png' })).toBeVisible();
+  } finally { await context.close(); }
+});
+
 test('local import, album persistence, favorites, search, and original download', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
