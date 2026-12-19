@@ -45,6 +45,15 @@ test('a local name for zero-degree coordinates persists, can be renamed, and can
   await page.getByLabel('Place name', { exact: true }).fill('Equator trip');
   await page.getByRole('button', { name: 'Save name' }).click();
   await expect(page.getByRole('heading', { name: 'Equator trip' })).toBeVisible();
+  await page.getByRole('button', { name: 'Rename place', exact: true }).click();
+  await page.getByLabel('Place name', { exact: true }).fill('Café Equator trip');
+  await page.getByRole('button', { name: 'Save name' }).click();
+  await page.getByRole('button', { name: 'Photos', exact: true }).click();
+  const search = page.getByRole('textbox', { name: 'Search photos' });
+  await search.fill('  PHOTO   trip cafe  ');
+  await expect(page.getByRole('button', { name: 'View Equator.jpg' })).toBeVisible();
+  await search.fill('video cafe');
+  await expect(page.getByRole('heading', { name: 'No matching photos' })).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name: 'Places', exact: true }).click();
   await page.getByRole('button', { name: /Equator trip/ }).click();

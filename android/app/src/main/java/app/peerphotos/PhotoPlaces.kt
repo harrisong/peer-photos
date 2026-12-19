@@ -35,7 +35,7 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 
-private fun placeKey(point: GeoPoint, names: Map<String, String>): String {
+internal fun placeKey(point: GeoPoint, names: Map<String, String>): String {
     var key = "%.6f,%.6f".format(Locale.ROOT, point.latitude, point.longitude)
     var nearest = 5000f
     val distance = FloatArray(1)

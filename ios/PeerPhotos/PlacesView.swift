@@ -1,6 +1,18 @@
 import SwiftUI
 import MapKit
 
+func nearestPlaceKey(_ anchor: CLLocation, names: [String: String]) -> String {
+    var nearest: CLLocationDistance = 5000
+    var key = String(format: "%.6f,%.6f", locale: Locale(identifier: "en_US_POSIX"), anchor.coordinate.latitude, anchor.coordinate.longitude)
+    for candidate in names.keys.sorted() {
+        let parts = candidate.split(separator: ",")
+        guard parts.count == 2, let lat = Double(parts[0]), let lon = Double(parts[1]) else { continue }
+        let distance = anchor.distance(from: CLLocation(latitude: lat, longitude: lon))
+        if distance <= nearest { nearest = distance; key = candidate }
+    }
+    return key
+}
+
 struct PlacesView: View {
     @EnvironmentObject var library: Library
     var photoIDs: [String]? = nil
@@ -33,17 +45,7 @@ struct PlacesView: View {
         }
         return groups
     }
-    private func placeKey(_ anchor: CLLocation) -> String {
-        var nearest: CLLocationDistance = 5000
-        var key = String(format: "%.6f,%.6f", locale: Locale(identifier: "en_US_POSIX"), anchor.coordinate.latitude, anchor.coordinate.longitude)
-        for candidate in (library.catalog.placeNames ?? [:]).keys.sorted() {
-            let parts = candidate.split(separator: ",")
-            guard parts.count == 2, let lat = Double(parts[0]), let lon = Double(parts[1]) else { continue }
-            let distance = anchor.distance(from: CLLocation(latitude: lat, longitude: lon))
-            if distance <= nearest { nearest = distance; key = candidate }
-        }
-        return key
-    }
+    private func placeKey(_ anchor: CLLocation) -> String { nearestPlaceKey(anchor, names: library.catalog.placeNames ?? [:]) }
     private var selectedKey: String? {
         photos.first?.insights?.location.map { placeKey(CLLocation(latitude: $0.latitude, longitude: $0.longitude)) }
     }

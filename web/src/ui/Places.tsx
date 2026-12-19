@@ -7,17 +7,7 @@ import { validLocation } from '../storage/insights';
 import { Modal, PhotoImage } from './components';
 import type { BrowserLibrary } from '../storage/library';
 
-function nearestName(anchor: L.LatLng, names: Record<string, string>) {
-  let key = `${anchor.lat.toFixed(6)},${anchor.lng.toFixed(6)}`;
-  let nearest = 5000;
-  for (const candidate of Object.keys(names).sort()) {
-    const [lat, lng] = candidate.split(',').map(Number);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-    const distance = anchor.distanceTo(L.latLng(lat!, lng!));
-    if (distance <= nearest) { nearest = distance; key = candidate; }
-  }
-  return { key, name: names[key] };
-}
+import { nearestPlace } from '../core/place-name';
 
 export function PlaceGroups({ photos, library, open, create }: {
   photos: Photo[]; library: BrowserLibrary; open: (id: string, ids: string[]) => void; create: (ids: string[]) => void;
@@ -40,7 +30,7 @@ export function PlaceGroups({ photos, library, open, create }: {
   const place = groups.find(group => group.photos[0]!.info.id === selected);
   if (place) {
     const ids = place.photos.map(photo => photo.info.id);
-    const location = nearestName(place.anchor, names);
+    const location = nearestPlace(place.photos[0]!.insights!.location!, names);
     return <section><h2>{location.name || `${place.anchor.lat.toFixed(3)}, ${place.anchor.lng.toFixed(3)}`}</h2><div className="heading-actions">
       <button className="button secondary" onClick={() => setSelected(undefined)}>All places</button>
       <button className="button secondary" onClick={() => { setName(location.name ?? ''); setError(''); setEditing(true); }}>{location.name ? 'Rename place' : 'Name place'}</button>
@@ -58,7 +48,7 @@ export function PlaceGroups({ photos, library, open, create }: {
     const cover = photos[0]!;
     return <button className="album-card" key={cover.info.id} onClick={() => setSelected(cover.info.id)}>
       <div className="album-cover"><PhotoImage photo={cover} library={library} /></div>
-      <strong>{nearestName(anchor, names).name || `${anchor.lat.toFixed(3)}, ${anchor.lng.toFixed(3)}`}</strong><span>{new Date(cover.info.takenAt).toLocaleDateString()} · {photos.length} photos</span>
+      <strong>{nearestPlace(cover.insights!.location!, names).name || `${anchor.lat.toFixed(3)}, ${anchor.lng.toFixed(3)}`}</strong><span>{new Date(cover.info.takenAt).toLocaleDateString()} · {photos.length} photos</span>
     </button>;
   })}</div>;
 }
@@ -92,7 +82,7 @@ export default function Places({ photos, open, names }: { photos: Photo[]; names
     const points: L.LatLngTuple[] = [];
     for (const photo of located) {
       const location = photo.insights!.location!; const point: L.LatLngTuple = [location.latitude, location.longitude]; points.push(point);
-      const content = document.createElement('div'); const title = document.createElement('strong'); title.textContent = nearestName(L.latLng(point), names).name ?? photo.info.fileName;
+      const content = document.createElement('div'); const title = document.createElement('strong'); title.textContent = nearestPlace(location, names).name ?? photo.info.fileName;
       const coordinates = document.createElement('p'); coordinates.textContent = `${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}${location.altitude === undefined ? '' : ` · ${Math.round(location.altitude)} m`}`;
       const button = document.createElement('button'); button.textContent = 'Open photo'; button.className = 'button secondary'; button.onclick = () => open(photo.info.id);
       content.append(title, coordinates, button);

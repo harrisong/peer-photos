@@ -57,10 +57,13 @@ struct PhoneTimeline<SavedTile: View>: View {
 
     private var items: [TimelineItem] {
         let linked = Set(library.catalog.photos.values.compactMap(\.deviceAssetID))
+        let terms = photoSearchTerms(query)
         let devices = phone.assets.filter { asset in
             guard !linked.contains(asset.localIdentifier) else { return false }
-            if query.isEmpty { return true }
-            return asset.creationDate?.formatted(date: .long, time: .omitted).localizedCaseInsensitiveContains(query) == true || phone.filenames[asset.localIdentifier]?.localizedCaseInsensitiveContains(query) == true
+            if terms.isEmpty { return true }
+            let text = photoSearchText([phone.filenames[asset.localIdentifier] ?? "", asset.creationDate?.formatted(date: .long, time: .omitted) ?? "",
+                asset.creationDate.map(photoSearchDay) ?? "", asset.mediaType == .video ? "video" : "photo image"].joined(separator: " "))
+            return terms.allSatisfy { text.contains($0) }
         }
         return (devices.map(TimelineItem.device) + saved.map(TimelineItem.saved)).sorted { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
     }

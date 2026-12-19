@@ -229,9 +229,21 @@ private val appTypography = Typography().let { defaults ->
     LaunchedEffect(incoming) { if (incoming != null) { linkText = incoming; joinDialog = true; consumeLink() } }
     val album = albumId?.let { catalog.albums[it] }
     val activeAlbumIds = remember(album?.state?.entries) { album?.state?.activeIds() }
-    val photos = remember(catalog.photos, activeAlbumIds, collection, query,
-        catalog.albums.takeIf { query.isNotBlank() }, catalog.people.takeIf { query.isNotBlank() }, Locale.getDefault()) {
-        val dates = DateFormat.getDateInstance()
+    val terms = remember(query) { searchTerms(query) }
+    val searchIndex = remember(catalog.photos, catalog.albums, catalog.people, catalog.placeNames, terms.isNotEmpty(), Locale.getDefault()) {
+        if (terms.isEmpty()) emptyMap() else {
+            val dates = DateFormat.getDateInstance(DateFormat.LONG)
+            val albumsByPhoto = mutableMapOf<String, MutableList<String>>()
+            for (item in catalog.albums.values) for (id in item.state.activeIds()) albumsByPhoto.getOrPut(id) { mutableListOf() }.add(item.state.title)
+            catalog.photos.mapValues { (id, photo) ->
+                val place = photo.insights?.location?.takeIf { catalog.placeNames.isNotEmpty() }?.let { catalog.placeNames[placeKey(it, catalog.placeNames)] }
+                val people = photo.faceIndex?.faces.orEmpty().mapNotNull { catalog.people[it.personId]?.name }
+                searchText(listOfNotNull(photo.info.fileName, photo.info.caption, dates.format(Date(photo.info.takenAt)), searchDay(photo.info.takenAt),
+                    if (photo.info.isVideo) "video" else "photo image", place, albumsByPhoto[id]?.joinToString(" "), people.joinToString(" ")).joinToString(" "))
+            }
+        }
+    }
+    val photos = remember(catalog.photos, activeAlbumIds, collection, terms, searchIndex) {
         catalog.photos.values.filter { photo ->
             val matchesCollection = if (activeAlbumIds != null) photo.trashedAt == null && photo.info.id in activeAlbumIds else when (collection) {
                 "Favorites" -> photo.favorite && photo.trashedAt == null
@@ -239,9 +251,7 @@ private val appTypography = Typography().let { defaults ->
                 "Trash" -> photo.trashedAt != null
                 else -> photo.trashedAt == null && !photo.archived
             }
-            matchesCollection && (query.isBlank() || listOf(photo.info.fileName, photo.info.caption, dates.format(Date(photo.info.takenAt)),
-                catalog.albums.values.filter { it.state.entries[photo.info.id]?.let { entry -> entry.present && !entry.purged } == true }.joinToString { it.state.title },
-                photo.faceIndex?.faces.orEmpty().mapNotNull { catalog.people[it.personId]?.name }.joinToString(" ")).any { it.contains(query, ignoreCase = true) })
+            matchesCollection && terms.all { searchIndex[photo.info.id]?.contains(it) == true }
         }.sortedByDescending { it.info.takenAt }
     }
 

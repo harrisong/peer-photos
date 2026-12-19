@@ -59,7 +59,10 @@ private data class TimelineTile(val key: String, val date: Long, val name: Strin
     val tiles = remember(saved, devices, allowed, query, catalog.photos) {
         val linked = catalog.photos.values.mapNotNull { it.deviceUri }.toSet()
         val originals = saved.map { TimelineTile(it.info.id, it.info.takenAt, it.info.caption.ifBlank { it.info.fileName }, it.info.isVideo, favorite = it.favorite) }
-        val local = if (!allowed) emptyList() else devices.filter { it.uri.toString() !in linked && (query.isBlank() || it.name.contains(query, true) || dateFormat.format(Date(it.takenAt)).contains(query, true)) }
+        val terms = searchTerms(query)
+        val local = if (!allowed) emptyList() else devices.filter { photo ->
+            photo.uri.toString() !in linked && (terms.isEmpty() || searchText("${photo.name} ${dateFormat.format(Date(photo.takenAt))} ${searchDay(photo.takenAt)} ${if (photo.video) "video" else "photo image"}").let { text -> terms.all { it in text } })
+        }
         (originals + local.map { TimelineTile(it.uri.toString(), it.takenAt, it.name, it.video, it) }).sortedByDescending { it.date }
     }
     var opened by remember { mutableStateOf<String?>(null) }

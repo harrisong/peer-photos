@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreLocation
 import PhotosUI
 import Photos
 import UniformTypeIdentifiers
@@ -30,6 +31,15 @@ struct RootView: View {
 
 enum PhotoCollection: String { case all = "All photos", favorites = "Favorites", archive = "Archive", trash = "Trash" }
 
+func photoSearchText(_ value: String) -> String {
+    value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current).lowercased()
+}
+func photoSearchTerms(_ query: String) -> [String] { photoSearchText(query).split(whereSeparator: \.isWhitespace).map(String.init) }
+func photoSearchDay(_ date: Date) -> String {
+    let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
+    return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+}
+
 private struct LibrarySearch: ViewModifier {
     @Binding var query: String
     var enabled: Bool
@@ -59,19 +69,28 @@ struct GalleryView: View {
     @State private var error: String?
     private var album: Album? { albumID.flatMap { library.catalog.albums[$0] } }
     private var photos: [Photo] {
-        library.catalog.photos.values.filter { photo in
+        let terms = photoSearchTerms(query)
+        let active = album?.state.activeIDs
+        return library.catalog.photos.values.filter { photo in
             let visible: Bool
-            if let album { visible = photo.trashedAt == nil && album.state.activeIDs.contains(photo.id) }
+            if let active { visible = photo.trashedAt == nil && active.contains(photo.id) }
             else { switch collection {
             case .all: visible = photo.trashedAt == nil && !photo.archived
             case .favorites: visible = photo.trashedAt == nil && photo.favorite
             case .archive: visible = photo.trashedAt == nil && photo.archived
             case .trash: visible = photo.trashedAt != nil
             } }
-            let albumNames = library.catalog.albums.values.filter { $0.state.activeIDs.contains(photo.id) }.map(\.state.title).joined(separator: " ")
+            guard visible && !terms.isEmpty else { return visible }
+            let albumNames = library.catalog.albums.values.filter { $0.state.entries[photo.id]?.present == true && $0.state.entries[photo.id]?.purged != true }.map(\.state.title).joined(separator: " ")
             let people = (photo.faceIndex?.faces ?? []).compactMap { library.catalog.people?[$0.personId]?.name }.joined(separator: " ")
-            let haystack = "\(photo.info.fileName) \(photo.info.caption) \(photoDate(photo.info.takenAt).formatted(date: .long, time: .omitted)) \(albumNames) \(people)"
-            return visible && (query.isEmpty || haystack.localizedCaseInsensitiveContains(query))
+            let date = photoDate(photo.info.takenAt)
+            let place = photo.insights?.location.flatMap { point -> String? in
+                guard let names = library.catalog.placeNames, !names.isEmpty else { return nil }
+                return names[nearestPlaceKey(CLLocation(latitude: point.latitude, longitude: point.longitude), names: names)]
+            }
+            let text = photoSearchText([photo.info.fileName, photo.info.caption, date.formatted(date: .long, time: .omitted), photoSearchDay(date),
+                photo.info.isVideo ? "video" : "photo image", albumNames, people, place ?? ""].joined(separator: " "))
+            return terms.allSatisfy { text.contains($0) }
         }.sorted { $0.info.takenAt > $1.info.takenAt }
     }
     private var groups: [(Date, [Photo])] {
