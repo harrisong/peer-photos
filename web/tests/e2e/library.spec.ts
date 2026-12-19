@@ -60,7 +60,7 @@ test('local import, album persistence, favorites, search, and original download'
   const albumCard = page.getByRole('button', { name: /Laptop memories/ });
   await expect(albumCard.getByRole('status')).toBeVisible();
   await albumCard.click();
-  await page.getByRole('button', { name: 'Choose saved photos', exact: true }).click();
+  await page.getByRole('button', { name: 'Add photos from library', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Select Laptop-memory.png' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Add 1 photos' }).click();
   await expect(page.getByRole('dialog')).not.toBeVisible();
@@ -87,7 +87,7 @@ test('add more than fifty device photos directly to a shared album', async ({ pa
   await dialog.getByLabel('Album name').fill('Trip');
   await dialog.getByRole('button', { name: 'Create album' }).click();
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Add photos to album' }).click();
+  await page.getByRole('button', { name: 'Add photos from device' }).click();
   await (await chooser).setFiles(Array.from({ length: 51 }, (_, i) => ({ name: `Trip-${i}.png`, mimeType: 'image/png', buffer: png(i + 1, 32, 32) })));
   await expect(page.getByRole('button', { name: /^View Trip-\d+\.png$/ })).toHaveCount(51);
 });
