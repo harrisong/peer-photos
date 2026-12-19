@@ -7,11 +7,12 @@ function validTimestamp(value: number): number | undefined {
 // Camera-generated names are useful for exports that strip EXIF. Do not infer
 // dates from arbitrary numbers in a user-supplied title.
 export function cameraFilenameDate(name: string): number | undefined {
-  const match = /^(IMG|VID|PXL|Screenshot)[_-](\d{4})-?(\d{2})-?(\d{2})[_-](\d{2})[.-]?(\d{2})[.-]?(\d{2})(?:\d{3})?(?=[._-]|$)/i.exec(name);
+  const match = /^(IMG|VID|PXL|Screenshot)[_-](\d{4})-?(\d{2})-?(\d{2})[_-](\d{2})[.-]?(\d{2})[.-]?(\d{2})(\d{3})?(?=[._-]|$)/i.exec(name);
   if (!match) return;
   const [year, month, day, hour, minute, second] = match.slice(2).map(Number) as [number, number, number, number, number, number];
   const utc = match[1]!.toUpperCase() === 'PXL';
-  const date = new Date(utc ? Date.UTC(year, month - 1, day, hour, minute, second) : new Date(year, month - 1, day, hour, minute, second).getTime());
+  const millis = Number(match[8] ?? 0);
+  const date = utc ? new Date(Date.UTC(year, month - 1, day, hour, minute, second, millis)) : new Date(year, month - 1, day, hour, minute, second, millis);
   if (year < 1970 || month < 1 || month > 12 || day !== (utc ? date.getUTCDate() : date.getDate()) || hour > 23 || minute > 59 || second > 59) return;
   return date.getTime();
 }
