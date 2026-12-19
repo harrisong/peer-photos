@@ -255,7 +255,7 @@ private val appTypography = Typography().let { defaults ->
             else if (tab == 1) ExtendedFloatingActionButton(onClick = { newAlbum = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("New album") })
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding).padding(top = 16.dp)) {
             if (importing) LinearProgressIndicator(Modifier.fillMaxWidth())
             when {
                 album == null && tab == 0 && collection == "People" -> PeopleScreen(catalog, library) { id, ids -> viewer = id; viewerIds = ids }
