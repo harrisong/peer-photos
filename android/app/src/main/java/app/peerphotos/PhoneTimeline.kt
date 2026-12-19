@@ -25,8 +25,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
-import java.time.Instant
-import java.time.ZoneId
 import java.util.Date
 
 private data class TimelineTile(val key: String, val date: Long, val name: String, val video: Boolean, val phone: PhonePhoto? = null, val favorite: Boolean = false)
@@ -109,17 +107,7 @@ private data class TimelineTile(val key: String, val date: Long, val name: Strin
     val grid = rememberLazyGridState()
     val keys = remember(groups) { groups.values.flatten().map { it.key } }
     val gesture = Modifier.dragSelect(grid, keys, selected) { selected = it }
-    val months = remember(groups) {
-        val zone = ZoneId.systemDefault()
-        buildList<TimelineMonth> {
-            var index = 0
-            for (items in groups.values) {
-                val month = java.time.YearMonth.from(Instant.ofEpochMilli(items.first().date).atZone(zone))
-                if (lastOrNull()?.month != month) add(TimelineMonth(month, index))
-                index += 1 + items.size // Each day has a header in the lazy grid.
-            }
-        }
-    }
+    val months = remember(groups) { timelineMonths(groups.values) { it.date } }
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(GridCells.Adaptive(110.dp), modifier = gesture, state = grid, contentPadding = PaddingValues(bottom = 100.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             groups.forEach { (date, items) ->

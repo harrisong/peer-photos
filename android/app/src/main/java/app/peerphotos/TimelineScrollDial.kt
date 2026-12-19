@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import java.time.Instant
+import java.time.ZoneId
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -24,6 +26,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal data class TimelineMonth(val month: YearMonth, val index: Int)
+
+internal fun <T> timelineMonths(days: Collection<List<T>>, takenAt: (T) -> Long): List<TimelineMonth> {
+    val zone = ZoneId.systemDefault()
+    return buildList {
+        var index = 0
+        for (items in days) {
+            val month = YearMonth.from(Instant.ofEpochMilli(takenAt(items.first())).atZone(zone))
+            if (lastOrNull()?.month != month) add(TimelineMonth(month, index))
+            index += 1 + items.size // Each day begins with a full-width grid header.
+        }
+    }
+}
 
 @Composable internal fun TimelineScrollDial(grid: LazyGridState, months: List<TimelineMonth>, modifier: Modifier = Modifier) {
     if (months.size < 2) return

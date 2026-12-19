@@ -13,12 +13,39 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import java.time.YearMonth
+import java.time.ZoneId
+import app.peerphotos.core.Photo
+import app.peerphotos.core.PhotoInfo
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 class TimelineScrollDialTest {
     @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun albumGridJumpsToTheFirstDayOfTheSelectedMonth() {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        ins.uiAutomation.grantRuntimePermission(ins.targetContext.packageName, if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_IMAGES else android.Manifest.permission.READ_EXTERNAL_STORAGE)
+        val photos = (0 until 96).map { i ->
+            val date = YearMonth.of(2024, 12).minusMonths((i / 32).toLong()).atDay(28 - (i % 32) / 4)
+            val time = date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            Photo(PhotoInfo(i.toString(16).padStart(64, '0'), "Album image $i", "image/jpeg", 1, 1, 1, time), time)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity -> activity.setContent {
+                PhotoGrid(photos, (activity.application as PeerPhotosApplication).library, {}, Modifier.fillMaxSize(), showMonthDial = true)
+            } }
+            val dial = compose.onNodeWithContentDescription("Scroll photos by month")
+            dial.assertDoesNotExist()
+            compose.mainClock.autoAdvance = false
+            compose.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+            compose.mainClock.advanceTimeBy(100)
+            dial.performTouchInput { down(topCenter); moveTo(bottomCenter); up() }
+            compose.mainClock.advanceTimeBy(200)
+            compose.onNodeWithContentDescription("Album image 64").assertIsDisplayed()
+            compose.mainClock.autoAdvance = true
+        }
+    }
 
     @Test fun scrollingRevealsDialAndReleaseJumpsToOlderMonth() {
         val ins = InstrumentationRegistry.getInstrumentation()

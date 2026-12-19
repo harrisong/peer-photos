@@ -305,7 +305,7 @@ private val appTypography = Typography().let { defaults ->
                                 }
                             })
                         else if (photos.isEmpty()) EmptyState(Icons.Outlined.PhotoLibrary, if (query.isBlank()) "No photos yet" else "No matching photos", if (query.isBlank()) "Add photos to get started." else "Try another search.")
-                        else PhotoGrid(photos, library, onOpen = { viewer = it; viewerIds = null }, modifier = Modifier.weight(1f))
+                        else PhotoGrid(photos, library, onOpen = { viewer = it; viewerIds = null }, modifier = Modifier.weight(1f), showMonthDial = album != null)
                     }
                     tab == 1 -> {
                         if (catalog.albums.isEmpty()) EmptyState(Icons.Outlined.Collections, "No albums yet", "Create an album or join with an invitation.")
@@ -379,18 +379,28 @@ private val appTypography = Typography().let { defaults ->
     if (viewer != null && viewing.any { it.info.id == viewer }) PhotoViewer(viewing.map { it.info.id }, viewer!!, library, catalog, albumId, { viewer = null }, { photo -> work { sharePhoto(photo) } }, ::work)
 }
 
-@Composable fun PhotoGrid(photos: List<Photo>, library: Library, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
-    val groups = photos.groupBy { SimpleDateFormat("EEEE, MMM d, yyyy", Locale.getDefault()).format(Date(it.info.takenAt)) }
-    LazyVerticalGrid(GridCells.Adaptive(110.dp), modifier, contentPadding = PaddingValues(bottom = 100.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        groups.forEach { (date, items) ->
-            item(span = { GridItemSpan(maxLineSpan) }, key = date) { Text(date, Modifier.padding(18.dp, 20.dp, 18.dp, 12.dp), style = MaterialTheme.typography.titleSmall) }
-            items(items, key = { it.info.id }) { photo ->
-                Box(Modifier.aspectRatio(1f).clickable { onOpen(photo.info.id) }) {
-                    AsyncImage(library.thumbnail(photo.info.id), photo.info.caption.ifBlank { photo.info.fileName }, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    if (photo.favorite) Icon(Icons.Outlined.Star, "Favorite", Modifier.align(Alignment.BottomEnd).padding(6.dp).size(20.dp), tint = Color.White)
-                    if (photo.info.isVideo) Text("▶ Video", Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = 0.6f)).padding(4.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
+@Composable fun PhotoGrid(photos: List<Photo>, library: Library, onOpen: (String) -> Unit, modifier: Modifier = Modifier, showMonthDial: Boolean = false) {
+    val groups = remember(photos, Locale.getDefault()) {
+        val format = SimpleDateFormat("EEEE, MMM d, yyyy", Locale.getDefault())
+        photos.groupBy { format.format(Date(it.info.takenAt)) }
+    }
+    val grid = rememberLazyGridState()
+    Box(modifier) {
+        LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.fillMaxSize(), state = grid, contentPadding = PaddingValues(bottom = 100.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            groups.forEach { (date, items) ->
+                item(span = { GridItemSpan(maxLineSpan) }, key = date) { Text(date, Modifier.padding(18.dp, 20.dp, 18.dp, 12.dp), style = MaterialTheme.typography.titleSmall) }
+                items(items, key = { it.info.id }) { photo ->
+                    Box(Modifier.aspectRatio(1f).clickable { onOpen(photo.info.id) }) {
+                        AsyncImage(library.thumbnail(photo.info.id), photo.info.caption.ifBlank { photo.info.fileName }, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        if (photo.favorite) Icon(Icons.Outlined.Star, "Favorite", Modifier.align(Alignment.BottomEnd).padding(6.dp).size(20.dp), tint = Color.White)
+                        if (photo.info.isVideo) Text("▶ Video", Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = 0.6f)).padding(4.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
+        }
+        if (showMonthDial) {
+            val months = remember(groups) { timelineMonths(groups.values) { it.info.takenAt } }
+            TimelineScrollDial(grid, months, Modifier.align(Alignment.CenterEnd))
         }
     }
 }
