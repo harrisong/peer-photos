@@ -5,6 +5,7 @@ import type { Transport } from './transport';
 import { managedChannel, signSignal, verifySignal, type Signal } from './signaling';
 
 const FINISH = 'peerphotos-finish-v1'; const FINISH_ACK = 'peerphotos-finish-ack-v1';
+export const localSignalingUnavailable = 'Offline Wi-Fi unavailable. Keep the host open on the same Wi-Fi and allow local-network access in Chrome or Edge.';
 const candidateSchema = z.object({ candidate: z.string().min(1).max(4096), sdpMid: z.string().max(64).nullable().optional(), sdpMLineIndex: z.number().int().min(0).max(64).default(0) });
 function deferred<T>() {
   let resolve!: (value: T) => void; let reject!: (error: Error) => void;
@@ -36,8 +37,8 @@ export class WebRtcTransport implements Transport {
     this.channel = await managedChannel(this.album, this.config.channelPrefix);
     if (this.closed) throw new Error('Sync cancelled');
     const url = new URL(this.config.signalingUrl); if (!this.config.localOnly) url.searchParams.set('key', this.config.publishableKey);
-    try { this.ws = new WebSocket(url); } catch (error) { if (this.config.localOnly) throw new Error('Offline browser connections need current Chrome/Edge with local-network access allowed.'); throw error; }
-    this.after(20_000, () => { if (!this.peerId) this.fail(new Error('Signaling timed out. Check the Metered publishable key and network.')); });
+    try { this.ws = new WebSocket(url); } catch (error) { if (this.config.localOnly) throw new Error(localSignalingUnavailable); throw error; }
+    this.after(20_000, () => { if (!this.peerId) this.fail(new Error(this.config.localOnly ? localSignalingUnavailable : 'Signaling timed out. Check the Metered publishable key and network.')); });
     this.after(330_000, () => { if (!this.dataOpen) this.fail(new Error('No album member is available yet. Keep the other app open.')); });
     this.ws.addEventListener('message', event => {
       this.incoming = this.incoming.then(async () => {
@@ -46,8 +47,8 @@ export class WebRtcTransport implements Transport {
         await this.handle(JSON.parse(event.data) as Record<string, unknown>);
       }).catch(error => this.fail(error instanceof Error ? error : new Error('Invalid signaling message')));
     });
-    this.ws.addEventListener('error', () => { if (!this.dataOpen) this.fail(new Error(this.config.localOnly ? 'Local signaling unavailable. Keep the host app open on the same Wi-Fi and allow local-network access.' : 'Managed signaling failed. Check the publishable key and network.')); });
-    this.ws.addEventListener('close', () => { if (!this.dataOpen) this.fail(new Error('Signaling closed before WebRTC connected. Check key permissions and quota.')); });
+    this.ws.addEventListener('error', () => { if (!this.dataOpen) this.fail(new Error(this.config.localOnly ? localSignalingUnavailable : 'Managed signaling failed. Check the publishable key and network.')); });
+    this.ws.addEventListener('close', () => { if (!this.dataOpen) this.fail(new Error(this.config.localOnly ? localSignalingUnavailable : 'Signaling closed before WebRTC connected. Check key permissions and quota.')); });
     return this.ready.promise;
   }
   private after(delay: number, action: () => void): void { const timer = setTimeout(() => { this.timers.delete(timer); if (!this.closed) action(); }, delay); this.timers.add(timer); }

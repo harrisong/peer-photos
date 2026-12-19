@@ -56,7 +56,16 @@ test('offline LAN uses Android signaling with no provider or ICE servers, transf
     const chooser = one.waitForEvent('filechooser'); await one.getByRole('button', { name: 'Add photos from device', exact: true }).click();
     await (await chooser).setFiles([{ name: 'Clip.mp4', mimeType: 'video/mp4', buffer: clip }, { name: 'Local.png', mimeType: 'image/png', buffer: photo }]);
     await expect(one.getByRole('button', { name: 'View Clip.mp4' })).toBeVisible(); await expect(one.getByRole('button', { name: 'View Local.png' })).toBeVisible();
+    await two.addInitScript(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function(value, key) {
+        if (this.name === 'originals' && !sessionStorage.getItem('qa-space-freed')) throw new DOMException('Disk full', 'QuotaExceededError');
+        return put.call(this, value, key);
+      };
+    });
     await join(two, invitation);
+    await expect(two.getByRole('status').filter({ hasText: 'Browser storage is full' })).toBeVisible({ timeout: 30000 });
+    await two.evaluate(() => sessionStorage.setItem('qa-space-freed', '1'));
     await expect(two.getByRole('button', { name: 'View Clip.mp4' })).toBeVisible({ timeout: 60000 }); await expect(two.getByRole('button', { name: 'View Local.png' })).toBeVisible();
     await two.getByRole('button', { name: 'View Clip.mp4' }).click();
     await expect.poll(() => two.locator('video').evaluate(video => (video as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
