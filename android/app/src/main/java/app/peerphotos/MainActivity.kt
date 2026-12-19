@@ -228,15 +228,22 @@ private val appTypography = Typography().let { defaults ->
     }
     LaunchedEffect(incoming) { if (incoming != null) { linkText = incoming; joinDialog = true; consumeLink() } }
     val album = albumId?.let { catalog.albums[it] }
-    val photos = catalog.photos.values.filter { photo ->
-        val matchesCollection = if (album != null) photo.trashedAt == null && photo.info.id in album.state.activeIds() else when (collection) {
-            "Favorites" -> photo.favorite && photo.trashedAt == null
-            "Archive" -> photo.archived && photo.trashedAt == null
-            "Trash" -> photo.trashedAt != null
-            else -> photo.trashedAt == null && !photo.archived
-        }
-        matchesCollection && (query.isBlank() || listOf(photo.info.fileName, photo.info.caption, DateFormat.getDateInstance().format(Date(photo.info.takenAt)), catalog.albums.values.filter { photo.info.id in it.state.activeIds() }.joinToString { it.state.title }, photo.faceIndex?.faces.orEmpty().mapNotNull { catalog.people[it.personId]?.name }.joinToString(" ")).any { it.contains(query, ignoreCase = true) })
-    }.sortedByDescending { it.info.takenAt }
+    val activeAlbumIds = remember(album?.state?.entries) { album?.state?.activeIds() }
+    val photos = remember(catalog.photos, activeAlbumIds, collection, query,
+        catalog.albums.takeIf { query.isNotBlank() }, catalog.people.takeIf { query.isNotBlank() }, Locale.getDefault()) {
+        val dates = DateFormat.getDateInstance()
+        catalog.photos.values.filter { photo ->
+            val matchesCollection = if (activeAlbumIds != null) photo.trashedAt == null && photo.info.id in activeAlbumIds else when (collection) {
+                "Favorites" -> photo.favorite && photo.trashedAt == null
+                "Archive" -> photo.archived && photo.trashedAt == null
+                "Trash" -> photo.trashedAt != null
+                else -> photo.trashedAt == null && !photo.archived
+            }
+            matchesCollection && (query.isBlank() || listOf(photo.info.fileName, photo.info.caption, dates.format(Date(photo.info.takenAt)),
+                catalog.albums.values.filter { it.state.entries[photo.info.id]?.let { entry -> entry.present && !entry.purged } == true }.joinToString { it.state.title },
+                photo.faceIndex?.faces.orEmpty().mapNotNull { catalog.people[it.personId]?.name }.joinToString(" ")).any { it.contains(query, ignoreCase = true) })
+        }.sortedByDescending { it.info.takenAt }
+    }
 
     val searchable = album != null || (tab == 0 && collection != "People" && collection != "Places")
     Scaffold(
@@ -291,7 +298,7 @@ private val appTypography = Typography().let { defaults ->
                         if (album != null) {
                             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (!importing) AlbumTransferBar(transfer, album.state.id)
-                                Text("${photos.size} here · ${album.state.activeIds().size} in album · ${albumSyncLabel(albumStates[album.state.id])}",
+                                Text("${photos.size} here · ${activeAlbumIds.orEmpty().size} in album · ${albumSyncLabel(albumStates[album.state.id])}",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                             }
                         }
@@ -388,10 +395,10 @@ private val appTypography = Typography().let { defaults ->
     Box(modifier) {
         LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.fillMaxSize(), state = grid, contentPadding = PaddingValues(bottom = 100.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             groups.forEach { (date, items) ->
-                item(span = { GridItemSpan(maxLineSpan) }, key = date) { Text(date, Modifier.padding(18.dp, 20.dp, 18.dp, 12.dp), style = MaterialTheme.typography.titleSmall) }
-                items(items, key = { it.info.id }) { photo ->
+                item(span = { GridItemSpan(maxLineSpan) }, key = date, contentType = "day") { Text(date, Modifier.padding(18.dp, 20.dp, 18.dp, 12.dp), style = MaterialTheme.typography.titleSmall) }
+                items(items, key = { it.info.id }, contentType = { "photo" }) { photo ->
                     Box(Modifier.aspectRatio(1f).clickable { onOpen(photo.info.id) }) {
-                        AsyncImage(library.thumbnail(photo.info.id), photo.info.caption.ifBlank { photo.info.fileName }, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        AsyncImage(remember(library, photo.info.id) { library.thumbnail(photo.info.id) }, photo.info.caption.ifBlank { photo.info.fileName }, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         if (photo.favorite) Icon(Icons.Outlined.Star, "Favorite", Modifier.align(Alignment.BottomEnd).padding(6.dp).size(20.dp), tint = Color.White)
                         if (photo.info.isVideo) Text("▶ Video", Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = 0.6f)).padding(4.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
                     }
