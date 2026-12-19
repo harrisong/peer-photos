@@ -190,7 +190,9 @@ private val appTypography = Typography().let { defaults ->
     var choosePhotos by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
     var deletingAlbum by remember { mutableStateOf(false) }
-    var importing by remember { mutableStateOf(false) }
+    var importTotal by remember { mutableIntStateOf(0) }
+    var importProcessed by remember { mutableIntStateOf(0) }
+    val importing = importTotal > 0
     var selectedPhoneUris by remember { mutableStateOf(emptyList<Uri>()) }
     var placeIds by remember { mutableStateOf(emptySet<String>()) }
     var phonePicker by remember { mutableStateOf(false) }
@@ -201,9 +203,14 @@ private val appTypography = Typography().let { defaults ->
     val scope = rememberCoroutineScope()
     fun work(action: () -> Unit) { scope.launch { try { withContext(Dispatchers.IO) { action() } } catch (error: Exception) { snackbar.showSnackbar(error.message ?: "Please try again") } } }
     fun importUris(uris: List<Uri>, id: String?) { scope.launch {
-        importing = true; phonePicker = false; var saved = 0; var failed: String? = null
-        withContext(Dispatchers.IO) { uris.forEach { uri -> try { library.importPhoto(uri, id); saved++ } catch (error: Exception) { failed = error.message } } }
-        importing = false
+        importTotal += uris.size; phonePicker = false; var saved = 0; var failed: String? = null
+        for (uri in uris) {
+            try { withContext(Dispatchers.IO) { library.importPhoto(uri, id) }; saved++ }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (error: Exception) { failed = error.message }
+            importProcessed++
+        }
+        if (importProcessed == importTotal) { importProcessed = 0; importTotal = 0 }
         snackbar.showSnackbar("$saved photos added" + (failed?.let { ". $it" } ?: ""))
     } }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
@@ -264,14 +271,18 @@ private val appTypography = Typography().let { defaults ->
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             Column(Modifier.fillMaxSize().padding(top = 16.dp)) {
-                if (importing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (importing) Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LinearProgressIndicator(progress = { importProcessed.toFloat() / importTotal.coerceAtLeast(1) },
+                        modifier = Modifier.width(64.dp).height(4.dp))
+                    Text("Import · $importProcessed of $importTotal processed", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodySmall)
+                }
                 when {
                     album == null && tab == 0 && collection == "People" -> PeopleScreen(catalog, library) { id, ids -> viewer = id; viewerIds = ids }
                     album == null && tab == 0 && collection == "Places" -> PlaceGroups(photos, library, open = { id, ids -> viewer = id; viewerIds = ids }, create = { placeIds = it; newAlbum = true })
                     album != null || tab == 0 -> {
                         if (album != null) {
                             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                AlbumTransferBar(transfer, album.state.id)
+                                if (!importing) AlbumTransferBar(transfer, album.state.id)
                                 Text("${photos.size} here · ${album.state.activeIds().size} in album · ${albumSyncLabel(albumStates[album.state.id])}",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                             }
@@ -300,7 +311,7 @@ private val appTypography = Typography().let { defaults ->
                                         else Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Collections, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer) }
                                     }
                                     Text(item.state.title, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleMedium)
-                                    AlbumTransferBar(transfer, item.state.id)
+                                    if (!importing) AlbumTransferBar(transfer, item.state.id)
                                     Text(albumSyncLabel(albumStates[item.state.id]), style = MaterialTheme.typography.bodySmall)
                                     Text("${item.state.activeIds().size} photos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -387,9 +398,11 @@ private val appTypography = Typography().let { defaults ->
 
 @Composable private fun AlbumTransferBar(transfer: Pair<String, Int>?, albumId: String) {
     if (transfer == null || transfer.first != albumId) return
-    val modifier = Modifier.padding(end = 6.dp).width(64.dp).height(4.dp)
-    if (transfer.second < 0) LinearProgressIndicator(modifier)
-    else LinearProgressIndicator(progress = { transfer.second / 100f }, modifier = modifier)
+    if (transfer.second < 0) return // No measurable total until the devices compare inventories.
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        LinearProgressIndicator(progress = { transfer.second / 100f }, modifier = Modifier.width(64.dp).height(4.dp))
+        Text("${transfer.second}%", Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.labelSmall)
+    }
 }
 
 private fun albumSyncLabel(status: String?): String {

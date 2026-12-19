@@ -138,7 +138,7 @@ object PhonePhotos {
                 item { FilterChip(folder == null, { folder = null; pages = 1 }, label = { Text("All folders") }) }
                 items(folders, key = { it.id }) { item -> FilterChip(folder == item.id, { folder = item.id; pages = 1 }, label = { Text(item.name) }) }
             }
-            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (loading) Text("Loading photos…", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
             if (photos.isEmpty() && !loading) Text("No accessible photos in this folder. Try the Android photo picker or allow more photos.", Modifier.padding(20.dp))
             val grid = rememberLazyGridState()
             val keys = remember(photos) { photos.map { it.uri } }
