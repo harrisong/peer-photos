@@ -110,7 +110,7 @@ private data class TimelineTile(val key: String, val date: Long, val name: Strin
     val grid = rememberLazyGridState()
     val keys = remember(groups) { groups.values.flatten().map { it.key } }
     val gesture = Modifier.dragSelect(grid, keys, selected) { selected = it }
-    val months = remember(groups) { timelineMonths(groups.values) { it.date } }
+    val stops = remember(groups) { timelineStops(groups.values) { it.date } }
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(GridCells.Adaptive(110.dp), modifier = gesture, state = grid, contentPadding = PaddingValues(bottom = 100.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             groups.forEach { (date, items) ->
@@ -133,7 +133,7 @@ private data class TimelineTile(val key: String, val date: Long, val name: Strin
                 }
             }
         }
-        TimelineScrollDial(grid, months, Modifier.align(Alignment.CenterEnd))
+        TimelineScrollDial(grid, stops, Modifier.align(Alignment.CenterEnd))
     }
     opened?.let { initial ->
         PhotoViewer(tiles.map { it.key }, initial, library, catalog, null, { opened = null }, share, work,

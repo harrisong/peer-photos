@@ -8,7 +8,7 @@ import type { SyncState } from '../core/sync';
 import { localSignalingUnavailable } from '../core/webrtc';
 import { AutomaticSync } from '../core/automatic';
 import { nearestPlace } from '../core/place-name';
-import { MonthScrollbar, type TimelineMonth } from './MonthScrollbar';
+import { MonthScrollbar, type TimelineStop } from './MonthScrollbar';
 import { AddPeople } from './AddPeople';
 import { FolderSync } from '../storage/folder-sync';
 import { FolderSettings } from './FolderSettings';
@@ -119,20 +119,28 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
     for (const photo of shown) { const day = new Date(photo.info.takenAt).toDateString(); const list = groups.get(day) ?? []; list.push(photo); groups.set(day, list); }
     return groups;
   }, [shown]);
-  const months = useMemo(() => {
-    const result: TimelineMonth[] = [];
-    if (tab !== 'photos' || album) return result;
-    const formatter = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
-    let previous = '';
+  const stops = useMemo(() => {
+    const result: TimelineStop[] = [];
+    if (tab !== 'photos' || album || shown.length < 2) return result;
+    const calendarDay = (time: number) => {
+      const date = new Date(time);
+      return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
+    };
+    const span = calendarDay(shown[0]!.info.takenAt) - calendarDay(shown.at(-1)!.info.takenAt);
+    const unit = groups.size === 1 ? 'photo' : span <= 31 ? 'day' : 'month';
+    const format = new Intl.DateTimeFormat(undefined, unit === 'photo' ? { hour: 'numeric', minute: '2-digit' }
+      : { month: 'long', year: 'numeric', ...(unit === 'day' ? { day: 'numeric' } : {}) });
+    const short = new Intl.DateTimeFormat(undefined, unit === 'photo' ? { hour: 'numeric', minute: '2-digit' }
+      : unit === 'day' ? { month: 'short', day: 'numeric' } : { year: 'numeric' });
     for (const photos of groups.values()) {
-      const first = photos[0]!;
-      const date = new Date(first.info.takenAt);
-      const label = formatter.format(date);
-      if (label !== previous) result.push({ firstDayId: `day-${first.info.id}`, label, year: date.getFullYear() });
-      previous = label;
+      for (const photo of unit === 'photo' ? photos : photos.slice(0, 1)) {
+        const time = photo.info.takenAt;
+        const label = unit === 'photo' ? `${format.format(time)} · ${result.length + 1}/${shown.length}` : format.format(time);
+        if (unit !== 'month' || result.at(-1)?.label !== label) result.push({ anchorId: `${unit === 'photo' ? 'tile' : 'day'}-${photo.info.id}`, label, short: short.format(time), unit });
+      }
     }
     return result;
-  }, [album, groups, tab]);
+  }, [album, groups, shown, tab]);
   const gallery = !!album || ['photos', 'favorites', 'archive', 'trash'].includes(tab);
 
   useEffect(() => {
@@ -232,7 +240,7 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
           </div></div>}
           {shown.length === 0 ? <Empty icon={query ? <Search size={44} /> : album ? <AlbumIcon size={44} /> : tab === 'trash' ? <Trash2 size={44} /> : tab === 'favorites' ? <Star size={44} /> : <Images size={44} />} title={query ? 'No matching photos' : album ? 'No photos yet' : tab === 'trash' ? 'Nothing in the trash' : tab === 'favorites' ? 'No favorites yet' : tab === 'archive' ? 'Your archive is empty' : 'No photos yet'} action={!query && tab === 'photos' ? <div className="empty-buttons"><button className="button secondary" onClick={() => setDialog({ kind: 'join' })}><Link2 size={17} />Join a shared album</button></div> : undefined}>
             {query ? 'Try an object, person, place, album or date. Combine words, like “bicycle Paris”.' : album ? 'Add photos here. Shared originals arrive automatically when another member is online.' : tab === 'trash' ? 'Photos you move to trash will appear here. You can restore them anytime before permanent deletion.' : tab === 'favorites' ? 'Tap the star on any photo to keep it close.' : tab === 'archive' ? 'Archive a photo to keep it in your library, outside the main timeline.' : 'Use Import photos to add photos from your device.'}
-          </Empty> : <div className={`timeline${months.length > 1 ? ' with-month-scrollbar' : ''}`}>{months.length > 1 && <MonthScrollbar months={months} />}{Array.from(groups, ([day, photos]) => <section className="date-group" key={day} id={`day-${photos[0]!.info.id}`}><h2>{dateLabel(photos[0]!.info.takenAt)}<span>{photos.length}</span></h2><div className="photo-grid">{photos.map(photo => <PhotoTile key={photo.info.id} photo={photo} library={library} selected={selected.has(photo.info.id)} choosing={selected.size > 0} open={() => openPhoto(photo.info.id)} toggle={extend => toggle(photo.info.id, extend)} />)}</div></section>)}</div>}
+          </Empty> : <div className={`timeline${stops.length > 1 ? ' with-month-scrollbar' : ''}`}>{stops.length > 1 && <MonthScrollbar stops={stops} />}{Array.from(groups, ([day, photos]) => <section className="date-group" key={day} id={`day-${photos[0]!.info.id}`}><h2>{dateLabel(photos[0]!.info.takenAt)}<span>{photos.length}</span></h2><div className="photo-grid">{photos.map(photo => <PhotoTile anchorId={`tile-${photo.info.id}`} key={photo.info.id} photo={photo} library={library} selected={selected.has(photo.info.id)} choosing={selected.size > 0} open={() => openPhoto(photo.info.id)} toggle={extend => toggle(photo.info.id, extend)} />)}</div></section>)}</div>}
         </> : tab === 'albums' ? <>
           {Object.values(catalog.albums).length ? <div className="album-grid">{Object.values(catalog.albums).sort((a, b) => b.state.createdAt - a.state.createdAt).map(album => {
             const photos = activeIds(album.state).map(id => catalog.photos[id]).filter((photo): photo is Photo => !!photo && photo.trashedAt === null).sort((a, b) => b.info.takenAt - a.info.takenAt);

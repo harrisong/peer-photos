@@ -113,6 +113,22 @@ test('Shift-click selects a visible range in the gallery and album picker', asyn
   await expect(tiles).toHaveCount(3);
 });
 
+test('short timelines switch from days to timed photo stops even when timestamps tie', async ({ page }) => {
+  await page.goto('/');
+  const names = ['IMG_20240531_120000.jpg.png', 'IMG_20240601_103000-A.png', 'IMG_20240601_103000-B.png'];
+  await page.locator('#import-photos').setInputFiles(names.map((name, i) => ({ name, mimeType: 'image/png', buffer: png(90 + i) })));
+  await expect(page.locator('.photo-open')).toHaveCount(3);
+  const days = page.getByRole('slider', { name: 'Scroll photos by day' });
+  await expect(days).toHaveAttribute('max', '1');
+  await days.focus(); await days.press('End');
+  await expect(days).toHaveAttribute('aria-valuetext', 'May 31, 2024');
+  await page.getByRole('textbox', { name: 'Search photos' }).fill('20240601');
+  const photos = page.getByRole('slider', { name: 'Scroll photos by photo' });
+  await expect(photos).toHaveAttribute('max', '1');
+  await photos.focus(); await photos.press('End');
+  await expect(photos).toHaveAttribute('aria-valuetext', /2\/2$/);
+});
+
 test('using arrow keys in a focused video does not navigate to another original', async ({ page }) => {
   await page.goto('/');
   const clip = Buffer.from(readFileSync(resolve('../protocol/fixtures/clip.mp4.base64'), 'utf8'), 'base64');

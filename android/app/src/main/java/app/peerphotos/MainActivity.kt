@@ -416,8 +416,8 @@ private val appTypography = Typography().let { defaults ->
             }
         }
         if (showMonthDial) {
-            val months = remember(groups) { timelineMonths(groups.values) { it.info.takenAt } }
-            TimelineScrollDial(grid, months, Modifier.align(Alignment.CenterEnd))
+            val stops = remember(groups) { timelineStops(groups.values) { it.info.takenAt } }
+            TimelineScrollDial(grid, stops, Modifier.align(Alignment.CenterEnd))
         }
     }
 }

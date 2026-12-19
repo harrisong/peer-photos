@@ -17,11 +17,22 @@ import java.time.ZoneId
 import app.peerphotos.core.Photo
 import app.peerphotos.core.PhotoInfo
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
 class TimelineScrollDialTest {
     @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun shortTimelinesUseDayHeadersThenIndividualPhotos() {
+        val june = YearMonth.of(2024, 6).atDay(1).atStartOfDay(ZoneId.systemDefault())
+        val today = june.toInstant().toEpochMilli(); val yesterday = june.minusDays(1).toInstant().toEpochMilli()
+        val days = timelineStops(listOf(listOf(today, today), listOf(yesterday))) { it }
+        assertEquals(listOf(0, 3), days.map { it.index }); assertTrue(days.all { it.unit == "day" })
+        val photos = timelineStops(listOf(listOf(today, today))) { it }
+        assertEquals(listOf(1, 2), photos.map { it.index }); assertTrue(photos.all { it.unit == "photo" })
+        assertTrue(photos.last().label.endsWith("2/2"))
+    }
 
     @Test fun albumGridJumpsToTheFirstDayOfTheSelectedMonth() {
         val ins = InstrumentationRegistry.getInstrumentation()
@@ -52,7 +63,7 @@ class TimelineScrollDialTest {
         ins.uiAutomation.grantRuntimePermission(ins.targetContext.packageName, if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_IMAGES else android.Manifest.permission.READ_EXTERNAL_STORAGE)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             lateinit var grid: LazyGridState
-            val months = (0..11).map { TimelineMonth(YearMonth.of(2024, 12).minusMonths(it.toLong()), it * 24) }
+            val months = (0..11).map { TimelineStop(it * 24, YearMonth.of(2024, 12).minusMonths(it.toLong()).toString(), "month") }
             scenario.onActivity { activity -> activity.setContent {
                 grid = rememberLazyGridState()
                 Box(Modifier.fillMaxSize()) {
