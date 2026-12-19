@@ -89,7 +89,7 @@ struct GalleryView: View {
                 return names[nearestPlaceKey(CLLocation(latitude: point.latitude, longitude: point.longitude), names: names)]
             }
             let text = photoSearchText([photo.info.fileName, photo.info.caption, date.formatted(date: .long, time: .omitted), photoSearchDay(date),
-                photo.info.isVideo ? "video" : "photo image", albumNames, people, place ?? ""].joined(separator: " "))
+                photo.info.isVideo ? "video" : "photo image", albumNames, people, place ?? "", photo.semanticTags?.nearbyCity ?? "", photo.semanticTags?.objects.joined(separator: " ") ?? ""].joined(separator: " "))
             return terms.allSatisfy { text.contains($0) }
         }.sorted { $0.info.takenAt > $1.info.takenAt }
     }
@@ -523,6 +523,10 @@ struct PhotoDetails: View {
                             Text(insights.error == nil ? "\(insights.faces.count) faces detected" : "Face analysis unavailable")
                             if let point = insights.location { NavigationLink { PlacesView(photoIDs: [photo.id]) } label: { Label(String(format: "%.6f, %.6f", point.latitude, point.longitude), systemImage: "map") } }
                             else { Text("No GPS metadata").foregroundStyle(.secondary) }
+                            if let tags = photo.semanticTags {
+                                if !tags.objects.isEmpty { Text("Objects: \(tags.objects.joined(separator: ", "))") }
+                                if let city = tags.nearbyCity { Text("Near \(city)") }
+                            }
                             if insights.error != nil { Button("Retry face analysis") { do { try library.changePhoto(photo.id) { $0.insights = nil } } catch { self.error = error.localizedDescription } } }
                         } else { Text(photo.info.isVideo ? "Image analysis applies to photos" : "Analyzing on this device…") }
                     }

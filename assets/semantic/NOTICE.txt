@@ -1,0 +1,8 @@
+Nearby city names and coordinates are derived from GeoNames cities15000 (2026-12-19).
+Source: https://download.geonames.org/export/dump/cities15000.zip
+Copyright GeoNames contributors. Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+Adaptation: retained latitude, longitude, city name and ISO country code. Names denote nearby populated places, not street addresses.
+
+EfficientDet-Lite0 object detection model, distributed by Google MediaPipe (Apache License 2.0).
+https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite
+https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector

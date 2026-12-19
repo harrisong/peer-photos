@@ -3,6 +3,7 @@ import type { FaceDetector } from '@mediapipe/tasks-vision';
 import type { FaceBox, GeoPoint, MediaInsights, Photo } from '../core/models';
 import type { BrowserLibrary } from './library';
 import { indexFaces } from './face-index';
+import { semanticTags } from './semantic-tags';
 import { FACE_MODEL } from '../core/people';
 
 export function validLocation(value: unknown): value is GeoPoint {
@@ -57,7 +58,10 @@ export class InsightIndexer {
     this.running = true;
     try {
       while (this.active) {
-        const photo = Object.values(this.library.catalog.photos).find(photo => photo.trashedAt === null && !photo.info.mimeType.startsWith('video/') && !this.failed.has(photo.info.id) && (!photo.insights || (!!photo.insights.faces.length && (!photo.faceIndex || (photo.faceIndex.model === FACE_MODEL && photo.faceIndex.status === 'pending')))));
+        const pending = Object.values(this.library.catalog.photos).filter(photo => photo.trashedAt === null && !photo.info.mimeType.startsWith('video/') && !this.failed.has(photo.info.id));
+        // Make dates, GPS, and face results available before backfilling visual tags.
+        const photo = pending.find(item => !item.insights) ?? pending.find(item => item.insights?.faces.length &&
+          (!item.faceIndex || (item.faceIndex.model === FACE_MODEL && item.faceIndex.status === 'pending'))) ?? pending.find(item => !item.semanticTags);
         if (!photo) break;
         await new Promise(resolve => setTimeout(resolve, 30));
         if (!this.active) break;
@@ -66,8 +70,19 @@ export class InsightIndexer {
             const bytes = await this.library.readPhoto(photo.info.id);
             const insights = await analyzeImage(new Blob([Uint8Array.from(bytes)], { type: photo.info.mimeType }), photo);
             if (this.active) await this.library.saveInsights(photo.info.id, insights);
+            continue;
           }
-          if (this.active && this.library.catalog.photos[photo.info.id]?.insights?.faces.length) await indexFaces(this.library, photo.info.id, () => this.active);
+          const facePhoto = this.library.catalog.photos[photo.info.id];
+          if (this.active && facePhoto?.insights?.faces.length && (!facePhoto.faceIndex || (facePhoto.faceIndex.model === FACE_MODEL && facePhoto.faceIndex.status === 'pending'))) {
+            await indexFaces(this.library, photo.info.id, () => this.active); continue;
+          }
+          const indexed = this.library.catalog.photos[photo.info.id];
+          if (this.active && indexed && !indexed.semanticTags && indexed.trashedAt === null) {
+            const blob = await this.library.imageForTagging(photo.info.id);
+            if (!blob) throw new Error('Missing image');
+            const tags = await semanticTags(blob, indexed.insights?.location);
+            if (this.active) await this.library.saveSemanticTags(photo.info.id, tags);
+          }
         } catch { this.failed.add(photo.info.id); }
       }
     } finally { this.running = false; }

@@ -10,3 +10,5 @@ import kotlinx.serialization.Serializable
     fun valid() = listOf(x, y, width, height).all { it.isFinite() } && x >= 0 && y >= 0 && width > 0 && height > 0 && x + width <= 1.000001 && y + height <= 1.000001
 }
 @Serializable data class MediaInsights(val version: Int = 1, val location: GeoPoint? = null, val faces: List<FaceBox> = emptyList(), val error: String? = null)
+
+@Serializable data class SemanticTags(val objects: List<String>, val nearbyCity: String? = null)

@@ -58,7 +58,7 @@ struct PlacesView: View {
                         HStack {
                             PhotoTile(photo: place.photos[0]).frame(width: 64, height: 64)
                             VStack(alignment: .leading) {
-                                Text(library.catalog.placeNames?[placeKey(place.anchor)] ?? String(format: "%.3f, %.3f", place.anchor.coordinate.latitude, place.anchor.coordinate.longitude))
+                                Text(library.catalog.placeNames?[placeKey(place.anchor)] ?? place.photos.first?.semanticTags?.nearbyCity ?? String(format: "%.3f, %.3f", place.anchor.coordinate.latitude, place.anchor.coordinate.longitude))
                                 Text("\(photoDate(place.photos[0].info.takenAt).formatted(date: .abbreviated, time: .omitted)) · \(place.photos.count) photos").font(.custom("Manrope-Regular", size: 12, relativeTo: .caption))
                             }
                         }
@@ -70,7 +70,7 @@ struct PlacesView: View {
                     Map {
                         ForEach(photos) { photo in
                             if let point = photo.insights?.location {
-                                Annotation(library.catalog.placeNames?[placeKey(CLLocation(latitude: point.latitude, longitude: point.longitude))] ?? photo.info.fileName, coordinate: CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude)) {
+                                Annotation(library.catalog.placeNames?[placeKey(CLLocation(latitude: point.latitude, longitude: point.longitude))] ?? photo.semanticTags?.nearbyCity ?? photo.info.fileName, coordinate: CLLocationCoordinate2D(latitude: point.latitude, longitude: point.longitude)) {
                                     Button { viewing = PhotoSelection(id: photo.id, ids: photos.map(\.id)) } label: { Image(systemName: "mappin.circle.fill").font(.custom("Manrope-Regular", size: 34, relativeTo: .largeTitle)).foregroundStyle(.teal, .white) }.accessibilityLabel("Open \(photo.info.fileName)")
                                 }
                             }
@@ -87,7 +87,7 @@ struct PlacesView: View {
                 }
             }
         }
-        .navigationTitle(photoIDs == nil ? "Places" : selectedKey.flatMap { library.catalog.placeNames?[$0] } ?? "Places")
+        .navigationTitle(photoIDs == nil ? "Places" : selectedKey.flatMap { library.catalog.placeNames?[$0] } ?? photos.first?.semanticTags?.nearbyCity ?? "Places")
         .toolbar {
             if photoIDs != nil, let key = selectedKey {
                 Button(library.catalog.placeNames?[key] == nil ? "Name place" : "Rename place") {

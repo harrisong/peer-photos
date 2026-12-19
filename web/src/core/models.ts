@@ -129,7 +129,8 @@ export type ConnectionProfile = { relay?: RelayConfig | null; webrtc?: ManagedCo
 export type GeoPoint = { latitude: number; longitude: number; altitude?: number };
 export type FaceBox = { x: number; y: number; width: number; height: number };
 export type MediaInsights = { version: 1; location?: GeoPoint; faces: FaceBox[]; error?: string };
-export type Photo = { dateSource?: 'capture' | 'file' | 'manual'; info: PhotoInfo; importedAt: number; favorite: boolean; archived: boolean; trashedAt: number | null; copies: Record<string, PeerCopy>; sharedWith?: string[]; retained?: boolean; insights?: MediaInsights; faceIndex?: FaceIndex };
+export type SemanticTags = { objects: string[]; nearbyCity?: string };
+export type Photo = { semanticTags?: SemanticTags; dateSource?: 'capture' | 'file' | 'manual'; info: PhotoInfo; importedAt: number; favorite: boolean; archived: boolean; trashedAt: number | null; copies: Record<string, PeerCopy>; sharedWith?: string[]; retained?: boolean; insights?: MediaInsights; faceIndex?: FaceIndex };
 export type Catalog = { placeNames?: Record<string, string>; peopleDeduplicated?: boolean; version: 1 | 2 | 3 | 4; device: Device; albums: Record<string, Album>; photos: Record<string, Photo>; internet?: ConnectionProfile | null; pendingPurges?: string[]; people?: Record<string, Person> };
 
 export function activeIds(album: AlbumState): string[] { return Object.keys(album.entries).filter(id => album.entries[id]?.present && !album.entries[id]?.purged); }

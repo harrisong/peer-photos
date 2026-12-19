@@ -1,5 +1,6 @@
 package app.peerphotos
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
@@ -11,38 +12,49 @@ import java.io.File
 import kotlinx.coroutines.*
 
 /** One bounded on-device analysis at a time; originals and shared metadata are untouched. */
-class InsightIndexer(private val library: Library, private val recognizer: FaceRecognizer) {
+class InsightIndexer(private val context: Context, private val library: Library, private val recognizer: FaceRecognizer) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
     @Synchronized fun start() {
         if (job != null) return
         recognizer.start()
         job = scope.launch {
-            library.state.collect { catalog ->
-                for (photo in catalog.photos.values) {
-                    ensureActive()
-                    if (photo.info.isVideo || photo.trashedAt != null || !library.hasPhoto(photo.info.id)) continue
-                    try {
-                        if (photo.insights == null) {
-                            val insights = analyzeImage(library.original(photo.info.id))
-                            library.changePhoto(photo.info.id) { current -> if (current.insights == null) current.copy(insights = insights) else current }
-                        }
-                        val current = library.state.value.photos[photo.info.id] ?: continue
-                        if (current.insights?.faces?.isNotEmpty() == true && current.faceIndex == null) library.prepareFaces(photo.info.id)
-                        val index = library.state.value.photos[photo.info.id]?.faceIndex
-                        if (index?.model == FACE_EMBEDDING_MODEL && index.status == "pending") {
-                            val descriptors = mutableMapOf<String, String?>(); var failure: String? = null
-                            for (face in index.faces) {
-                                ensureActive(); if (face.embedding != null) continue
-                                try { descriptors[face.id] = recognizer.describe(library.original(photo.info.id), face.box) }
-                                catch (error: Exception) { ensureActive(); failure = "Face matching unavailable. Retry when the app model is ready."; break }
+            val tagger = SemanticTagger(context)
+            val failedTags = mutableSetOf<String>()
+            try {
+                library.state.collect { catalog ->
+                    for (photo in catalog.photos.values) {
+                        ensureActive()
+                        if (photo.info.isVideo || photo.trashedAt != null || !library.hasPhoto(photo.info.id)) continue
+                        try {
+                            if (photo.insights == null) {
+                                val insights = analyzeImage(library.original(photo.info.id))
+                                library.changePhoto(photo.info.id) { current -> if (current.insights == null) current.copy(insights = insights) else current }
                             }
-                            ensureActive(); library.applyFaceEmbeddings(photo.info.id, index.generation, descriptors, failure)
-                        }
-                    } catch (error: Exception) { if (error is CancellationException) throw error; delay(1000) }
-                    yield()
+                            val current = library.state.value.photos[photo.info.id] ?: continue
+                            if (current.insights?.faces?.isNotEmpty() == true && current.faceIndex == null) library.prepareFaces(photo.info.id)
+                            val index = library.state.value.photos[photo.info.id]?.faceIndex
+                            if (index?.model == FACE_EMBEDDING_MODEL && index.status == "pending") {
+                                val descriptors = mutableMapOf<String, String?>(); var failure: String? = null
+                                for (face in index.faces) {
+                                    ensureActive()
+                                    if (face.embedding != null) continue
+                                    try { descriptors[face.id] = recognizer.describe(library.original(photo.info.id), face.box) }
+                                    catch (error: Exception) { ensureActive(); failure = "Face matching unavailable. Retry when the app model is ready."; break }
+                                }
+                                ensureActive(); library.applyFaceEmbeddings(photo.info.id, index.generation, descriptors, failure)
+                            }
+                            if (current.semanticTags == null && photo.info.id !in failedTags) {
+                                try {
+                                    val tags = tagger.analyze(library.thumbnail(photo.info.id), current.insights?.location)
+                                    ensureActive(); library.changePhoto(photo.info.id) { if (it.semanticTags == null && it.trashedAt == null) it.copy(semanticTags = tags) else it }
+                                } catch (e: Exception) { ensureActive(); failedTags.add(photo.info.id) }
+                            }
+                        } catch (error: Exception) { if (error is CancellationException) throw error; delay(1000) }
+                        yield()
+                    }
                 }
-            }
+            } finally { tagger.close() }
         }
     }
     @Synchronized fun stop() { job?.cancel(); job = null; recognizer.stop() }

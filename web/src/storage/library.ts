@@ -170,6 +170,9 @@ export class BrowserLibrary implements Repository {
     await write({ bytes: await blob.arrayBuffer(), type: blob.type }, thumb && { bytes: await thumb.arrayBuffer(), type: thumb.type });
   }
   async readPhoto(id: string): Promise<Uint8Array> { const blob = await this.readBlob('originals', id); if (!blob) throw new Error('An original is missing. Sync with another member to restore it.'); return new Uint8Array(await blob.arrayBuffer()); }
+  async imageForTagging(id: string): Promise<Blob | undefined> {
+    return (await this.readBlob('thumbnails', id)) ?? this.readBlob('originals', id);
+  }
   async savePhoto(info: PhotoInfo, bytes: Uint8Array, peer: Device): Promise<void> { await this.storePhoto(info, bytes, peer); }
   async saveSharedPhoto(albumId: string, info: PhotoInfo, bytes: Uint8Array, peer: Device): Promise<void> { await this.storePhoto(info, bytes, peer, albumId); }
   private async storePhoto(info: PhotoInfo, bytes: Uint8Array, peer: Device, albumId?: string): Promise<void> {
@@ -231,6 +234,9 @@ export class BrowserLibrary implements Repository {
   async setTrystero(albumId: string | undefined, value: TrysteroConfig, useForNewAlbums = false): Promise<void> {
     const config = trysteroSchema.parse(value);
     await this.mutate(draft => { if (albumId) { const album = draft.albums[albumId]; if (!album) throw new Error('Album not found'); album.trystero = config; album.webrtc = null; album.relay = null; } if (!albumId || useForNewAlbums) draft.internet = { trystero: config }; });
+  }
+  async saveSemanticTags(id: string, tags: NonNullable<Photo['semanticTags']>): Promise<void> {
+    await this.mutate(draft => { const photo = draft.photos[id]; if (photo && photo.trashedAt === null) photo.semanticTags ??= tags; });
   }
   async saveInsights(id: string, insights: MediaInsights): Promise<void> { await this.mutate(draft => { const photo = draft.photos[id]; if (photo && !photo.insights) photo.insights = insights; }); }
   async resetInsights(id: string): Promise<void> { await this.mutate(draft => { if (draft.photos[id]) delete draft.photos[id].insights; }); }

@@ -18,6 +18,17 @@ import java.util.concurrent.TimeUnit
 class InsightsAndTrysteroTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
+    @Test fun packagedObjectModelAndCityIndexProduceSearchableTags() {
+        val file = File.createTempFile("semantic-", ".jpg", context.cacheDir)
+        try {
+            instrumentation.context.assets.open("face-gps.jpg").use { input -> file.outputStream().use(input::copyTo) }
+            SemanticTagger(context).use { tagger ->
+                val tags = tagger.analyze(file, analyzeImage(file).location)
+                assertTrue(tags.objects.contains("person")); assertTrue(tags.nearbyCity.orEmpty().startsWith("San Francisco,"))
+                assertNull(tagger.analyze(file, GeoPoint(0.0, 0.0)).nearbyCity)
+            }
+        } finally { file.delete() }
+    }
     @Test fun faceAndGpsAnalysisUsesOriginalMetadataAndCorrectsOrientation() {
         val directory = File(context.cacheDir, "insights-${newId()}").apply { mkdirs() }
         try {

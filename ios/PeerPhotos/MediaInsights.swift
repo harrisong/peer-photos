@@ -13,7 +13,7 @@ import Vision
         task = Task { [library, recognizer] in
             var failed = Set<String>()
             while !Task.isCancelled {
-                if let photo = library.snapshot.photos.values.first(where: { !$0.info.isVideo && $0.trashedAt == nil && !failed.contains($0.id) && ($0.insights == nil || ($0.insights?.faces.isEmpty == false && ($0.faceIndex == nil || ($0.faceIndex?.model == faceEmbeddingModel && $0.faceIndex?.status == "pending")))) }) {
+                if let photo = library.snapshot.photos.values.first(where: { !$0.info.isVideo && $0.trashedAt == nil && !failed.contains($0.id) && ($0.insights == nil || $0.semanticTags == nil || ($0.insights?.faces.isEmpty == false && ($0.faceIndex == nil || ($0.faceIndex?.model == faceEmbeddingModel && $0.faceIndex?.status == "pending")))) }) {
                     do {
                         if photo.insights == nil {
                             let result = await Task.detached(priority: .utility) { analyzeImage(library.original(photo.id)) }.value
@@ -32,6 +32,11 @@ import Vision
                             try Task.checkCancellation()
                             let result = descriptors; let error = failure
                             try await Task.detached { try library.applyFaceEmbeddings(photo.id, generation: index.generation, descriptors: result, error: error) }.value
+                        }
+                        if let current = library.snapshot.photos[photo.id], current.semanticTags == nil, current.trashedAt == nil {
+                            let tags = try await Task.detached(priority: .utility) { try classifyOriginal(library.original(photo.id), location: current.insights?.location) }.value
+                            try Task.checkCancellation()
+                            try await Task.detached { try library.changePhoto(photo.id) { if $0.trashedAt == nil && $0.semanticTags == nil { $0.semanticTags = tags } } }.value
                         }
                     } catch { if Task.isCancelled { return }; failed.insert(photo.id) }
                 } else { try? await Task.sleep(nanoseconds: 1_000_000_000) }

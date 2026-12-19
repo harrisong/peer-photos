@@ -79,7 +79,7 @@ internal fun placeKey(point: GeoPoint, names: Map<String, String>): String {
         var draft by remember(selected) { mutableStateOf("") }
         var failure by remember(selected) { mutableStateOf<String?>(null) }
         Row {
-            Text(name ?: key.replace(",", ", "), Modifier.weight(1f).padding(12.dp), style = MaterialTheme.typography.titleMedium)
+            Text(name ?: group.first().semanticTags?.nearbyCity ?: key.replace(",", ", "), Modifier.weight(1f).padding(12.dp), style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = { draft = name.orEmpty(); failure = null; editing = true }) { Text(if (name == null) "Name place" else "Rename place") }
         }
         if (editing) AlertDialog(onDismissRequest = { editing = false }, title = { Text("Name place") }, text = {
@@ -105,7 +105,7 @@ internal fun placeKey(point: GeoPoint, names: Map<String, String>): String {
         val cover = place.first(); val point = cover.insights!!.location!!
         ListItem(modifier = Modifier.clickable { selected = cover.info.id },
             leadingContent = { AsyncImage(library.thumbnail(cover.info.id), null, Modifier.size(64.dp), contentScale = ContentScale.Crop) },
-            headlineContent = { Text(names[placeKey(point, names)] ?: "%.3f, %.3f".format(point.latitude, point.longitude)) },
+            headlineContent = { Text(names[placeKey(point, names)] ?: cover.semanticTags?.nearbyCity ?: "%.3f, %.3f".format(point.latitude, point.longitude)) },
             supportingContent = { Text("${DateFormat.getDateInstance().format(Date(cover.info.takenAt))} · ${place.size} photos") })
     } }
 }
@@ -136,7 +136,7 @@ internal fun placeKey(point: GeoPoint, names: Map<String, String>): String {
         value.clear(); markerPhotos.clear()
         val points = located.map { photo ->
             val location = photo.insights!!.location!!; val point = LatLng(location.latitude, location.longitude)
-            val marker = value.addMarker(MarkerOptions().position(point).title(names[placeKey(location, names)] ?: photo.info.fileName).snippet("%.6f, %.6f".format(location.latitude, location.longitude)))
+            val marker = value.addMarker(MarkerOptions().position(point).title(names[placeKey(location, names)] ?: photo.semanticTags?.nearbyCity ?: photo.info.fileName).snippet("%.6f, %.6f".format(location.latitude, location.longitude)))
             markerPhotos[marker.id] = photo.info.id; point
         }
         if (points.size == 1) value.moveCamera(CameraUpdateFactory.newLatLngZoom(points.first(), 13.0))

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'web/**'
+      - 'assets/semantic/**'
       - 'relay/**'
       - 'core/**'
       - 'network/**'
@@ -15,6 +16,7 @@ on:
   pull_request:
     paths:
       - 'web/**'
+      - 'assets/semantic/**'
       - 'relay/**'
       - 'core/**'
       - 'network/**'

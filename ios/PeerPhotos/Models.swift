@@ -87,6 +87,7 @@ struct Photo: Codable, Identifiable {
     var insights: MediaInsights? = nil
     var faceIndex: FaceIndex? = nil
     var deviceAssetID: String? = nil
+    var semanticTags: SemanticTags? = nil
     var id: String { info.id }
 }
 struct GeoPoint: Codable, Equatable {
@@ -97,6 +98,7 @@ struct FaceBox: Codable, Equatable {
     var x: Double; var y: Double; var width: Double; var height: Double
     var valid: Bool { [x, y, width, height].allSatisfy(\.isFinite) && x >= 0 && y >= 0 && width > 0 && height > 0 && x + width <= 1.000001 && y + height <= 1.000001 }
 }
+struct SemanticTags: Codable { var objects: [String]; var nearbyCity: String? = nil }
 struct MediaInsights: Codable { var version = 1; var location: GeoPoint? = nil; var faces: [FaceBox] = []; var error: String? = nil }
 struct Catalog: Codable { var version = 4; var device = Device(); var albums: [String: Album] = [:]; var photos: [String: Photo] = [:]; var internet: ConnectionProfile? = nil; var pendingPurges: Set<String>? = nil; var people: [String: Person]? = nil; var peopleDeduplicated: Bool? = nil; var placeNames: [String: String]? = nil }
 struct Invitation: Codable { var version = 1; var album: AlbumState; var secret: String; var relay: RelayConfig? = nil; var webrtc: ManagedConfig? = nil; var trystero: TrysteroConfig? = nil }

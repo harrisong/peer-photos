@@ -96,7 +96,7 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
       const people = photo.faceIndex?.faces.map(face => catalog.people?.[face.personId]?.name ?? '') ?? [];
       index.set(photo.info.id, normalizeSearch([photo.info.fileName, photo.info.caption, dates.format(photo.info.takenAt),
         localDateValue(photo.info.takenAt), photo.info.mimeType.startsWith('video/') ? 'video' : 'photo image',
-        place, ...people, ...(albumsByPhoto.get(photo.info.id) ?? [])].join(' ')));
+        place, photo.semanticTags?.nearbyCity, ...(photo.semanticTags?.objects ?? []), ...people, ...(albumsByPhoto.get(photo.info.id) ?? [])].join(' ')));
     }
     return index;
   }, [catalog, searching]);
@@ -198,7 +198,7 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
             <Search size={18} /><input autoFocus aria-label="Search this album" placeholder="Search this album" value={query} onChange={event => setQuery(event.target.value)} />
             <button className="icon-button" aria-label="Close album search" onClick={closeAlbumSearch}><X size={17} /></button>
           </div>}
-        </div> : <div className="search"><Search size={19} /><input aria-label="Search photos" placeholder="Search photos by name, person, place or date" value={query} onChange={event => { setQuery(event.target.value); if (!gallery) { setTab('photos'); setAlbumId(undefined); } }} />{query && <button className="icon-button" aria-label="Clear search" onClick={() => setQuery('')}><X size={17} /></button>}</div>}
+        </div> : <div className="search"><Search size={19} /><input aria-label="Search photos" placeholder="Search photos by object, person, place or date" value={query} onChange={event => { setQuery(event.target.value); if (!gallery) { setTab('photos'); setAlbumId(undefined); } }} />{query && <button className="icon-button" aria-label="Clear search" onClick={() => setQuery('')}><X size={17} /></button>}</div>}
         <button className="top-join button subtle" onClick={() => setDialog({ kind: 'join' })}><Link2 size={18} />Join album</button>
         <button className="device-avatar" title={catalog.device.name} aria-label="Laptop storage settings" onClick={() => navigate('storage')}>{Array.from(catalog.device.name)[0]?.toLocaleUpperCase()}</button>
       </header>
@@ -225,7 +225,7 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
             </>}
           </div></div>}
           {shown.length === 0 ? <Empty icon={query ? <Search size={44} /> : album ? <AlbumIcon size={44} /> : tab === 'trash' ? <Trash2 size={44} /> : tab === 'favorites' ? <Star size={44} /> : <Images size={44} />} title={query ? 'No matching photos' : album ? 'No photos yet' : tab === 'trash' ? 'Nothing in the trash' : tab === 'favorites' ? 'No favorites yet' : tab === 'archive' ? 'Your archive is empty' : 'No photos yet'} action={!query && tab === 'photos' ? <div className="empty-buttons"><button className="button secondary" onClick={() => setDialog({ kind: 'join' })}><Link2 size={17} />Join a shared album</button></div> : undefined}>
-            {query ? 'Try a person, place, album or date. Combine words, like “Paris July”.' : album ? 'Add photos here. Shared originals arrive automatically when another member is online.' : tab === 'trash' ? 'Photos you move to trash will appear here. You can restore them anytime before permanent deletion.' : tab === 'favorites' ? 'Tap the star on any photo to keep it close.' : tab === 'archive' ? 'Archive a photo to keep it in your library, outside the main timeline.' : 'Use Import photos to add photos from your device.'}
+            {query ? 'Try an object, person, place, album or date. Combine words, like “bicycle Paris”.' : album ? 'Add photos here. Shared originals arrive automatically when another member is online.' : tab === 'trash' ? 'Photos you move to trash will appear here. You can restore them anytime before permanent deletion.' : tab === 'favorites' ? 'Tap the star on any photo to keep it close.' : tab === 'archive' ? 'Archive a photo to keep it in your library, outside the main timeline.' : 'Use Import photos to add photos from your device.'}
           </Empty> : <div className={`timeline${months.length > 1 ? ' with-month-scrollbar' : ''}`}>{months.length > 1 && <MonthScrollbar months={months} />}{Array.from(groups, ([day, photos]) => <section className="date-group" key={day} id={`day-${photos[0]!.info.id}`}><h2>{dateLabel(photos[0]!.info.takenAt)}<span>{photos.length}</span></h2><div className="photo-grid">{photos.map(photo => <PhotoTile key={photo.info.id} photo={photo} library={library} selected={selected.has(photo.info.id)} choosing={selected.size > 0} open={() => openPhoto(photo.info.id)} toggle={extend => toggle(photo.info.id, extend)} />)}</div></section>)}</div>}
         </> : tab === 'albums' ? <>
           {Object.values(catalog.albums).length ? <div className="album-grid">{Object.values(catalog.albums).sort((a, b) => b.state.createdAt - a.state.createdAt).map(album => {

@@ -37,6 +37,7 @@ android {
     }
     buildFeatures { compose = true; buildConfig = true }
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("protocol/fixtures"))
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("assets/semantic"))
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/network-assets"))
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -68,6 +69,7 @@ android {
 tasks.named("preBuild") { dependsOn(bundleNetworking) }
 dependencies {
     implementation(project(":core"))
+    implementation("com.google.mediapipe:tasks-vision:0.10.32")
     implementation(platform("androidx.compose:compose-bom:2025.04.01"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.material3:material3")

@@ -16,7 +16,7 @@ class PeerPhotosApplication : Application(), ImageLoaderFactory {
     val library by lazy { Library(this) }
     val nearby by lazy { NearbySync(this, library) }
     val updater by lazy { AppUpdater(this) }
-    val insights by lazy { InsightIndexer(library, FaceRecognizer(this)) }
+    val insights by lazy { InsightIndexer(this, library, FaceRecognizer(this)) }
     private var syncUsers = 0
     // Activity and scheduled work can overlap. Only the last owner stops transfers.
     fun acquireSync() { if (syncUsers++ == 0) nearby.start() }

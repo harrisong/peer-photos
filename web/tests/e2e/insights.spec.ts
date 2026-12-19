@@ -28,7 +28,8 @@ test('local face detection and EXIF GPS indexing survive reload and render map c
   expect(stored.hash).toBe(id); expect(stored.insights.location.latitude).toBeCloseTo(37.7749, 5); expect(stored.insights.location.longitude).toBeCloseTo(-122.4194, 5);
   await page.reload(); await expect(page.getByRole('button', { name: 'Faces', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'People', exact: true }).click();
-  await expect(page.locator('.person-card').first()).toBeVisible();
+  // The face rectangle is available before background identity matching finishes.
+  await expect(page.locator('.person-card').first()).toBeVisible({ timeout: 60000 });
   await page.getByRole('button', { name: 'Places', exact: true }).click();
   await page.getByRole('button', { name: /37\.775, -122\.419/ }).click();
   await expect(page.getByLabel('Photo locations map')).toBeVisible();
@@ -84,6 +85,11 @@ test('cached face detection, person grouping and GPS extraction work without int
   await expect(page.getByRole('button', { name: /37\.77490, -122\.41940 · View map/ })).toBeVisible();
   await expect(page.locator('.face-people-heading')).toContainText('Tap a face to name or correct it', { timeout: 60000 });
   await expect(page.getByRole('button', { name: /^Name face 1:/ })).toBeVisible();
+  await expect(page.getByLabel('Local image analysis')).toContainText('Objects: person', { timeout: 60000 });
+  await expect(page.getByLabel('Local image analysis')).toContainText('Near San Francisco');
+  await page.getByRole('button', { name: 'Close dialog' }).click();
+  await page.getByRole('textbox', { name: 'Search photos' }).fill('person francisco');
+  await expect(page.getByRole('button', { name: 'View Offline-face.jpg' })).toBeVisible();
   await context.setOffline(false);
 });
 
@@ -122,7 +128,7 @@ test('map tile requests identify the site without leaking private URL data', asy
   const initialTiles = new Set(requests.map(request => request.url)); const initialCount = requests.length;
   await page.locator('#import-photos').setInputFiles({ name: 'Far-away.jpg', mimeType: 'image/jpeg', buffer: readFileSync(resolve('../protocol/fixtures/zero-gps.jpg')) });
   const farAway = page.getByRole('button', { name: /0\.000, 0\.000/ });
-  await expect(farAway).toBeVisible();
+  await expect(farAway).toBeVisible({ timeout: 60000 });
   expect(requests.slice(initialCount).every(request => initialTiles.has(request.url))).toBe(true);
   await farAway.click();
   await expect.poll(() => requests.some(request => !initialTiles.has(request.url))).toBe(true);

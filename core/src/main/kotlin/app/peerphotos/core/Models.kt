@@ -69,6 +69,7 @@ fun requireHash(value: String) = require(value.matches(Regex("[a-f0-9]{64}"))) {
     val insights: MediaInsights? = null,
     val faceIndex: FaceIndex? = null,
     val deviceUri: String? = null,
+    val semanticTags: SemanticTags? = null,
 )
 @Serializable data class Catalog(
     val version: Int = 4, val device: Device = Device(),

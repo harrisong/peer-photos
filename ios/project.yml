@@ -17,6 +17,10 @@ targets:
     platform: iOS
     sources:
       - PeerPhotos
+      - path: ../assets/semantic/cities.tsv
+        buildPhase: resources
+      - path: ../assets/semantic/NOTICE.txt
+        buildPhase: resources
       - path: ../network/dist/trystero.js
         buildPhase: resources
       - path: ../network/dist/third-party-licenses.txt

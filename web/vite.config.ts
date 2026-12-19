@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs';
 import { networkingLicenses } from '../network/licenses.mjs';
 
 const visionAssets = new Map([
+  ['objects.tflite', new URL('../assets/semantic/objects.tflite', import.meta.url)],
+  ['cities.tsv', new URL('../assets/semantic/cities.tsv', import.meta.url)],
   ['face_detector.tflite', new URL('./assets/vision/blaze_face_short_range.tflite', import.meta.url)],
   ...['vision_wasm_internal.js', 'vision_wasm_internal.wasm', 'vision_wasm_nosimd_internal.js', 'vision_wasm_nosimd_internal.wasm'].map(name => [name, new URL(`./node_modules/@mediapipe/tasks-vision/wasm/${name}`, import.meta.url)] as [string, URL]),
 ]);
@@ -15,7 +17,7 @@ function offlineShell(): Plugin {
     name: 'peerphotos-offline-shell',
     enforce: 'post',
     generateBundle(_, bundle) {
-      const files = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', ...Object.keys(bundle).filter(name => /\.(js|css|wasm|tflite|woff2)$/.test(name) || name.startsWith('face-models/'))];
+      const files = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', ...Object.keys(bundle).filter(name => /\.(js|css|wasm|tflite|woff2|tsv)$/.test(name) || name.startsWith('face-models/'))];
       const fingerprint = createHash('sha256').update(files.join('|'));
       for (const entry of Object.values(bundle)) fingerprint.update(entry.type === 'chunk' ? entry.code : entry.source);
       for (const file of ['manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png']) fingerprint.update(readFileSync(new URL(`./public/${file}`, import.meta.url)));
@@ -59,7 +61,7 @@ export default defineConfig({
       });
     },
     generateBundle() {
-      const licenses = networkingLicenses() + '\n\nLeaflet\n' + readFileSync(new URL('./node_modules/leaflet/LICENSE', import.meta.url), 'utf8') + '\n\nMediaPipe Tasks Vision — Copyright 2022 The MediaPipe Authors; Apache-2.0.\n' + readFileSync(new URL('../LICENSE', import.meta.url), 'utf8');
+      const licenses = readFileSync(new URL('../assets/semantic/NOTICE.txt', import.meta.url), 'utf8') + '\n' + networkingLicenses() + '\n\nLeaflet\n' + readFileSync(new URL('./node_modules/leaflet/LICENSE', import.meta.url), 'utf8') + '\n\nMediaPipe Tasks Vision — Copyright 2022 The MediaPipe Authors; Apache-2.0.\n' + readFileSync(new URL('../LICENSE', import.meta.url), 'utf8');
       this.emitFile({ type: 'asset', fileName: 'third-party-licenses.txt', source: licenses });
       for (const [name, path] of visionAssets) this.emitFile({ type: 'asset', fileName: `vision/${name}`, source: readFileSync(path) });
       for (const [name, path] of faceAssets) this.emitFile({ type: 'asset', fileName: `face-models/${name}`, source: readFileSync(path) });

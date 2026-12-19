@@ -25,6 +25,12 @@ final class InsightsAndTrysteroTests: XCTestCase {
             else { XCTAssertEqual(location.latitude, 37.7749, accuracy: 0.000001); XCTAssertEqual(location.longitude, -122.4194, accuracy: 0.000001); XCTAssertFalse(result.faces.isEmpty); XCTAssertTrue(result.faces.allSatisfy(\.valid)) }
         }
     }
+    func testSemanticTagsUseTheBundledCityIndex() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "face-gps", withExtension: "jpg"))
+        let tags = try classifyOriginal(url, location: analyzeImage(url).location)
+        XCTAssertTrue(tags.nearbyCity?.hasPrefix("San Francisco,") == true)
+        XCTAssertNil(try classifyOriginal(url, location: nil).nearbyCity)
+    }
     @MainActor func testBundledTrysteroNetworkingRunsTheNativePeerProtocol() async throws {
         guard let endpoint = ProcessInfo.processInfo.environment["PEERPHOTOS_TRYSTERO_URL"] else { throw XCTSkip("Run the Trystero signaling fixture") }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(newID())
