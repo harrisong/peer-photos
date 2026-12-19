@@ -9,6 +9,7 @@ import android.net.Uri
 import android.view.WindowManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
@@ -34,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -174,7 +177,9 @@ private val appTypography = Typography().let { defaults ->
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var albumId by rememberSaveable { mutableStateOf<String?>(null) }
     var collection by rememberSaveable { mutableStateOf("All photos") }
-    var query by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable(albumId) { mutableStateOf("") }
+    var albumSearchOpen by rememberSaveable(albumId) { mutableStateOf(false) }
+    fun closeAlbumSearch() { albumSearchOpen = false; query = "" }
     var newAlbum by remember { mutableStateOf(false) }
     var joinDialog by remember { mutableStateOf(false) }
     var linkText by remember { mutableStateOf("") }
@@ -229,6 +234,7 @@ private val appTypography = Typography().let { defaults ->
                 actions = {
                     if (album == null && tab == 0 && collection == "All photos") IconButton(onClick = { importInto(null) }) { Icon(Icons.Outlined.AddPhotoAlternate, "Choose more photos") }
                     if (album != null) {
+                        IconButton(onClick = { albumSearchOpen = true }) { Icon(Icons.Outlined.Search, "Search album") }
                         IconButton(onClick = { people = true }) { Icon(Icons.Outlined.PersonAdd, "Add people") }
                         IconButton(onClick = { connectionAlbum = album.state.id; connectionSettings = true }) { Icon(Icons.Outlined.Settings, "Connection settings") }
                         Box {
@@ -255,48 +261,62 @@ private val appTypography = Typography().let { defaults ->
             else if (tab == 1) ExtendedFloatingActionButton(onClick = { newAlbum = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("New album") })
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(top = 16.dp)) {
-            if (importing) LinearProgressIndicator(Modifier.fillMaxWidth())
-            when {
-                album == null && tab == 0 && collection == "People" -> PeopleScreen(catalog, library) { id, ids -> viewer = id; viewerIds = ids }
-                album == null && tab == 0 && collection == "Places" -> PlaceGroups(photos, library, open = { id, ids -> viewer = id; viewerIds = ids }, create = { placeIds = it; newAlbum = true })
-                album != null || tab == 0 -> {
-                    if (album != null) {
-                        Text("${photos.size} here · ${album.state.activeIds().size} in album · ${albumSyncLabel(albumStates[album.state.id])}",
-                            Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), placeholder = { Text("Search photos, captions, dates, albums") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = RoundedCornerShape(28.dp))
-                    if (album == null && collection == "All photos") PhoneTimeline(catalog, photos, library, query, share = { photo -> work { sharePhoto(photo) } }, work = ::work, choosePhotos = { importInto(null) }, add = { uri, target -> importUris(listOf(uri), target) },
-                        openPlaces = { collection = "Places"; query = "" },
-                        addSelection = { ids, uris, target ->
-                            if (target == null) { placeIds = ids; selectedPhoneUris = uris; newAlbum = true }
-                            else {
-                                if (ids.isNotEmpty()) work { library.changeMembership(target, ids, true) }
-                                if (uris.isNotEmpty()) importUris(uris, target)
-                            }
-                        })
-                    else if (photos.isEmpty()) EmptyState(Icons.Outlined.PhotoLibrary, if (query.isBlank()) "No photos yet" else "No matching photos", if (query.isBlank()) "Add photos to get started." else "Try another search.")
-                    else PhotoGrid(photos, library, onOpen = { viewer = it; viewerIds = null }, modifier = Modifier.weight(1f))
-                }
-                tab == 1 -> {
-                    if (catalog.albums.isEmpty()) EmptyState(Icons.Outlined.Collections, "No albums yet", "Create an album or join with an invitation.")
-                    else LazyVerticalGrid(GridCells.Adaptive(150.dp), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 100.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                        items(catalog.albums.values.sortedByDescending { it.state.createdAt }, key = { it.state.id }) { item ->
-                            val cover = item.state.activeIds().firstOrNull { catalog.photos[it]?.trashedAt == null && catalog.photos.containsKey(it) }
-                            Column(Modifier.clickable { albumId = item.state.id; query = "" }) {
-                                Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().aspectRatio(1f)) {
-                                    if (cover != null) AsyncImage(library.thumbnail(cover), "Cover of ${item.state.title}", contentScale = ContentScale.Crop)
-                                    else Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Collections, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer) }
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            Column(Modifier.fillMaxSize().padding(top = 16.dp)) {
+                if (importing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                when {
+                    album == null && tab == 0 && collection == "People" -> PeopleScreen(catalog, library) { id, ids -> viewer = id; viewerIds = ids }
+                    album == null && tab == 0 && collection == "Places" -> PlaceGroups(photos, library, open = { id, ids -> viewer = id; viewerIds = ids }, create = { placeIds = it; newAlbum = true })
+                    album != null || tab == 0 -> {
+                        if (album != null) {
+                            Text("${photos.size} here · ${album.state.activeIds().size} in album · ${albumSyncLabel(albumStates[album.state.id])}",
+                                Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (album == null) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), placeholder = { Text("Search photos, captions, dates, albums") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = RoundedCornerShape(28.dp))
+                        if (album == null && collection == "All photos") PhoneTimeline(catalog, photos, library, query, share = { photo -> work { sharePhoto(photo) } }, work = ::work, choosePhotos = { importInto(null) }, add = { uri, target -> importUris(listOf(uri), target) },
+                            openPlaces = { collection = "Places"; query = "" },
+                            addSelection = { ids, uris, target ->
+                                if (target == null) { placeIds = ids; selectedPhoneUris = uris; newAlbum = true }
+                                else {
+                                    if (ids.isNotEmpty()) work { library.changeMembership(target, ids, true) }
+                                    if (uris.isNotEmpty()) importUris(uris, target)
                                 }
-                                Text(item.state.title, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleMedium)
-                                Text(albumSyncLabel(albumStates[item.state.id]), style = MaterialTheme.typography.bodySmall)
-                                Text("${item.state.activeIds().size} photos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            })
+                        else if (photos.isEmpty()) EmptyState(Icons.Outlined.PhotoLibrary, if (query.isBlank()) "No photos yet" else "No matching photos", if (query.isBlank()) "Add photos to get started." else "Try another search.")
+                        else PhotoGrid(photos, library, onOpen = { viewer = it; viewerIds = null }, modifier = Modifier.weight(1f))
+                    }
+                    tab == 1 -> {
+                        if (catalog.albums.isEmpty()) EmptyState(Icons.Outlined.Collections, "No albums yet", "Create an album or join with an invitation.")
+                        else LazyVerticalGrid(GridCells.Adaptive(150.dp), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 100.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                            items(catalog.albums.values.sortedByDescending { it.state.createdAt }, key = { it.state.id }) { item ->
+                                val cover = item.state.activeIds().firstOrNull { catalog.photos[it]?.trashedAt == null && catalog.photos.containsKey(it) }
+                                Column(Modifier.clickable { albumId = item.state.id; query = "" }) {
+                                    Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().aspectRatio(1f)) {
+                                        if (cover != null) AsyncImage(library.thumbnail(cover), "Cover of ${item.state.title}", contentScale = ContentScale.Crop)
+                                        else Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Collections, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer) }
+                                    }
+                                    Text(item.state.title, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleMedium)
+                                    Text(albumSyncLabel(albumStates[item.state.id]), style = MaterialTheme.typography.bodySmall)
+                                    Text("${item.state.activeIds().size} photos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
                     }
+                    else -> LibraryScreen(catalog, updater, onCollection = { collection = it; tab = 0 }, onRename = { name -> work { library.edit { it.copy(device = it.device.copy(name = name.trim().limited(80).ifBlank { "My Android" })) } } }, internet = { connectionAlbum = null; connectionSettings = true })
                 }
-                else -> LibraryScreen(catalog, updater, onCollection = { collection = it; tab = 0 }, onRename = { name -> work { library.edit { it.copy(device = it.device.copy(name = name.trim().limited(80).ifBlank { "My Android" })) } } }, internet = { connectionAlbum = null; connectionSettings = true })
+            }
+            if (album != null && albumSearchOpen) {
+                BackHandler { closeAlbumSearch() }
+                val focus = remember { FocusRequester() }
+                Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(28.dp), shadowElevation = 6.dp) {
+                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus),
+                        placeholder = { Text("Search this album") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                        trailingIcon = { IconButton(onClick = ::closeAlbumSearch) { Icon(Icons.Outlined.Close, "Close album search") } },
+                        singleLine = true, shape = RoundedCornerShape(28.dp))
+                }
+                LaunchedEffect(Unit) { focus.requestFocus() }
             }
         }
     }
