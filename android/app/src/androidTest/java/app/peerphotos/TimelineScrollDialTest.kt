@@ -1,0 +1,55 @@
+package app.peerphotos
+
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import java.time.YearMonth
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class TimelineScrollDialTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun scrollingRevealsDialAndReleaseJumpsToOlderMonth() {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        ins.uiAutomation.grantRuntimePermission(ins.targetContext.packageName, if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_IMAGES else android.Manifest.permission.READ_EXTERNAL_STORAGE)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var grid: LazyGridState
+            val months = (0..11).map { TimelineMonth(YearMonth.of(2024, 12).minusMonths(it.toLong()), it * 24) }
+            scenario.onActivity { activity -> activity.setContent {
+                grid = rememberLazyGridState()
+                Box(Modifier.fillMaxSize()) {
+                    LazyVerticalGrid(GridCells.Fixed(2), Modifier.testTag("timeline"), state = grid) {
+                        items(288) { Text("Photo $it", Modifier.height(96.dp)) }
+                    }
+                    TimelineScrollDial(grid, months, Modifier.align(Alignment.CenterEnd))
+                }
+            } }
+            val dial = compose.onNodeWithContentDescription("Scroll photos by month")
+            dial.assertDoesNotExist()
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithTag("timeline").performTouchInput { swipeUp() }
+            compose.mainClock.advanceTimeBy(100)
+            dial.assertIsDisplayed()
+            dial.performTouchInput { down(topCenter); moveTo(bottomCenter) }
+            compose.mainClock.advanceTimeBy(100)
+            compose.runOnIdle { assertTrue(grid.firstVisibleItemIndex < months.last().index) }
+            dial.performTouchInput { up() }
+            compose.mainClock.advanceTimeBy(100)
+            compose.runOnIdle { assertTrue(grid.firstVisibleItemIndex >= months.last().index) }
+            compose.mainClock.advanceTimeBy(1500)
+            dial.assertDoesNotExist()
+            compose.mainClock.autoAdvance = true
+        }
+    }
+}
