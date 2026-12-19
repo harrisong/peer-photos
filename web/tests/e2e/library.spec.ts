@@ -129,6 +129,23 @@ test('short timelines switch from days to timed photo stops even when timestamps
   await expect(photos).toHaveAttribute('aria-valuetext', /2\/2$/);
 });
 
+test('single-day dial tracks the first photo in the current grid row', async ({ page }) => {
+  await page.setViewportSize({ width: 440, height: 420 });
+  await page.goto('/');
+  await page.locator('#import-photos').setInputFiles(Array.from({ length: 24 }, (_, i) => ({
+    name: `IMG_20240601_103000-${i}.png`, mimeType: 'image/png', buffer: png(i + 40, 32, 32),
+  })));
+  const tiles = page.locator('.timeline .photo-tile');
+  await expect(tiles).toHaveCount(24);
+  const row = await tiles.evaluateAll(items => {
+    const top = items[0]!.getBoundingClientRect().top;
+    const first = items.findIndex(item => item.getBoundingClientRect().top > top + 1);
+    items[first]!.scrollIntoView({ block: 'start' });
+    return first;
+  });
+  await expect(page.getByRole('slider', { name: 'Scroll photos by photo' })).toHaveValue(String(row));
+});
+
 test('using arrow keys in a focused video does not navigate to another original', async ({ page }) => {
   await page.goto('/');
   const clip = Buffer.from(readFileSync(resolve('../protocol/fixtures/clip.mp4.base64'), 'utf8'), 'base64');

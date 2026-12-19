@@ -31,7 +31,12 @@ export function MonthScrollbar({ stops }: { stops: TimelineStop[] }) {
         else high = middle;
       }
       const atEnd = window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
-      setCurrent(atEnd ? stops.length - 1 : Math.max(0, low - 1));
+      let current = Math.max(0, low - 1);
+      if (!atEnd && stops[current]?.unit === 'photo') {
+        const rowTop = anchors[current]?.getBoundingClientRect().top;
+        while (current > 0 && anchors[current - 1]?.getBoundingClientRect().top === rowTop) current--;
+      }
+      setCurrent(atEnd ? stops.length - 1 : current);
     }
     trackScroll();
     function onScroll() { trackScroll(); reveal(); }
