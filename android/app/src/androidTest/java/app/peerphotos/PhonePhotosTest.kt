@@ -104,7 +104,16 @@ class PhonePhotosTest {
                 }
                 val app = context.applicationContext as PeerPhotosApplication
                 assertFalse(app.library.state.value.photos.containsKey(Crypto.hash(bytes)))
-                compose.onNodeWithText("Search photos, captions, dates, albums").performTextInput(name)
+                val searchField = compose.onNodeWithText("Search photos, captions, dates, albums")
+                searchField.assertDoesNotExist()
+                compose.onNode(hasContentDescription("Search photos")).performClick()
+                searchField.performTextInput("no-matching-$name")
+                compose.onNode(tile).assertDoesNotExist()
+                compose.onNode(hasContentDescription("Close photo search")).performClick()
+                searchField.assertDoesNotExist()
+                compose.onNode(tile).assertIsDisplayed()
+                compose.onNode(hasContentDescription("Search photos")).performClick()
+                searchField.performTextInput(name)
                 compose.onNode(hasContentDescription("Select day:", substring = true)).performClick()
                 compose.onNodeWithText("1 selected").assertIsDisplayed()
                 compose.onNodeWithText("Add to album").performClick()

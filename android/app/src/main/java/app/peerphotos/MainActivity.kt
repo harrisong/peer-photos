@@ -182,9 +182,9 @@ private val appTypography = Typography().let { defaults ->
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var albumId by rememberSaveable { mutableStateOf<String?>(null) }
     var collection by rememberSaveable { mutableStateOf("All photos") }
-    var query by rememberSaveable(albumId) { mutableStateOf("") }
-    var albumSearchOpen by rememberSaveable(albumId) { mutableStateOf(false) }
-    fun closeAlbumSearch() { albumSearchOpen = false; query = "" }
+    var query by rememberSaveable(albumId, tab, collection) { mutableStateOf("") }
+    var searchOpen by rememberSaveable(albumId, tab, collection) { mutableStateOf(false) }
+    fun closeSearch() { searchOpen = false; query = "" }
     var newAlbum by remember { mutableStateOf(false) }
     var joinDialog by remember { mutableStateOf(false) }
     var linkText by remember { mutableStateOf("") }
@@ -238,15 +238,16 @@ private val appTypography = Typography().let { defaults ->
         matchesCollection && (query.isBlank() || listOf(photo.info.fileName, photo.info.caption, DateFormat.getDateInstance().format(Date(photo.info.takenAt)), catalog.albums.values.filter { photo.info.id in it.state.activeIds() }.joinToString { it.state.title }, photo.faceIndex?.faces.orEmpty().mapNotNull { catalog.people[it.personId]?.name }.joinToString(" ")).any { it.contains(query, ignoreCase = true) })
     }.sortedByDescending { it.info.takenAt }
 
+    val searchable = album != null || (tab == 0 && collection != "People" && collection != "Places")
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(title = { Text(album?.state?.title ?: if (tab == 0) collection else listOf("Photos", "Albums", "Your library").getOrElse(tab) { "Your library" }, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { if (album != null) IconButton(onClick = { albumId = null }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to albums") } },
                 actions = {
+                    if (searchable) IconButton(onClick = { if (searchOpen) closeSearch() else searchOpen = true }) { Icon(Icons.Outlined.Search, if (album == null) "Search photos" else "Search album") }
                     if (album == null && tab == 0 && collection == "All photos") IconButton(onClick = { importInto(null) }) { Icon(Icons.Outlined.AddPhotoAlternate, "Choose more photos") }
                     if (album != null) {
-                        IconButton(onClick = { albumSearchOpen = true }) { Icon(Icons.Outlined.Search, "Search album") }
                         IconButton(onClick = { people = true }) { Icon(Icons.Outlined.PersonAdd, "Add people") }
                         IconButton(onClick = { connectionAlbum = album.state.id; connectionSettings = true }) { Icon(Icons.Outlined.Settings, "Connection settings") }
                         Box {
@@ -274,7 +275,7 @@ private val appTypography = Typography().let { defaults ->
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            val searchBackdrop = if (album != null && albumSearchOpen) {
+            val searchBackdrop = if (searchable && searchOpen) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(2.dp) else Modifier.alpha(0.75f)
             } else Modifier
             Column(Modifier.fillMaxSize().then(searchBackdrop).padding(top = 16.dp)) {
@@ -294,7 +295,6 @@ private val appTypography = Typography().let { defaults ->
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                        if (album == null) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), placeholder = { Text("Search photos, captions, dates, albums") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = RoundedCornerShape(28.dp))
                         if (album == null && collection == "All photos") PhoneTimeline(catalog, photos, library, query, share = { photo -> work { sharePhoto(photo) } }, work = ::work, choosePhotos = { importInto(null) }, add = { uri, target -> importUris(listOf(uri), target) },
                             openPlaces = { collection = "Places"; query = "" },
                             addSelection = { ids, uris, target ->
@@ -328,14 +328,14 @@ private val appTypography = Typography().let { defaults ->
                     else -> LibraryScreen(catalog, updater, onCollection = { collection = it; tab = 0 }, onRename = { name -> work { library.edit { it.copy(device = it.device.copy(name = name.trim().limited(80).ifBlank { "My Android" })) } } }, internet = { connectionAlbum = null; connectionSettings = true })
                 }
             }
-            if (album != null && albumSearchOpen) {
-                BackHandler { closeAlbumSearch() }
+            if (searchable && searchOpen) {
+                BackHandler { closeSearch() }
                 val focus = remember { FocusRequester() }
                 Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(28.dp), shadowElevation = 6.dp) {
                     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus),
-                        placeholder = { Text("Search this album") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                        trailingIcon = { IconButton(onClick = ::closeAlbumSearch) { Icon(Icons.Outlined.Close, "Close album search") } },
+                        placeholder = { Text(if (album == null) "Search photos, captions, dates, albums" else "Search this album") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                        trailingIcon = { IconButton(onClick = ::closeSearch) { Icon(Icons.Outlined.Close, if (album == null) "Close photo search" else "Close album search") } },
                         singleLine = true, shape = RoundedCornerShape(28.dp))
                 }
                 LaunchedEffect(Unit) { focus.requestFocus() }
