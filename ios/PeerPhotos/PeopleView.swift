@@ -50,6 +50,15 @@ struct PeopleView: View {
                 if groups.isEmpty && pending == 0 { ContentUnavailableView("No people found yet", systemImage: "face.smiling") }
             }.padding()
         }.navigationTitle("People").searchable(text: $query, prompt: "Search people")
+        .task {
+            let repository = library
+            guard repository.snapshot.peopleDeduplicated != true else { return }
+            await Task.detached(priority: .utility) {
+                try? repository.edit { state in
+                    if state.peopleDeduplicated != true { People.consolidateDuplicates(&state); state.peopleDeduplicated = true }
+                }
+            }.value
+        }
     }
 }
 

@@ -239,6 +239,12 @@ export class BrowserLibrary implements Repository {
   async renamePerson(id: string, name: string): Promise<void> { await this.mutate(draft => People.renamePerson(draft, id, name)); }
   async assignFace(photoId: string, faceId: string, personId?: string, name = ''): Promise<void> { await this.mutate(draft => People.assignFace(draft, photoId, faceId, personId, name)); }
   async mergePeople(source: string, target: string): Promise<void> { await this.mutate(draft => People.mergePeople(draft, source, target)); }
+  async consolidatePeople(): Promise<void> {
+    if (this.catalog.peopleDeduplicated) return;
+    await this.mutate(draft => {
+      if (!draft.peopleDeduplicated) { People.consolidateDuplicates(draft); draft.peopleDeduplicated = true; }
+    });
+  }
   async retryFaces(id: string): Promise<void> { await this.mutate(draft => People.retryFaces(draft, id)); }
   async changeMembership(albumId: string, ids: string[], present: boolean): Promise<void> { await this.mutate(draft => setMembership(draft, albumId, ids, present)); }
   async deleteAlbum(id: string): Promise<void> { await this.mutate(draft => { delete draft.albums[id]; for (const photo of Object.values(draft.photos)) if (photo.sharedWith?.includes(id)) photo.retained = true; }); }

@@ -22,7 +22,7 @@ object People {
     private fun distance(a: DoubleArray, b: DoubleArray) = sqrt(a.indices.sumOf { (a[it] - b[it]) * (a[it] - b[it]) })
     fun bestMatch(vector: DoubleArray, samples: Map<String, List<DoubleArray>>, excluded: Set<String> = emptySet()): String? {
         val ranked = samples.filterKeys { it !in excluded }.mapNotNull { (id, examples) ->
-            examples.take(8).map { distance(vector, it) }.sorted().take(3).takeIf { it.isNotEmpty() }?.average()?.let { id to it }
+            examples.take(8).map { distance(vector, it) }.sorted().take(3).takeIf { it.isNotEmpty() }?.let { id to (it.first() + it.average()) / 2 }
         }.sortedWith(compareBy<Pair<String, Double>> { it.second }.thenBy { it.first })
         val best = ranked.firstOrNull() ?: return null
         return best.first.takeIf { best.second <= 0.50 && (ranked.size == 1 || ranked[1].second - best.second >= 0.06) }
@@ -51,6 +51,31 @@ object People {
             face.copy(embedding = encoded.takeIf { vector != null }, personId = person)
         }
         return prune(catalog.copy(photos = catalog.photos + (photoId to photo.copy(faceIndex = index.copy(faces = faces, status = if (error == null) "ready" else "error", error = error?.limited(300))))))
+    }
+    fun consolidateDuplicates(catalog: Catalog): Catalog {
+        val groups = catalog.photos.values.flatMap { photo -> photo.faceIndex?.faces.orEmpty().map { photo to it } }.groupBy { it.second.personId }
+        val samples = mutableMapOf<String, List<DoubleArray>>()
+        val updated = catalog.photos.toMutableMap()
+        for ((id, rows) in groups.entries.sortedWith(compareByDescending<Map.Entry<String, List<Pair<Photo, IndexedFace>>>> { it.value.size }.thenBy { it.key })) {
+            if (!catalog.people[id]?.name.isNullOrEmpty() || rows.any { it.second.manual }) continue
+            val vectors = rows.sortedBy { it.second.id }.asSequence().filter { (photo, _) -> photo.trashedAt == null && photo.faceIndex?.model == FACE_EMBEDDING_MODEL && photo.faceIndex.status == "ready" }
+                .mapNotNull { embedding(it.second.embedding) }.toList()
+            if (vectors.isEmpty()) continue
+            if (vectors.size == rows.size) {
+                val excluded = rows.flatMap { updated.getValue(it.first.info.id).faceIndex!!.faces }.map { it.personId }.toSet()
+                val match = bestMatch(vectors.first(), samples, excluded)
+                if (match != null && vectors.drop(1).all { bestMatch(it, samples, excluded) == match }) {
+                    for ((original, face) in rows) {
+                        val photo = updated.getValue(original.info.id)
+                        val index = requireNotNull(photo.faceIndex)
+                        updated[photo.info.id] = photo.copy(faceIndex = index.copy(faces = index.faces.map { if (it.id == face.id) it.copy(personId = match) else it }))
+                    }
+                    continue
+                }
+            }
+            samples[id] = vectors.take(8)
+        }
+        return prune(catalog.copy(photos = updated))
     }
     fun rename(catalog: Catalog, personId: String, name: String): Catalog {
         val person = requireNotNull(catalog.people[personId]) { "Person no longer exists" }; require(name.trim().isNotEmpty()) { "Enter a name" }

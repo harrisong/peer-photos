@@ -12,6 +12,17 @@ final class PeopleTests: XCTestCase {
         XCTAssertNil(People.bestMatch(People.embedding(vector(0.105))!, samples: ["a": [a], "b": [b]]))
         XCTAssertNil(People.embedding(vector(.nan))); XCTAssertNil(People.embedding(vector(0)))
     }
+    func testConsolidateExistingAutomaticDuplicates() {
+        var catalog = Catalog(photos: ["a": photo("a"), "b": photo("b")])
+        for id in ["a", "b"] {
+            People.prepare(&catalog, photoID: id)
+            catalog.photos[id]?.faceIndex?.status = "ready"
+            catalog.photos[id]?.faceIndex?.faces[0].embedding = vector(0.1)
+        }
+        XCTAssertEqual(catalog.people?.count, 2)
+        People.consolidateDuplicates(&catalog)
+        XCTAssertEqual(catalog.people?.count, 1)
+    }
     func testNamesCorrectionsAndDeletedPhotoCannotBeOverwrittenByMatching() throws {
         var catalog = Catalog(photos: ["a": photo("a"), "b": photo("b")])
         People.prepare(&catalog, photoID: "a"); let first = try XCTUnwrap(catalog.photos["a"]?.faceIndex)

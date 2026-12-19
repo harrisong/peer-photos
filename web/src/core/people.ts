@@ -16,7 +16,7 @@ export function decodeEmbedding(encoded?: string | null): number[] | undefined {
 export function bestMatch(vector: number[], samples: Map<string, number[][]>, excluded = new Set<string>()): string | undefined {
   const ranked = [...samples].filter(([id]) => !excluded.has(id)).flatMap(([id, examples]) => {
     const distances = examples.slice(0, 8).map(example => Math.sqrt(vector.reduce((sum, value, i) => sum + (value - example[i]!) ** 2, 0))).sort((a, b) => a - b).slice(0, 3);
-    return distances.length ? [{ id, score: distances.reduce((sum, value) => sum + value, 0) / distances.length }] : [];
+    return distances.length ? [{ id, score: (distances[0]! + distances.reduce((sum, value) => sum + value, 0) / distances.length) / 2 }] : [];
   }).sort((a, b) => a.score - b.score || a.id.localeCompare(b.id));
   const best = ranked[0]; return best && best.score <= 0.50 && (!ranked[1] || ranked[1].score - best.score >= 0.06) ? best.id : undefined;
 }
@@ -44,6 +44,34 @@ export function applyEmbeddings(catalog: Catalog, photoId: string, generation: s
     face.embedding = vector ? encoded : null; used.add(face.personId);
   }
   index.status = error ? 'error' : 'ready'; index.error = error ? limited(error, 300) : null; prunePeople(catalog);
+}
+// Revisit automatic groups against established groups, without undoing
+// corrections or combining two faces from the same photograph.
+export function consolidateDuplicates(catalog: Catalog): void {
+  const groups = new Map<string, { photoId: string; face: IndexedFace }[]>();
+  for (const photo of Object.values(catalog.photos)) for (const face of photo.faceIndex?.faces ?? []) {
+    const rows = groups.get(face.personId) ?? [];
+    rows.push({ photoId: photo.info.id, face }); groups.set(face.personId, rows);
+  }
+  const samples = new Map<string, number[][]>();
+  for (const [id, rows] of [...groups].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))) {
+    if (catalog.people?.[id]?.name || rows.some(row => row.face.manual)) continue;
+    const vectors = rows.slice().sort((a, b) => a.face.id.localeCompare(b.face.id)).filter(row => {
+      const photo = catalog.photos[row.photoId]!;
+      return photo.trashedAt === null && photo.faceIndex?.model === FACE_MODEL && photo.faceIndex.status === 'ready';
+    }).map(row => decodeEmbedding(row.face.embedding)).filter((v): v is number[] => !!v);
+    if (!vectors.length) continue;
+    if (vectors.length === rows.length) {
+      const excluded = new Set(rows.flatMap(row => catalog.photos[row.photoId]!.faceIndex!.faces.map(face => face.personId)));
+      const match = bestMatch(vectors[0]!, samples, excluded);
+      if (match && vectors.slice(1).every(vector => bestMatch(vector, samples, excluded) === match)) {
+        for (const row of rows) row.face.personId = match;
+        continue;
+      }
+    }
+    samples.set(id, vectors.slice(0, 8));
+  }
+  prunePeople(catalog);
 }
 export function renamePerson(catalog: Catalog, personId: string, name: string): void {
   const person = catalog.people?.[personId]; if (!person) throw new Error('Person no longer exists');

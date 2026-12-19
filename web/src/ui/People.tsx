@@ -41,6 +41,7 @@ export function PeoplePage({ library, catalog, open, query }: { library: Browser
   const groups = useMemo(() => groupsFor(catalog), [catalog]);
   const [selected, setSelected] = useState<string>(); const [naming, setNaming] = useState<string>(); const [merging, setMerging] = useState(false);
   const [target, setTarget] = useState(''); const [error, setError] = useState('');
+  useEffect(() => { void library.consolidatePeople().catch(error => setError(String(error))); }, [library]);
   const group = groups.find(group => group.person.id === selected);
   const pending = Object.values(catalog.photos).filter(photo => photo.trashedAt === null && !!photo.insights?.faces.length && (!photo.faceIndex || photo.faceIndex.status === 'pending')).length;
   const failures = Object.values(catalog.photos).filter(photo => photo.trashedAt === null && photo.faceIndex?.status === 'error');

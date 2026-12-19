@@ -47,6 +47,11 @@ fun personGroups(catalog: Catalog) = catalog.photos.values.filter { it.trashedAt
     val groups = remember(catalog) { personGroups(catalog) }
     var selected by remember { mutableStateOf<String?>(null) }; var naming by remember { mutableStateOf<String?>(null) }
     var merging by remember { mutableStateOf(false) }; var target by remember { mutableStateOf<String?>(null) }; var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(library) {
+        if (!library.state.value.peopleDeduplicated) withContext(Dispatchers.IO) {
+            library.edit { if (it.peopleDeduplicated) it else People.consolidateDuplicates(it).copy(peopleDeduplicated = true) }
+        }
+    }
     val scope = rememberCoroutineScope(); val group = groups.firstOrNull { it.person.id == selected }
     val pending = catalog.photos.values.count { it.trashedAt == null && it.insights?.faces?.isNotEmpty() == true && (it.faceIndex == null || it.faceIndex?.status == "pending") }
     Column(Modifier.fillMaxSize()) {

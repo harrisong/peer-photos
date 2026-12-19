@@ -20,7 +20,8 @@ enum People {
         let ranked: [(String, Double)] = samples.compactMap { id, examples in
             guard !excluding.contains(id) else { return nil }
             let distances = examples.prefix(8).map { example in sqrt(zip(vector, example).reduce(0) { $0 + ($1.0 - $1.1) * ($1.0 - $1.1) }) }.sorted().prefix(3)
-            return distances.isEmpty ? nil : (id, distances.reduce(0, +) / Double(distances.count))
+            guard let nearest = distances.first else { return nil }
+            return (id, (nearest + distances.reduce(0, +) / Double(distances.count)) / 2)
         }.sorted { $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 < $1.1 }
         guard let best = ranked.first, best.1 <= 0.50, ranked.count == 1 || ranked[1].1 - best.1 >= 0.06 else { return nil }
         return best.0
@@ -54,6 +55,35 @@ enum People {
         }
         index.status = error == nil ? "ready" : "error"; index.error = error?.limited(300)
         photo.faceIndex = index; catalog.photos[photoID] = photo; prune(&catalog)
+    }
+    static func consolidateDuplicates(_ catalog: inout Catalog) {
+        var groups: [String: [(String, IndexedFace)]] = [:]
+        for photo in catalog.photos.values {
+            for face in photo.faceIndex?.faces ?? [] { groups[face.personId, default: []].append((photo.id, face)) }
+        }
+        var samples: [String: [[Double]]] = [:]
+        for (id, rows) in groups.sorted(by: { $0.value.count == $1.value.count ? $0.key < $1.key : $0.value.count > $1.value.count }) {
+            guard catalog.people?[id]?.name.isEmpty != false, !rows.contains(where: { $0.1.manual }) else { continue }
+            let vectors = rows.sorted { $0.1.id < $1.1.id }.compactMap { photoID, face -> [Double]? in
+                guard let photo = catalog.photos[photoID], photo.trashedAt == nil, photo.faceIndex?.model == faceEmbeddingModel, photo.faceIndex?.status == "ready" else { return nil }
+                return embedding(face.embedding)
+            }
+            guard let vector = vectors.first else { continue }
+            if vectors.count == rows.count {
+                let excluded = Set(rows.flatMap { catalog.photos[$0.0]?.faceIndex?.faces.map(\.personId) ?? [] })
+                if let match = bestMatch(vector, samples: samples, excluding: excluded),
+                   vectors.dropFirst().allSatisfy({ bestMatch($0, samples: samples, excluding: excluded) == match }) {
+                    for (photoID, face) in rows {
+                        if let i = catalog.photos[photoID]?.faceIndex?.faces.firstIndex(where: { $0.id == face.id }) {
+                            catalog.photos[photoID]?.faceIndex?.faces[i].personId = match
+                        }
+                    }
+                    continue
+                }
+            }
+            samples[id] = Array(vectors.prefix(8))
+        }
+        prune(&catalog)
     }
     static func rename(_ catalog: inout Catalog, personID: String, name: String) throws {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)

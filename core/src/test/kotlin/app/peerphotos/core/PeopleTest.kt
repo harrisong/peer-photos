@@ -36,6 +36,16 @@ class PeopleTest {
         assertEquals(removed, People.apply(removed, b, retry.generation, mapOf(second.faces[0].id to vector(0.1f))))
         assertEquals("Casey", catalog.people[person]?.name)
     }
+    @Test fun `existing automatic duplicates consolidate across photos`() {
+        var catalog = Catalog(photos = mapOf("a" to photo("a"), "b" to photo("b")))
+        for (id in listOf("a", "b")) {
+            catalog = People.prepare(catalog, id)
+            val p = catalog.photos.getValue(id); val index = p.faceIndex!!
+            catalog = catalog.copy(photos = catalog.photos + (id to p.copy(faceIndex = index.copy(status = "ready", faces = index.faces.map { it.copy(embedding = vector(0.1f)) }))))
+        }
+        assertEquals(2, catalog.people.size)
+        assertEquals(1, People.consolidateDuplicates(catalog).people.size)
+    }
     @Test fun `distinct faces in one photo are not automatically collapsed`() {
         val id = "a".repeat(64); val prepared = People.prepare(Catalog(photos = mapOf(id to photo(id, 2))), id)
         val index = prepared.photos[id]!!.faceIndex!!
