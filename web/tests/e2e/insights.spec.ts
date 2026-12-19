@@ -1,3 +1,4 @@
+import { storedHash } from './stored-original';
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -20,12 +21,12 @@ test('local face detection and EXIF GPS indexing survive reload and render map c
   await expect(page.getByRole('dialog', { name: 'Image GPS location' })).toContainText('37.77490, -122.41940');
   const stored = await page.evaluate(async id => {
     const db = await new Promise<IDBDatabase>(resolve => { const request = indexedDB.open('peerphotos-browser-v1'); request.onsuccess = () => resolve(request.result); });
-    const tx = db.transaction(['state', 'originals']);
+    const tx = db.transaction('state');
     const state = await new Promise<any>(resolve => { const request = tx.objectStore('state').get('catalog'); request.onsuccess = () => resolve(request.result); });
-    const original = await new Promise<Blob>(resolve => { const request = tx.objectStore('originals').get(id); request.onsuccess = () => resolve(request.result); }); db.close();
-    return { insights: state.photos[id].insights, hash: [...new Uint8Array(await crypto.subtle.digest('SHA-256', await original.arrayBuffer()))].map(byte => byte.toString(16).padStart(2, '0')).join('') };
+    db.close();
+    return state.photos[id].insights;
   }, id);
-  expect(stored.hash).toBe(id); expect(stored.insights.location.latitude).toBeCloseTo(37.7749, 5); expect(stored.insights.location.longitude).toBeCloseTo(-122.4194, 5);
+  expect(await storedHash(page, id)).toBe(id); expect(stored.location.latitude).toBeCloseTo(37.7749, 5); expect(stored.location.longitude).toBeCloseTo(-122.4194, 5);
   await page.reload(); await expect(page.getByRole('button', { name: 'Faces', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'People', exact: true }).click();
   // The face rectangle is available before background identity matching finishes.

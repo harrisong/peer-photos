@@ -1,3 +1,4 @@
+import { storedHash } from './stored-original';
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -19,15 +20,7 @@ async function join(page: Page, invitation: string) {
   await dialog.getByRole('button', { name: 'Join album', exact: true }).click();
   await expect(dialog).not.toBeVisible();
 }
-async function storedHash(page: Page, id: string): Promise<string | null> {
-  return page.evaluate(async id => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('peerphotos-browser-v1'); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
-    const blob = await new Promise<Blob | undefined>((resolve, reject) => { const request = db.transaction('originals').objectStore('originals').get(id); request.onsuccess = () => resolve(request.result as Blob | undefined); request.onerror = () => reject(request.error); });
-    db.close();
-    if (!blob) return null;
-    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())), byte => byte.toString(16).padStart(2, '0')).join('');
-  }, id);
-}
+
 
 test('sidebar adapts to width and remembers the icon-only preference', async ({ page }) => {
   await page.goto('/');

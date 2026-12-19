@@ -1,3 +1,4 @@
+import { storedHash } from './stored-original';
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -11,13 +12,7 @@ async function join(page: Page, invitation: string) {
   await page.getByRole('dialog').getByRole('button', { name: 'Join album', exact: true }).click();
   await expect(page.getByRole('dialog')).not.toBeVisible();
 }
-async function originalHash(page: Page, id: string) {
-  return page.evaluate(async id => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => { const request = indexedDB.open('peerphotos-browser-v1'); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
-    const original = await new Promise<Blob | undefined>(resolve => { const request = db.transaction('originals').objectStore('originals').get(id); request.onsuccess = () => resolve(request.result); }); db.close();
-    return original ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', await original.arrayBuffer()))].map(byte => byte.toString(16).padStart(2, '0')).join('') : null;
-  }, id);
-}
+
 
 for (const { strategy, forceRelay } of [{ strategy: 'nostr', forceRelay: false }, { strategy: 'ws-relay', forceRelay: false }, { strategy: 'nostr', forceRelay: true }] as const) test(`Trystero ${strategy}${forceRelay ? ' with TURN' : ''} discovers peers, transfers unchanged originals and propagates deletion`, async ({ browser }) => {
   test.setTimeout(120000);
@@ -48,13 +43,13 @@ for (const { strategy, forceRelay } of [{ strategy: 'nostr', forceRelay: false }
     await (await chooser).setFiles({ name: 'Trystero-original.jpg', mimeType: 'image/jpeg', buffer: bytes });
     await expect(a!.getByRole('button', { name: 'View Trystero-original.jpg' })).toBeVisible();
     await join(b!, invitation);
-    await expect.poll(() => originalHash(b!, id), { timeout: 60000 }).toBe(id);
+    await expect.poll(() => storedHash(b!, id), { timeout: 60000 }).toBe(id);
     if (forceRelay) for (const page of [a!, b!]) await expect.poll(() => page.evaluate(() => (window as unknown as { trysteroCandidateTypes: string[] }).trysteroCandidateTypes), { timeout: 5000 }).toContain('relay');
     await a!.getByRole('button', { name: 'View Trystero-original.jpg' }).click();
     await a!.getByRole('button', { name: 'Photo details', exact: true }).click();
   await a!.getByRole('button', { name: 'Delete for everyone', exact: true }).click();
     await a!.getByRole('dialog', { name: 'Delete for everyone?' }).getByRole('button', { name: 'Delete for everyone', exact: true }).click();
-    await expect.poll(() => originalHash(b!, id), { timeout: 60000 }).toBe(null);
+    await expect.poll(() => storedHash(b!, id), { timeout: 60000 }).toBe(null);
     expect(JSON.stringify(relay.messages)).not.toContain('Trystero-original.jpg');
     expect(JSON.stringify(relay.messages)).not.toContain(id);
     expect(relay.messages.length).toBeGreaterThan(0);
