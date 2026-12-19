@@ -4,6 +4,18 @@ function validTimestamp(value: number): number | undefined {
   return Number.isSafeInteger(value) && value >= 0 && value <= 8_640_000_000_000_000 ? value : undefined;
 }
 
+// Camera-generated names are useful for exports that strip EXIF. Do not infer
+// dates from arbitrary numbers in a user-supplied title.
+export function cameraFilenameDate(name: string): number | undefined {
+  const match = /^(IMG|VID|PXL|Screenshot)[_-](\d{4})-?(\d{2})-?(\d{2})[_-](\d{2})[.-]?(\d{2})[.-]?(\d{2})(?:\d{3})?(?=[._-]|$)/i.exec(name);
+  if (!match) return;
+  const [year, month, day, hour, minute, second] = match.slice(2).map(Number) as [number, number, number, number, number, number];
+  const utc = match[1]!.toUpperCase() === 'PXL';
+  const date = new Date(utc ? Date.UTC(year, month - 1, day, hour, minute, second) : new Date(year, month - 1, day, hour, minute, second).getTime());
+  if (year < 1970 || month < 1 || month > 12 || day !== (utc ? date.getUTCDate() : date.getDate()) || hour > 23 || minute > 59 || second > 59) return;
+  return date.getTime();
+}
+
 // ISO base media files store the movie creation time in seconds since 1904.
 // Read box headers only: on phones the movie header often comes after the video payload.
 async function movieDate(blob: Blob): Promise<number | undefined> {

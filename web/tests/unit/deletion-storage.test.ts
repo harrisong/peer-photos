@@ -22,10 +22,11 @@ test('repairs the import-day fallback from an MP4 movie header and preserves a m
   const id = await hash(bytes);
   const db = await openDB('peerphotos-browser-v1', 4, { upgrade(db) { db.createObjectStore('state'); db.createObjectStore('originals'); db.createObjectStore('thumbnails'); } });
   const info = { id, fileName: 'trip.mp4', mimeType: 'video/mp4', width: 16, height: 16, size: bytes.length, takenAt: imported, caption: 'Trip' };
-  await db.put('state', { version: 4, device: { id: 'device-older-0001', name: 'Library' }, albums: {}, photos: { [id]: { info, importedAt: imported, favorite: true, archived: false, trashedAt: null, copies: {}, sharedWith: [], retained: true } } }, 'catalog');
+  await db.put('state', 1, 'capture-date-repair-v1');
+  await db.put('state', { version: 4, device: { id: 'device-older-0001', name: 'Library' }, albums: {}, photos: { [id]: { info, importedAt: imported + 86_400_000, dateSource: 'file', favorite: true, archived: false, trashedAt: null, copies: {}, sharedWith: [], retained: true } } }, 'catalog');
   await db.put('originals', new Blob([bytes]), id);
   const library = await BrowserLibrary.open();
-  expect(library.catalog.photos[id]).toMatchObject({ favorite: true, importedAt: imported, info: { caption: 'Trip', takenAt: captured } });
+  expect(library.catalog.photos[id]).toMatchObject({ favorite: true, importedAt: imported + 86_400_000, info: { caption: 'Trip', takenAt: captured } });
   await library.correctDate(id, captured - 86_400_000);
   expect((await BrowserLibrary.open()).catalog.photos[id]?.info.takenAt).toBe(captured - 86_400_000);
   db.close();
@@ -61,6 +62,19 @@ function purge(inventory: Inventory): Inventory {
   for (const id of Object.keys(result.album.entries)) result.album.entries[id] = { present: false, purged: true, revision: { counter: 3, actor: result.device.id } };
   return result;
 }
+
+test('a later album sync repairs an existing copy without overwriting a manual date', async () => {
+  const { library, album, info, stale } = await setup();
+  const peer = { id: 'device-phone-0001', name: 'Phone' };
+  await library.recordCopy(info.id, peer);
+  const corrected = info.takenAt - 86_400_000;
+  const remote = { ...stale, device: peer, photos: [{ ...info, takenAt: corrected }] };
+  await library.mergeInventory(remote);
+  expect((await library.inventory(album)).photos[0]?.takenAt).toBe(corrected);
+  await library.correctDate(info.id, info.takenAt);
+  await library.mergeInventory(remote);
+  expect(library.catalog.photos[info.id]?.info.takenAt).toBe(info.takenAt);
+});
 
 test('durable purge defeats offline higher revisions, late saves and reimports across tabs', async () => {
   const { library, album, info, bytes, stale } = await setup();

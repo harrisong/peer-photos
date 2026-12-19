@@ -29,6 +29,14 @@ async function storedHash(page: Page, id: string): Promise<string | null> {
   }, id);
 }
 
+test('a metadata-free camera export appears on the day in its original filename', async ({ page }) => {
+  await page.goto('/');
+  await importPhoto(page, 'IMG_20180714_123045.png', png(81));
+  await expect(page.locator('.date-group h2')).toContainText('July 14, 2018');
+  await page.reload();
+  await expect(page.locator('.date-group h2')).toContainText('July 14, 2018');
+});
+
 test('local import, album persistence, favorites, search, and original download', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
