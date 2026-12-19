@@ -16,8 +16,10 @@ protocol SyncRepository: Sendable {
     func savePhoto(_ info: PhotoInfo, bytes: Data, peer: Device) throws
     func saveSharedPhoto(_ albumID: String, info: PhotoInfo, bytes: Data, peer: Device) throws
     func recordCopy(_ id: String, peer: Device) throws
+    func recordCopies(_ ids: [String], peer: Device) throws
 }
 extension SyncRepository {
+    func recordCopies(_ ids: [String], peer: Device) throws { for id in ids { try recordCopy(id, peer: peer) } }
     func hasSharedPhoto(_ albumID: String, id: String) -> Bool { hasPhoto(id) }
     func saveSharedPhoto(_ albumID: String, info: PhotoInfo, bytes: Data, peer: Device) throws {
         try check(album(albumID)?.state.entries[info.id]?.purged == false, "This item was removed from the shared album")

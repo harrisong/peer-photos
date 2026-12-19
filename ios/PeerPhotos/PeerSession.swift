@@ -3,6 +3,7 @@ import Foundation
 private struct Hello: Codable { var version = 1; var albumId: String; var nonce: String }
 private struct Challenge: Codable { var nonce: String; var proof: String }
 private struct Proof: Codable { var proof: String }
+private let photoChunkBytes = 65536 - 4 - 16 - 1 // frame length, GCM tag, record type
 
 final class PeerSession {
     let transport: any SyncTransport
@@ -87,9 +88,11 @@ final class PeerSession {
         return inventory
     }
     private func pull(_ remote: Inventory, merged: AlbumState) async throws {
-        for info in remote.photos where merged.activeIDs.contains(info.id) {
+        let active = merged.activeIDs
+        var observed: [String] = []
+        for info in remote.photos where active.contains(info.id) {
             if library.album(remote.album.id)?.state.entries[info.id]?.purged == true { continue }
-            if library.hasSharedPhoto(remote.album.id, id: info.id) { try library.recordCopy(info.id, peer: remote.device); continue }
+            if library.hasSharedPhoto(remote.album.id, id: info.id) { observed.append(info.id); continue }
             progress("Receiving \(info.fileName) · \(sent) sent, \(received) received")
             try await send(Message(type: "get", id: info.id))
             let start = try await readMessage(); try check(start.type == "start" && start.id == info.id)
@@ -105,6 +108,7 @@ final class PeerSession {
             try library.saveSharedPhoto(remote.album.id, info: info, bytes: bytes, peer: remote.device)
             received += 1; try await send(Message(type: "ack", id: info.id))
         }
+        if !observed.isEmpty { try library.recordCopies(observed, peer: remote.device) }
     }
     private func serve(_ local: Inventory, peer: Device, terminal: String) async throws {
         let available = Dictionary(uniqueKeysWithValues: local.photos.map { ($0.id, $0) })
@@ -119,7 +123,12 @@ final class PeerSession {
             progress("Sending \(info.fileName) · \(sent) sent, \(received) received")
             try await send(Message(type: "start", id: id))
             var offset = 0
-            while offset < bytes.count { try check(library.album(local.album.id)?.state.entries[id]?.purged == false, "This item was deleted from the shared album"); let end = min(offset + 65536, bytes.count); try await writeEncrypted(Data([2]) + bytes.subdata(in: offset..<end)); await advance(end - offset); offset = end }
+            while offset < bytes.count {
+                try check(library.album(local.album.id)?.state.entries[id]?.purged == false, "This item was deleted from the shared album")
+                let end = min(offset + photoChunkBytes, bytes.count)
+                try await writeEncrypted(Data([2]) + bytes.subdata(in: offset..<end))
+                await advance(end - offset); offset = end
+            }
             try await send(Message(type: "end", id: id))
             let ack = try await readMessage(); try check(ack.type == "ack" && ack.id == id)
             try library.recordCopy(id, peer: peer); sent += 1

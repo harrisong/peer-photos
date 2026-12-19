@@ -104,6 +104,7 @@ interface SyncRepository {
         savePhoto(info, bytes, peer)
     }
     fun recordCopy(id: String, peer: Device)
+    fun recordCopies(ids: List<String>, peer: Device) { ids.forEach { recordCopy(it, peer) } }
 }
 
 data class SyncProgress(val message: String, val sent: Int = 0, val received: Int = 0)

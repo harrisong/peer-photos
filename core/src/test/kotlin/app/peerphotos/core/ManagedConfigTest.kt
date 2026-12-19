@@ -58,4 +58,17 @@ class ManagedConfigTest {
         assertEquals(original.size, receiver.input.readInt()); val bytes = ByteArray(original.size); receiver.input.readFully(bytes); assertContentEquals(original, bytes)
         assertFails { receiver.input.readByte() }
     }
+    @Test fun `full photo records fit in one Trystero write and older frames still reassemble`() {
+        val writes = mutableListOf<ByteArray>()
+        val sender = PeerByteStream(fragmentBytes = 65536) { writes.add(it) }
+        val receiver = PeerByteStream {}
+        for (payload in listOf(PHOTO_CHUNK_BYTES, 65536)) {
+            val sealed = ByteArray(payload + 1 + 16) { (it % 251).toByte() }
+            sender.output.writeInt(sealed.size); sender.output.write(sealed); sender.output.flush()
+            assertEquals(if (payload == PHOTO_CHUNK_BYTES) 1 else 2, writes.size)
+            writes.forEach(receiver::receive); writes.clear()
+            assertEquals(sealed.size, receiver.input.readInt())
+            val actual = ByteArray(sealed.size); receiver.input.readFully(actual); assertContentEquals(sealed, actual)
+        }
+    }
 }

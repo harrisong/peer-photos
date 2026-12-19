@@ -69,7 +69,11 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         try drainPurges()
         return merged
     }
-    func recordCopy(_ id: String, peer: Device) throws { try edit { state in state.photos[id]?.copies[peer.id] = PeerCopy(name: peer.name, lastSeen: nowMillis()) } }
+    func recordCopy(_ id: String, peer: Device) throws { try recordCopies([id], peer: peer) }
+    func recordCopies(_ ids: [String], peer: Device) throws {
+        let copy = PeerCopy(name: peer.name, lastSeen: nowMillis())
+        try edit { state in for id in ids { state.photos[id]?.copies[peer.id] = copy } }
+    }
     func savePhoto(_ info: PhotoInfo, bytes: Data, peer: Device) throws { try storePhoto(info, bytes: bytes, peer: peer, albumID: nil) }
     func saveSharedPhoto(_ albumID: String, info: PhotoInfo, bytes: Data, peer: Device) throws { try storePhoto(info, bytes: bytes, peer: peer, albumID: albumID) }
     private func storePhoto(_ info: PhotoInfo, bytes: Data, peer: Device, albumID: String?) throws {

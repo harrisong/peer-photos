@@ -20,6 +20,7 @@ export type Progress = { message: string; sent: number; received: number; bytesS
 const nonceSchema = z.string().regex(/^[a-f0-9]{32}$/);
 const helloSchema = z.object({ version: z.literal(1), albumId: idSchema, nonce: nonceSchema });
 const challengeSchema = z.object({ nonce: nonceSchema, proof: hashSchema });
+const photoChunkBytes = 65536 - 4 - 16 - 1; // frame length, GCM tag, record type
 
 // Wire-compatible with the native Kotlin and Swift PeerSession implementations.
 export class PeerSession {
@@ -130,9 +131,9 @@ export class PeerSession {
       if (bytes.length !== info.size || await hash(bytes) !== info.id) throw new Error('A local original is damaged. Reimport it before syncing.');
       this.emit(`Sending ${info.fileName}`);
       await this.send({ type: 'start', id: info.id });
-      for (let offset = 0; offset < bytes.length; offset += 65536) {
+      for (let offset = 0; offset < bytes.length; offset += photoChunkBytes) {
         if (!this.repository.album(local.album.id) || this.repository.album(local.album.id)?.state.entries[info.id]?.purged) throw new Error('This item was deleted from the shared album');
-        const chunk = bytes.subarray(offset, offset + 65536);
+        const chunk = bytes.subarray(offset, offset + photoChunkBytes);
         await this.writeEncrypted(concat(new Uint8Array([2]), chunk)); this.progress.bytesSent += chunk.length; this.emit();
       }
       await this.send({ type: 'end', id: info.id });

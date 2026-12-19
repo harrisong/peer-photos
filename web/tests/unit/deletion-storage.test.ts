@@ -63,6 +63,15 @@ function purge(inventory: Inventory): Inventory {
   return result;
 }
 
+test('inventory omits an album item whose original is missing from storage', async () => {
+  const { library, album, info } = await setup();
+  const db = await openDB('peerphotos-browser-v1', 4);
+  try { await db.delete('originals', info.id); } finally { db.close(); }
+  const inventory = await library.inventory(album);
+  expect(inventory.album.entries[info.id]?.present).toBe(true);
+  expect(inventory.photos).toEqual([]);
+});
+
 test('a later album sync repairs an existing copy without overwriting a manual date', async () => {
   const { library, album, info, stale } = await setup();
   const peer = { id: 'device-phone-0001', name: 'Phone' };

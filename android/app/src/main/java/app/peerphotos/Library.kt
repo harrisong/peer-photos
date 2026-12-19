@@ -79,9 +79,12 @@ class Library(private val context: Context, storageDirectory: File = File(contex
         drainPurges()
         return result
     }
-    override fun recordCopy(id: String, peer: Device) = edit { catalog ->
-        val photo = catalog.photos[id] ?: return@edit catalog
-        catalog.copy(photos = catalog.photos + (id to photo.copy(copies = photo.copies + (peer.id to PeerCopy(peer.name, System.currentTimeMillis())))))
+    override fun recordCopy(id: String, peer: Device) = recordCopies(listOf(id), peer)
+    override fun recordCopies(ids: List<String>, peer: Device) = edit { catalog ->
+        val copy = PeerCopy(peer.name, System.currentTimeMillis())
+        val updated = catalog.photos.toMutableMap()
+        for (id in ids) updated[id]?.let { photo -> updated[id] = photo.copy(copies = photo.copies + (peer.id to copy)) }
+        catalog.copy(photos = updated)
     }
     override fun savePhoto(info: PhotoInfo, bytes: ByteArray, peer: Device) = storePhoto(info, bytes, peer, null)
     override fun saveSharedPhoto(albumId: String, info: PhotoInfo, bytes: ByteArray, peer: Device) = storePhoto(info, bytes, peer, albumId)

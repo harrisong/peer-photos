@@ -10,7 +10,8 @@ const val RTC_FINISH = "peerphotos-finish-v1"
 const val RTC_FINISH_ACK = "peerphotos-finish-ack-v1"
 
 /** Ordered RTC messages become the existing framed byte stream, with a hard memory bound. */
-class PeerByteStream(private val send: (ByteArray) -> Unit) {
+class PeerByteStream(private val fragmentBytes: Int = RTC_FRAGMENT_BYTES, private val send: (ByteArray) -> Unit) {
+    init { require(fragmentBytes in 1..65536) }
     private val chunks = LinkedBlockingQueue<ByteArray>()
     private val queued = AtomicLong()
     @Volatile private var failure: IOException? = null
@@ -44,8 +45,10 @@ class PeerByteStream(private val send: (ByteArray) -> Unit) {
         override fun write(bytes: ByteArray, offset: Int, count: Int) { checkWritable(); require(buffer.size() + count <= 8 * 1024 * 1024 + 4); buffer.write(bytes, offset, count) }
         override fun flush() {
             checkWritable(); val bytes = buffer.toByteArray(); buffer.reset()
+            if (bytes.isEmpty()) return
+            if (bytes.size <= fragmentBytes) { send(bytes); return }
             var offset = 0
-            while (offset < bytes.size) { checkWritable(); val end = minOf(offset + RTC_FRAGMENT_BYTES, bytes.size); send(bytes.copyOfRange(offset, end)); offset = end }
+            while (offset < bytes.size) { checkWritable(); val end = minOf(offset + fragmentBytes, bytes.size); send(bytes.copyOfRange(offset, end)); offset = end }
         }
         fun checkWritable() { if (cancelled) throw IOException("Sync cancelled"); failure?.let { throw it } }
     })

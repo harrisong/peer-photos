@@ -9,7 +9,20 @@ const host = globalThis as Host;
 function emit(value: object): void { const data = JSON.stringify(value); if (host.PeerPhotosNative) host.PeerPhotosNative.receive(data); else host.webkit?.messageHandlers?.peerphotos?.postMessage(data); }
 const connections = new Map<string, TrysteroTransport>();
 const reservations = new Map<string, (accepted: boolean) => void>();
-function base64(bytes: Uint8Array): string { let text = ''; for (const byte of bytes) text += String.fromCharCode(byte); return btoa(text); }
+function base64(bytes: Uint8Array): string {
+  const native = bytes as Uint8Array & { toBase64?(): string };
+  if (native.toBase64) return native.toBase64();
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(text);
+}
+function decodeBase64(data: string): Uint8Array {
+  const native = Uint8Array as Uint8ArrayConstructor & { fromBase64?(text: string): Uint8Array };
+  if (native.fromBase64) return native.fromBase64(data);
+  const text = atob(data), bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+  return bytes;
+}
 host.PeerPhotosBridge = { async command(value) {
   const id = String(value.id ?? ''); const request = String(value.request ?? '');
   try {
@@ -32,7 +45,7 @@ host.PeerPhotosBridge = { async command(value) {
       const connection = connections.get(id); if (!connection) throw new Error('Trystero connection closed');
       if (value.type === 'write') {
         const data = String(value.data); if (data.length > 90000) throw new Error('Bridge write is too large');
-        await connection.write(Uint8Array.from(atob(data), char => char.charCodeAt(0)));
+        await connection.write(decodeBase64(data));
       } else if (value.type === 'finish') await connection.finish();
       else throw new Error('Unknown bridge command');
       emit({ type: 'completed', id, request });

@@ -80,7 +80,7 @@ class TrysteroTransport(private val runtime: TrysteroRuntime, album: Album, devi
     private val replies = ConcurrentHashMap<String, CompletableFuture<Unit>>()
     @Volatile private var closed = false
     val path = "Trystero WebRTC"
-    val stream = PeerByteStream { bytes -> request("write", Base64.encodeToString(bytes, Base64.NO_WRAP)) }
+    val stream = PeerByteStream(fragmentBytes = 65536) { bytes -> request("write", Base64.encodeToString(bytes, Base64.NO_WRAP)) }
     init {
         val config = requireNotNull(album.trystero); config.validate()
         runtime.attach(id, ::receive)

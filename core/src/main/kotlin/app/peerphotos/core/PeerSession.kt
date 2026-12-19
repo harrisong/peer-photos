@@ -10,6 +10,9 @@ import java.net.Socket
 @Serializable private data class Challenge(val nonce: String, val proof: String)
 @Serializable private data class Proof(val proof: String)
 
+// One framed, encrypted data record fits in a 64 KiB Trystero bridge write.
+internal const val PHOTO_CHUNK_BYTES = 65536 - 4 - 16 - 1 // length, GCM tag, record type
+
 class PeerSession(private val input: DataInputStream, private val output: DataOutputStream, private val repository: SyncRepository, private val progress: (SyncProgress) -> Unit = {}) {
     constructor(socket: Socket, repository: SyncRepository, progress: (SyncProgress) -> Unit = {}) : this(
         DataInputStream(socket.getInputStream().buffered()), DataOutputStream(socket.getOutputStream().buffered()), repository, progress
@@ -97,9 +100,11 @@ class PeerSession(private val input: DataInputStream, private val output: DataOu
         return inventory
     }
     private fun pull(remote: Inventory, merged: AlbumState) {
-        remote.photos.filter { it.id in merged.activeIds() }.forEach { info ->
+        val active = merged.activeIds()
+        val observed = mutableListOf<String>()
+        remote.photos.filter { it.id in active }.forEach { info ->
             if (repository.album(remote.album.id)?.state?.entries?.get(info.id)?.purged == true) return@forEach
-            if (repository.hasSharedPhoto(remote.album.id, info.id)) { repository.recordCopy(info.id, remote.device); return@forEach }
+            if (repository.hasSharedPhoto(remote.album.id, info.id)) { observed.add(info.id); return@forEach }
             progress(SyncProgress("Receiving ${info.fileName}", sent, received))
             send(Message("get", id = info.id))
             val start = readMessage(); require(start.type == "start" && start.id == info.id)
@@ -115,6 +120,7 @@ class PeerSession(private val input: DataInputStream, private val output: DataOu
             repository.saveSharedPhoto(remote.album.id, info, bytes, remote.device)
             received++; send(Message("ack", id = info.id))
         }
+        if (observed.isNotEmpty()) repository.recordCopies(observed, remote.device)
     }
     private fun serve(local: Inventory, peer: Device, terminal: String) {
         val available = local.photos.associateBy { it.id }
@@ -133,8 +139,10 @@ class PeerSession(private val input: DataInputStream, private val output: DataOu
             var offset = 0
             while (offset < bytes.size) {
                 require(repository.album(local.album.id)?.state?.entries?.get(id)?.purged == false) { "This item was deleted from the shared album" }
-                val end = minOf(offset + 65536, bytes.size)
-                writeEncrypted(byteArrayOf(2) + bytes.copyOfRange(offset, end)); advance(end - offset); offset = end
+                val end = minOf(offset + PHOTO_CHUNK_BYTES, bytes.size)
+                val record = ByteArray(end - offset + 1); record[0] = 2
+                bytes.copyInto(record, 1, offset, end)
+                writeEncrypted(record); advance(end - offset); offset = end
             }
             send(Message("end", id = id))
             val ack = readMessage(); require(ack.type == "ack" && ack.id == id)

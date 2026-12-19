@@ -107,7 +107,7 @@ export class TrysteroTransport {
     if (!this.connected || this.closed || this.failure || !this.data) throw this.failure ?? new Error('Trystero connection is not ready');
     for (let offset = 0; offset < bytes.length; offset += maximumChunk) {
       if (this.closed || this.failure) throw this.failure ?? new Error('Sync cancelled');
-      await this.data.send(bytes.slice(offset, offset + maximumChunk), { target: this.peer, metadata: this.session });
+      await this.data.send(bytes.subarray(offset, offset + maximumChunk), { target: this.peer, metadata: this.session });
     }
   }
   async read(count: number): Promise<Uint8Array> {

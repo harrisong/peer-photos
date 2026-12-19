@@ -167,6 +167,8 @@ class CoreTest {
         assertTrue(a.copies.contains(one)); assertTrue(b.copies.contains(two))
         exchange(a, b)
         assertEquals(1, a.receives); assertEquals(1, b.receives)
+        assertEquals(setOf(one, two), a.observationBatches.last().toSet())
+        assertEquals(setOf(one, two), b.observationBatches.last().toSet())
         assertContentEquals(a.readPhoto(one), b.readPhoto(one))
     }
 
@@ -232,6 +234,7 @@ class CoreTest {
         private val metadata = mutableMapOf<String, PhotoInfo>()
         val copies = mutableSetOf<String>()
         var receives = 0; var merges = 0; var failWrites = false
+        val observationBatches = mutableListOf<List<String>>()
         fun add(data: ByteArray, shared: Boolean = true): String {
             val id = Crypto.hash(data); bytes[id] = data; metadata[id] = PhotoInfo(id, "photo.jpg", "image/jpeg", 100, 100, data.size, 1700000000000)
             if (shared) value = value.copy(state = value.state.copy(entries = value.state.entries + (id to AlbumEntry(true, value.state.next(device.id)))))
@@ -244,5 +247,6 @@ class CoreTest {
         override fun readPhoto(id: String) = bytes.getValue(id)
         override fun savePhoto(info: PhotoInfo, bytes: ByteArray, peer: Device) { check(!failWrites) { "Disk full" }; check(Crypto.hash(bytes) == info.id); this.bytes[info.id] = bytes; metadata[info.id] = info; receives++ }
         override fun recordCopy(id: String, peer: Device) { copies.add(id) }
+        override fun recordCopies(ids: List<String>, peer: Device) { observationBatches.add(ids); copies.addAll(ids) }
     }
 }

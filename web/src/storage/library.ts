@@ -116,14 +116,21 @@ export class BrowserLibrary implements Repository {
   }
   album(id: string): Album | undefined { return this.catalog.albums[id]; }
   async inventory(albumId: string): Promise<Inventory> {
-    await this.refresh();
-    const album = this.album(albumId); if (!album) throw new Error('Join this album first');
-    const photos: PhotoInfo[] = [];
-    for (const id of activeIds(album.state)) {
-      const photo = this.catalog.photos[id];
-      if (photo?.sharedWith?.includes(albumId) && photo.trashedAt === null && await this.db.count('originals', id)) photos.push(photo.info);
-    }
-    return { device: this.device, album: album.state, photos, capabilities: [SHARED_DELETE_CAPABILITY] };
+    const tx = this.db.transaction(['state', 'originals']);
+    const state = tx.objectStore('state');
+    const [catalog, revision] = await Promise.all([state.get('catalog'), state.get('revision')]);
+    if (!catalog || typeof catalog === 'number' || !catalog.albums[albumId]) throw new Error('Join this album first');
+    const album = catalog.albums[albumId];
+    const candidates = activeIds(album.state).flatMap(id => {
+      const photo = catalog.photos[id];
+      return photo?.sharedWith?.includes(albumId) && photo.trashedAt === null ? [photo.info] : [];
+    });
+    // Key-only reads share one snapshot with membership; never load original blobs to inventory an album.
+    const originals = tx.objectStore('originals');
+    const present = await Promise.all(candidates.map(info => originals.getKey(info.id)));
+    await tx.done;
+    this.publish(catalog, typeof revision === 'number' ? revision : 0);
+    return { device: catalog.device, album: album.state, photos: candidates.filter((_, i) => present[i] !== undefined), capabilities: [SHARED_DELETE_CAPABILITY] };
   }
   async mergeInventory(inventory: Inventory): Promise<AlbumState> {
     let merged!: AlbumState;
