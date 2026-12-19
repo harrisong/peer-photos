@@ -99,6 +99,18 @@ test('the Photos month scrollbar jumps across years and respects filtered result
   await expect(rail).toHaveCount(0);
 });
 
+test('using arrow keys in a focused video does not navigate to another original', async ({ page }) => {
+  await page.goto('/');
+  const clip = Buffer.from(readFileSync(resolve('../protocol/fixtures/clip.mp4.base64'), 'utf8'), 'base64');
+  await page.locator('#import-photos').setInputFiles([{ name: 'Clip.mp4', mimeType: 'video/mp4', buffer: clip }, { name: 'Other.png', mimeType: 'image/png', buffer: png(64) }]);
+  await expect(page.getByRole('button', { name: 'View Other.png' })).toBeVisible();
+  await page.getByRole('button', { name: 'View Clip.mp4' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Clip.mp4' });
+  const key = await dialog.getByRole('button', { name: 'Next photo' }).count() ? 'ArrowRight' : 'ArrowLeft';
+  await dialog.locator('video').press(key);
+  await expect(dialog).toBeVisible();
+});
+
 test('local import, album persistence, favorites, search, and original download', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');

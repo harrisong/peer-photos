@@ -297,7 +297,7 @@ function PhotoViewer({ library, catalog, photo, ids, albumId, navigate, close, p
   useEffect(() => { setCaption(photo.info.caption); setZoom(1); setPan({ x: 0, y: 0 }); }, [photo.info.id, photo.info.caption]);
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
-      if ((event.target as HTMLElement).matches('input,textarea,select')) return;
+      if ((event.target as HTMLElement).matches('input,textarea,select,video')) return;
       if (event.key === 'ArrowLeft' && index > 0) navigate(ids[index - 1]!);
       if (event.key === 'ArrowRight' && index < ids.length - 1) navigate(ids[index + 1]!);
     };
