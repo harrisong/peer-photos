@@ -98,6 +98,15 @@ test('local import, album persistence, favorites, search, and original download'
   await page.getByRole('dialog').getByRole('button', { name: 'Add 1 photos' }).click();
   await expect(page.getByRole('dialog')).not.toBeVisible();
   await expect(page.getByRole('button', { name: 'View Laptop-memory.png' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Search this album' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Search album', exact: true }).click();
+  const albumSearch = page.getByRole('textbox', { name: 'Search this album' });
+  await expect(albumSearch).toBeFocused();
+  await albumSearch.fill('no such photo');
+  await expect(page.getByRole('heading', { name: 'No matching photos' })).toBeVisible();
+  await albumSearch.press('Escape');
+  await expect(albumSearch).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'View Laptop-memory.png' })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: 'View Laptop-memory.png' })).toBeVisible();
   await page.getByRole('button', { name: 'View Laptop-memory.png' }).click();

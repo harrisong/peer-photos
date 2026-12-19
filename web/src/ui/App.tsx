@@ -71,6 +71,11 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
     try { localStorage.setItem('peerphotos-sidebar', compactSidebar ? 'expanded' : 'compact'); } catch { /* Session preference still applies. */ }
   }
   const fileInput = useRef<HTMLInputElement>(null); const importAlbum = useRef<string | undefined>(undefined);
+  const [searchAlbum, setSearchAlbum] = useState<string>();
+  const albumSearchButton = useRef<HTMLButtonElement>(null);
+  function closeAlbumSearch() {
+    setSearchAlbum(undefined); setQuery(''); albumSearchButton.current?.focus();
+  }
   const album = albumId ? catalog.albums[albumId] : undefined;
   const totalBytes = Object.values(catalog.photos).reduce((sum, photo) => sum + photo.info.size, 0);
   const favorites = Object.values(catalog.photos).filter(photo => photo.favorite && photo.trashedAt === null).length;
@@ -101,8 +106,8 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
     setSelected(previous => { const next = new Set([...previous].filter(id => visible.has(id))); return next.size === previous.size ? previous : next; });
   }, [shown]);
 
-  function navigate(next: Tab) { setTab(next); setAlbumId(undefined); setQuery(''); setNavigation(false); }
-  function openAlbum(id: string) { setAlbumId(id); setTab('albums'); setQuery(''); setNavigation(false); }
+  function navigate(next: Tab) { setSearchAlbum(undefined); setTab(next); setAlbumId(undefined); setQuery(''); setNavigation(false); }
+  function openAlbum(id: string) { setSearchAlbum(undefined); setAlbumId(id); setTab('albums'); setQuery(''); setNavigation(false); }
   async function perform(action: () => Promise<unknown>, message?: string) {
     try { await action(); if (message) setNotice({ text: message }); }
     catch (error) { setNotice({ text: errorMessage(error), error: true }); }
@@ -151,14 +156,20 @@ function LibraryApp({ library }: { library: BrowserLibrary }) {
           {compactSidebar ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
         </button>
         <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setNavigation(true)}><Menu /></button>
-        <div className="search"><Search size={19} /><input aria-label="Search photos" placeholder="Search your photos, captions, dates, albums" value={query} onChange={event => { setQuery(event.target.value); if (!gallery) { setTab('photos'); setAlbumId(undefined); } }} />{query && <button className="icon-button" aria-label="Clear search" onClick={() => setQuery('')}><X size={17} /></button>}</div>
+        {album ? <div className="album-search-anchor">
+          <button ref={albumSearchButton} className="icon-button" title="Search album" aria-label="Search album" aria-expanded={searchAlbum === album.state.id} onClick={() => searchAlbum === album.state.id ? closeAlbumSearch() : setSearchAlbum(album.state.id)}><Search size={19} /></button>
+          {searchAlbum === album.state.id && <div className="search floating-album-search" onKeyDown={event => { if (event.key === 'Escape') closeAlbumSearch(); }}>
+            <Search size={18} /><input autoFocus aria-label="Search this album" placeholder="Search this album" value={query} onChange={event => setQuery(event.target.value)} />
+            <button className="icon-button" aria-label="Close album search" onClick={closeAlbumSearch}><X size={17} /></button>
+          </div>}
+        </div> : <div className="search"><Search size={19} /><input aria-label="Search photos" placeholder="Search your photos, captions, dates, albums" value={query} onChange={event => { setQuery(event.target.value); if (!gallery) { setTab('photos'); setAlbumId(undefined); } }} />{query && <button className="icon-button" aria-label="Clear search" onClick={() => setQuery('')}><X size={17} /></button>}</div>}
         <button className="top-join button subtle" onClick={() => setDialog({ kind: 'join' })}><Link2 size={18} />Join album</button>
         <button className="device-avatar" title={catalog.device.name} aria-label="Laptop storage settings" onClick={() => navigate('storage')}>{Array.from(catalog.device.name)[0]?.toLocaleUpperCase()}</button>
       </header>
       {task && <div className="work-banner" role="status"><LoaderCircle size={15} className="spin" /><span>{task}</span></div>}
       {folderState.folder && ['permission', 'error'].includes(folderState.phase) && tab !== 'storage' && <div className="work-banner" role="status"><Info size={16} /><span>{folderState.message}</span><button onClick={() => navigate('storage')}>Folder settings</button></div>}
-      <section className="content">
-        {album && <button className="back-link" onClick={() => { setAlbumId(undefined); setQuery(''); }}><ArrowLeft size={16} />All albums</button>}
+      <section className={`content${album && searchAlbum === album.state.id ? ' album-search-backdrop' : ''}`}>
+        {album && <button className="back-link" onClick={() => navigate('albums')}><ArrowLeft size={16} />All albums</button>}
         <div className={`page-heading${album ? ' album-heading' : ''}`}><div><div className="section-kicker">{query ? 'Library search' : album ? 'Shared collection' : gallery ? 'Photo collection' : 'Library workspace'}</div><h1>{query ? 'Search results' : title}</h1>{album ? <p>{activeIds(album.state).length} photos · <AlbumSyncStatus album={album} state={autoStates[album.state.id]} />{album.state.description && ` · ${album.state.description}`}</p> : gallery ? <p>{shown.length} {shown.length === 1 ? 'item' : 'items'}{query ? ' matching your search' : ' in this collection'}</p> : null}</div>
           <div className="heading-actions">
             {album ? <><button className="icon-button" aria-label="Add photos from library" title="Add photos from library" onClick={() => setDialog({ kind: 'choose', albumId: album.state.id })}><ImagePlus size={18} /></button><button className="icon-button" aria-label="Add photos from device" title="Add photos from device" disabled={!!task} onClick={() => chooseImport(album.state.id)}><Upload size={18} /></button><button className="icon-button" aria-label="Add people" title="Add people" onClick={() => setDialog({ kind: 'invite', albumId: album.state.id })}><Users size={18} /></button><button className="icon-button" aria-label="Connection settings" title="Connection settings" onClick={() => setDialog({ kind: 'internet', album })}><Wifi size={18} /></button>{autoStates[album.state.id]?.phase === 'syncing' && <button className="icon-button" aria-label="Cancel sync" title="Cancel sync" onClick={() => automatic.cancel(album.state.id)}><X size={16} /></button>}<button className="icon-button" aria-label="Edit album" onClick={() => setDialog({ kind: 'edit', album })}><Pencil size={18} /></button><button className="icon-button danger" aria-label="Delete album" title="Delete album" onClick={() => setDialog({ kind: 'delete-album', album })}><Trash2 size={18} /></button></> : tab === 'albums' ? <button className="button primary" onClick={() => setDialog({ kind: 'create' })}><Plus size={18} />New album</button> : gallery && tab !== 'trash' ? <button className="button primary" disabled={!!task} onClick={() => chooseImport()}><Upload size={17} />Import photos</button> : null}

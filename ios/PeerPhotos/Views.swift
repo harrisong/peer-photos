@@ -30,12 +30,24 @@ struct RootView: View {
 
 enum PhotoCollection: String { case all = "All photos", favorites = "Favorites", archive = "Archive", trash = "Trash" }
 
+private struct LibrarySearch: ViewModifier {
+    @Binding var query: String
+    var enabled: Bool
+    func body(content: Content) -> some View {
+        if enabled { content.searchable(text: $query, prompt: "Photos, captions, dates, albums") }
+        else { content }
+    }
+}
+
 struct GalleryView: View {
     @EnvironmentObject var library: Library
     @EnvironmentObject var nearby: NearbySync
     var collection: PhotoCollection = .all
     var albumID: String? = nil
     @State private var query = ""
+    @State private var albumSearchOpen = false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @FocusState private var searchFocused: Bool
     @State private var viewing: PhotoSelection?
     @State private var choosing = false
     @State private var people = false
@@ -65,6 +77,9 @@ struct GalleryView: View {
     private var groups: [(Date, [Photo])] {
         let grouped = Dictionary(grouping: photos) { Calendar.current.startOfDay(for: photoDate($0.info.takenAt)) }
         return grouped.keys.sorted(by: >).map { ($0, grouped[$0]!) }
+    }
+    private func closeAlbumSearch() {
+        searchFocused = false; albumSearchOpen = false; query = ""
     }
     var body: some View {
         ScrollView {
@@ -96,11 +111,26 @@ struct GalleryView: View {
         }
         .background(Color("LibraryBackground"))
         .navigationTitle(album?.state.title ?? collection.rawValue)
-        .searchable(text: $query, prompt: "Photos, captions, dates, albums")
+        .modifier(LibrarySearch(query: $query, enabled: albumID == nil))
+        .blur(radius: albumSearchOpen && !reduceTransparency ? 2 : 0)
+        .opacity(albumSearchOpen && reduceTransparency ? 0.75 : 1)
+        .overlay(alignment: .top) {
+            if albumID != nil && albumSearchOpen {
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Search this album", text: $query).focused($searchFocused).submitLabel(.search)
+                    Button { closeAlbumSearch() } label: { Image(systemName: "xmark.circle.fill") }.accessibilityLabel("Close album search")
+                }
+                .padding(12).background(.regularMaterial, in: Capsule()).shadow(radius: 4)
+                .padding(.horizontal).padding(.top, 4)
+                .onAppear { searchFocused = true }
+            }
+        }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 ImportPhotosButton(albumID: album?.id)
                 if let album {
+                    Button { if albumSearchOpen { closeAlbumSearch() } else { albumSearchOpen = true } } label: { Label("Search album", systemImage: "magnifyingglass") }
                     Button { people = true } label: { Label("Add people", systemImage: "person.badge.plus") }
                     Button { configuring = true } label: { Label("Connection settings", systemImage: "gearshape") }
                     Menu {

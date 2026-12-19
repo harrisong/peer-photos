@@ -32,6 +32,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -270,7 +272,10 @@ private val appTypography = Typography().let { defaults ->
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            Column(Modifier.fillMaxSize().padding(top = 16.dp)) {
+            val searchBackdrop = if (album != null && albumSearchOpen) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(2.dp) else Modifier.alpha(0.75f)
+            } else Modifier
+            Column(Modifier.fillMaxSize().then(searchBackdrop).padding(top = 16.dp)) {
                 if (importing) Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     LinearProgressIndicator(progress = { importProcessed.toFloat() / importTotal.coerceAtLeast(1) },
                         modifier = Modifier.width(64.dp).height(4.dp))
