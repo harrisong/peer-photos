@@ -3,7 +3,7 @@ import { hash, png } from './helpers.mjs';
 
 async function importPhoto(page: Page, name: string, bytes: Buffer) {
   await page.getByRole('button', { name: 'Photos', exact: true }).click();
-  const chooser = page.waitForEvent('filechooser'); await page.getByRole('button', { name: 'Add photos', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser'); await page.getByRole('button', { name: 'Import photos', exact: true }).click();
   await (await chooser).setFiles({ name, mimeType: 'image/png', buffer: bytes }); await expect(page.getByRole('button', { name: `View ${name}` })).toBeVisible();
 }
 test('authorized folder receives originals, persists, preserves edits, and can be disconnected', async ({ page }) => {

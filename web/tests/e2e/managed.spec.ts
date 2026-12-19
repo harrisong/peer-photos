@@ -11,7 +11,7 @@ async function join(page: Page, link: string) {
   await expect(page.getByRole('checkbox', { name: 'Sync automatically while open' })).toHaveCount(0);
 }
 async function add(page: Page, name: string, bytes: Buffer) {
-  const chooser = page.waitForEvent('filechooser'); await page.getByRole('button', { name: 'Add photos', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser'); await page.getByRole('button', { name: 'Add photos from device', exact: true }).click();
   await (await chooser).setFiles({ name, mimeType: 'image/png', buffer: bytes }); await expect(page.getByRole('button', { name: `View ${name}` })).toBeVisible();
 }
 for (const forceRelay of [false, true]) test(`managed WebRTC transfers originals using ${forceRelay ? 'real TURN relay' : 'direct ICE path'}`, async ({ browser }) => {

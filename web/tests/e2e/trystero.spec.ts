@@ -44,7 +44,7 @@ for (const { strategy, forceRelay } of [{ strategy: 'nostr', forceRelay: false }
   const invitation = 'peerphotos://join?invite=' + Buffer.from(JSON.stringify({ version: 4, album: { id: `album-trystero-${strategy}`, title: 'Trystero shared story', description: '', createdAt: 1700000000000, revision: { counter: 1, actor: 'device-fixture-0001' }, entries: {} }, secret: 'a1'.repeat(32), trystero: { strategy, relayUrls: [relay.url], iceServers: turn?.servers ?? [], forceRelay, localOnly: false } })).toString('base64url');
   try {
     await join(a!, invitation);
-    const chooser = a!.waitForEvent('filechooser'); await a!.getByRole('button', { name: 'Add photos', exact: true }).click();
+    const chooser = a!.waitForEvent('filechooser'); await a!.getByRole('button', { name: 'Add photos from device', exact: true }).click();
     await (await chooser).setFiles({ name: 'Trystero-original.jpg', mimeType: 'image/jpeg', buffer: bytes });
     await expect(a!.getByRole('button', { name: 'View Trystero-original.jpg' })).toBeVisible();
     await join(b!, invitation);

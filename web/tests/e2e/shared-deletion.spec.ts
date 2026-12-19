@@ -32,7 +32,7 @@ test('shared deletion reaches an offline browser via another member and preserve
   const bytes = png(184); const id = hash(bytes);
   try {
     await join(a!, invite);
-    const chooser = a!.waitForEvent('filechooser'); await a!.getByRole('button', { name: 'Add photos', exact: true }).click();
+    const chooser = a!.waitForEvent('filechooser'); await a!.getByRole('button', { name: 'Add photos from device', exact: true }).click();
     await (await chooser).setFiles({ name: 'Shared.png', mimeType: 'image/png', buffer: bytes });
     await expect(a!.getByRole('button', { name: 'View Shared.png' })).toBeVisible();
     await join(b!, invite); await expect.poll(() => stored(b!, id), { timeout: 60000 }).toBe(true);

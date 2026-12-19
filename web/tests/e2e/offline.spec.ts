@@ -49,7 +49,7 @@ test('offline LAN uses Android signaling with no provider or ICE servers, transf
   try {
     await join(one, invitation);
     const clip = Buffer.from(readFileSync(resolve('../protocol/fixtures/clip.mp4.base64'), 'utf8'), 'base64'); const photo = png(146);
-    const chooser = one.waitForEvent('filechooser'); await one.getByRole('button', { name: 'Add photos', exact: true }).click();
+    const chooser = one.waitForEvent('filechooser'); await one.getByRole('button', { name: 'Add photos from device', exact: true }).click();
     await (await chooser).setFiles([{ name: 'Clip.mp4', mimeType: 'video/mp4', buffer: clip }, { name: 'Local.png', mimeType: 'image/png', buffer: photo }]);
     await expect(one.getByRole('button', { name: 'View Clip.mp4' })).toBeVisible(); await expect(one.getByRole('button', { name: 'View Local.png' })).toBeVisible();
     await join(two, invitation);

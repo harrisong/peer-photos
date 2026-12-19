@@ -7,7 +7,7 @@ import { hash, nativeFixture, png, startRelay } from './helpers.mjs';
 
 async function importPhoto(page: Page, name: string, bytes: Buffer) {
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Add photos', exact: true }).click();
+  await page.getByRole('button', { name: /^(Import photos|Add photos from device)$/ }).click();
   await (await chooser).setFiles({ name, mimeType: 'image/png', buffer: bytes });
   await expect(page.getByRole('button', { name: `View ${name}` })).toBeVisible();
 }

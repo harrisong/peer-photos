@@ -18,13 +18,14 @@
 .sidebar .brand, .sidebar .storage-shortcut strong { color: inherit; }
 .sidebar .brand { font-size: 23px; font-weight: 650; letter-spacing: -.035em; }
 .sidebar .nav-item, .sidebar .storage-shortcut { color: #e5e6f5; }
+.sidebar .brand + .nav-label { margin-top: 30px; }
 .sidebar .nav-label, .sidebar .storage-shortcut small { color: #c3c4dc; }
 .sidebar .nav-divider { background: #494a70; }
 .sidebar .storage-shortcut { border-color: #494a70; }
 .sidebar .nav-item:hover, .sidebar .nav-item.active, .sidebar .storage-shortcut.active { background: #434472; color: white; }
 .sidebar .nav-item small { background: #323359; color: #ececfa; }
-.sidebar .import-button { color: #183e32; background: #91f2ce; border: none; }
-.sidebar .import-button:hover { background: #b1f7dd; }
+
+
 .sidebar-bottom { padding-top: 22px; }
 .topbar { background: var(--bg); }
 .search { background: var(--surface); border-color: var(--line); border-radius: 24px; }
