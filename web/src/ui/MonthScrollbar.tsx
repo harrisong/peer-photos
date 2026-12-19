@@ -38,6 +38,11 @@ export function MonthScrollbar({ months }: { months: TimelineMonth[] }) {
     return () => { window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', trackScroll); };
   }, [months, reveal]);
   const month = months[index]!;
+  function monthAtPointer(input: HTMLInputElement, clientY: number) {
+    const bounds = input.getBoundingClientRect();
+    const fraction = Math.min(1, Math.max(0, (clientY - bounds.top) / bounds.height));
+    return Math.round(fraction * (months.length - 1));
+  }
   function jump(next: number) {
     setCurrent(next);
     document.getElementById(months[next]!.firstDayId)?.scrollIntoView({ block: 'start', behavior: 'instant' });
@@ -48,14 +53,22 @@ export function MonthScrollbar({ months }: { months: TimelineMonth[] }) {
     <input type="range" min={0} max={months.length - 1} step={1} value={index} aria-label="Scroll photos by month" aria-valuetext={month.label}
       onPointerDown={event => {
         if (!event.isPrimary || event.button !== 0) return;
+        event.preventDefault();
+        event.currentTarget.focus({ preventScroll: true });
         scrubbing.current = true;
         event.currentTarget.setPointerCapture(event.pointerId);
+        setPreview(monthAtPointer(event.currentTarget, event.clientY));
+      }} onPointerMove={event => {
+        if (event.isPrimary && scrubbing.current) setPreview(monthAtPointer(event.currentTarget, event.clientY));
+      }} onKeyDown={event => {
+        if (event.key !== 'Home' && event.key !== 'End') return;
+        event.preventDefault();
+        jump(event.key === 'Home' ? 0 : months.length - 1);
       }} onChange={event => {
-        const next = Number(event.target.value);
-        if (scrubbing.current) setPreview(next); else jump(next);
+        if (!scrubbing.current) jump(Number(event.target.value));
       }} onPointerUp={event => {
         if (!event.isPrimary || !scrubbing.current) return;
-        scrubbing.current = false; setPreview(null); jump(Number(event.currentTarget.value));
+        scrubbing.current = false; setPreview(null); jump(monthAtPointer(event.currentTarget, event.clientY));
       }} onLostPointerCapture={() => { scrubbing.current = false; setPreview(null); reveal(); }} />
     <span aria-hidden="true">{months.at(-1)!.year}</span>
     <span className="month-readout" aria-hidden="true">{month.label}</span>

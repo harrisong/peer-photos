@@ -8,10 +8,12 @@ import { purgedIds, SHARED_DELETE_CAPABILITY, trysteroSchema, type TrysteroConfi
 import * as People from '../core/people';
 import { cameraFilenameDate, embeddedDate, imageDate } from './capture-date';
 
+type StoredMedia = Blob | { bytes: ArrayBuffer; type: string };
+
 interface VaultDB extends DBSchema {
   state: { key: string; value: Catalog | number };
-  originals: { key: string; value: Blob };
-  thumbnails: { key: string; value: Blob };
+  originals: { key: string; value: StoredMedia };
+  thumbnails: { key: string; value: StoredMedia };
 }
 type WriteTransaction = IDBPTransaction<VaultDB, ['state', 'originals', 'thumbnails'], 'readwrite'>;
 export type LibrarySnapshot = { catalog: Catalog; revision: number };
@@ -19,6 +21,7 @@ export type LibrarySnapshot = { catalog: Catalog; revision: number };
 export class BrowserLibrary implements Repository {
   private state: LibrarySnapshot;
   private pending = Promise.resolve();
+  private useBufferStorage = false;
   private listeners = new Set<() => void>();
   private urls = new Map<string, string>();
   private channel?: BroadcastChannel;
@@ -147,7 +150,26 @@ export class BrowserLibrary implements Repository {
   }
   async hasPhoto(id: string): Promise<boolean> { return !!this.catalog.photos[id] && !!await this.db.count('originals', id); }
   async hasSharedPhoto(albumId: string, id: string): Promise<boolean> { return !!this.catalog.photos[id]?.sharedWith?.includes(albumId) && await this.hasPhoto(id); }
-  async readPhoto(id: string): Promise<Uint8Array> { const blob = await this.db.get('originals', id); if (!blob) throw new Error('An original is missing. Sync with another member to restore it.'); return new Uint8Array(await blob.arrayBuffer()); }
+  private async readBlob(store: 'originals' | 'thumbnails', id: string): Promise<Blob | undefined> {
+    const stored = await this.db.get(store, id);
+    return !stored || stored instanceof Blob ? stored : new Blob([stored.bytes], { type: stored.type });
+  }
+  private async storeMedia(id: string, blob: Blob, thumb: Blob | undefined, edit: (draft: Catalog) => void): Promise<void> {
+    const write = async (original: StoredMedia, thumbnail?: StoredMedia) => this.mutate(edit, async tx => {
+      await tx.objectStore('originals').put(original, id);
+      if (thumbnail) await tx.objectStore('thumbnails').put(thumbnail, id);
+    });
+    if (!this.useBufferStorage) {
+      try { await write(blob, thumb); return; }
+      catch (error) {
+        // WebKit ephemeral stores support binary buffers but can reject Blob records.
+        if (!(error instanceof Error) || !error.message.includes('Error preparing Blob/File data')) throw error;
+        this.useBufferStorage = true;
+      }
+    }
+    await write({ bytes: await blob.arrayBuffer(), type: blob.type }, thumb && { bytes: await thumb.arrayBuffer(), type: thumb.type });
+  }
+  async readPhoto(id: string): Promise<Uint8Array> { const blob = await this.readBlob('originals', id); if (!blob) throw new Error('An original is missing. Sync with another member to restore it.'); return new Uint8Array(await blob.arrayBuffer()); }
   async savePhoto(info: PhotoInfo, bytes: Uint8Array, peer: Device): Promise<void> { await this.storePhoto(info, bytes, peer); }
   async saveSharedPhoto(albumId: string, info: PhotoInfo, bytes: Uint8Array, peer: Device): Promise<void> { await this.storePhoto(info, bytes, peer, albumId); }
   private async storePhoto(info: PhotoInfo, bytes: Uint8Array, peer: Device, albumId?: string): Promise<void> {
@@ -155,16 +177,13 @@ export class BrowserLibrary implements Repository {
     if (bytes.length !== info.size || await hash(bytes) !== info.id) throw new Error('Photo integrity check failed');
     const blob = new Blob([Uint8Array.from(bytes)], { type: info.mimeType });
     const thumb = await makeThumbnail(blob, info.width, info.height);
-    await this.mutate(draft => {
+    await this.storeMedia(info.id, blob, thumb, draft => {
       if (albumId && (!draft.albums[albumId] || draft.albums[albumId].state.entries[info.id]?.purged)) throw new Error('This item was deleted from the shared album');
       const photo = draft.photos[info.id] ?? freshPhoto(info);
       photo.sharedWith = [...new Set([...(photo.sharedWith ?? []), ...(albumId ? [albumId] : [])])];
       photo.retained = photo.retained || !albumId;
       if (peer.id !== draft.device.id) photo.copies[peer.id] = { name: peer.name, lastSeen: Date.now() };
       draft.photos[info.id] = photo;
-    }, async tx => {
-      await tx.objectStore('originals').put(blob, info.id);
-      if (thumb) await tx.objectStore('thumbnails').put(thumb, info.id);
     });
   }
   async recordCopy(id: string, peer: Device): Promise<void> {
@@ -247,7 +266,7 @@ export class BrowserLibrary implements Repository {
   async uri(id: string, full = false): Promise<string | undefined> {
     const key = `${full ? 'original' : 'thumb'}:${id}`;
     if (!this.urls.has(key)) {
-      const blob = (!full ? await this.db.get('thumbnails', id) : undefined) ?? ((!full && this.catalog.photos[id]?.info.mimeType.startsWith('video/')) ? undefined : await this.db.get('originals', id));
+      const blob = (!full ? await this.readBlob('thumbnails', id) : undefined) ?? ((!full && this.catalog.photos[id]?.info.mimeType.startsWith('video/')) ? undefined : await this.readBlob('originals', id));
       if (blob && this.catalog.photos[id]) { if (!this.urls.has(key)) this.urls.set(key, URL.createObjectURL(blob)); }
     }
     return this.urls.get(key);
@@ -257,7 +276,7 @@ export class BrowserLibrary implements Repository {
     const corrections = new Map<string, { previous: number; captured: number }>();
     for (const photo of Object.values(this.catalog.photos)) {
       if (photo.dateSource === 'capture' || photo.dateSource === 'manual') continue;
-      const blob = await this.db.get('originals', photo.info.id);
+      const blob = await this.readBlob('originals', photo.info.id);
       if (!blob) continue;
       const embedded = await embeddedDate(blob, photo.info.mimeType);
       const captured = embedded ?? cameraFilenameDate(photo.info.fileName);
@@ -297,7 +316,7 @@ export class BrowserLibrary implements Repository {
         const captured = originalDate ?? file.lastModified;
         const info = photoInfoSchema.parse({ id, fileName: limited(file.name, 240), mimeType, width, height, size: bytes.length, takenAt: Number.isFinite(captured) && captured >= 0 ? captured : Date.now(), caption: '' });
         const blob = new Blob([Uint8Array.from(bytes)], { type: mimeType }); const thumb = video?.thumbnail ?? await makeThumbnail(blob, width, height);
-        await this.mutate(draft => {
+        await this.storeMedia(id, blob, thumb, draft => {
           if (albumId && (!draft.albums[albumId] || draft.albums[albumId].state.entries[id]?.purged)) throw new Error('This original was deleted for everyone and cannot be re-added to this album');
           const previous = draft.photos[id] ?? { ...freshPhoto(info), dateSource: originalDate === undefined ? 'file' as const : 'capture' as const };
           if (previous.dateSource === 'file' || (!previous.dateSource && Math.abs(previous.importedAt - previous.info.takenAt) <= 300_000)) {
@@ -306,7 +325,7 @@ export class BrowserLibrary implements Repository {
           }
           draft.photos[id] = { ...previous, trashedAt: null, retained: previous.retained || !albumId };
           if (albumId) setMembership(draft, albumId, [id], true);
-        }, async tx => { await tx.objectStore('originals').put(blob, id); if (thumb) await tx.objectStore('thumbnails').put(thumb, id); });
+        });
         count++;
       } catch (error) { failed.push(`${file.name}: ${error instanceof Error ? error.message : 'Could not import'}`); }
     }
@@ -324,7 +343,7 @@ export class BrowserLibrary implements Repository {
     for (const [index, id] of ids.entries()) {
       const photo = this.catalog.photos[id]; if (!photo) throw new Error('A selected photo was removed. Already exported files are kept.');
       progress(`Exporting original ${index + 1} of ${ids.length}…`);
-      const blob = await this.db.get('originals', id); if (!blob) throw new Error(`${photo.info.fileName} is missing`);
+      const blob = await this.readBlob('originals', id); if (!blob) throw new Error(`${photo.info.fileName} is missing`);
       await exportWithoutOverwriting(folder, photo.info, blob);
     }
     return folder.name;
