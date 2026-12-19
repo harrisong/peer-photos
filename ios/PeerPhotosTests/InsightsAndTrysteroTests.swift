@@ -2,6 +2,20 @@ import XCTest
 @testable import PeerPhotos
 
 final class InsightsAndTrysteroTests: XCTestCase {
+    func testImportUsesGalleryDayForAnAlreadySavedPhoto() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "face-gps", withExtension: "jpg"))
+        let bytes = try Data(contentsOf: url), hash = PeerPhotosCrypto.hash(bytes)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(newID())
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = try Library(storageDirectory: folder), album = try library.createAlbum("Trip")
+        try library.importPhoto(bytes: bytes, fileName: "trip.jpg", albumID: nil)
+        try library.changePhoto(hash) { $0.info.takenAt = $0.importedAt; $0.favorite = true }
+        try library.importPhoto(bytes: bytes, fileName: "trip.jpg", albumID: album, deviceAssetID: "trip-asset", galleryDate: Date(timeIntervalSince1970: 1_600_000_000))
+        let saved = try XCTUnwrap(library.snapshot.photos[hash])
+        XCTAssertEqual(saved.info.takenAt, 1_600_000_000_000)
+        XCTAssertTrue(saved.favorite)
+        XCTAssertTrue(library.album(album)?.state.activeIDs.contains(hash) == true)
+    }
     func testOriginalGpsAndOrientedFaceDetection() throws {
         for name in ["face-gps", "face-gps-rotated", "zero-gps"] {
             let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "jpg"))

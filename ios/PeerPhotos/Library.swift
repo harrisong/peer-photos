@@ -4,6 +4,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import UIKit
 import AVFoundation
+import Photos
 
 final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
     @Published private(set) var catalog: Catalog
@@ -203,7 +204,32 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         if FileManager.default.fileExists(atPath: original(id).path) { try FileManager.default.removeItem(at: original(id)) }
         try? FileManager.default.removeItem(at: directory.appendingPathComponent("\(id).jpg"))
     }
-    func importPhoto(bytes: Data, fileName: String, albumID: String?, mimeTypeHint: String? = nil, deviceAssetID: String? = nil) throws {
+    private func timestamp(_ date: Date?) -> Int64? {
+        guard let milliseconds = date.map({ $0.timeIntervalSince1970 * 1000 }), milliseconds.isFinite,
+              (0...8_640_000_000_000_000).contains(milliseconds) else { return nil }
+        return Int64(milliseconds.rounded())
+    }
+
+    func repairGalleryDates() throws {
+        let linked = Set(snapshot.photos.values.compactMap(\.deviceAssetID))
+        guard !linked.isEmpty else { return }
+        var dates: [String: Int64] = [:]
+        let assets = PHAsset.fetchAssets(withLocalIdentifiers: Array(linked), options: nil)
+        assets.enumerateObjects { asset, _, _ in dates[asset.localIdentifier] = self.timestamp(asset.creationDate) }
+        guard snapshot.photos.values.contains(where: { photo in photo.deviceAssetID.flatMap { dates[$0] }.map { $0 != photo.info.takenAt } == true }) else { return }
+        try edit { state in
+            for (id, photo) in state.photos {
+                if let assetID = photo.deviceAssetID, let date = dates[assetID] { state.photos[id]?.info.takenAt = date }
+            }
+        }
+    }
+
+    func importPhoto(bytes: Data, fileName: String, albumID: String?, mimeTypeHint: String? = nil, deviceAssetID: String? = nil, galleryDate: Date? = nil) throws {
+        let galleryTime = timestamp(galleryDate ?? deviceAssetID.flatMap { id -> Date? in
+            let access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+            guard access == .authorized || access == .limited else { return nil }
+            return PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject?.creationDate
+        })
         try check(bytes.count <= maxPhotoBytes, "This file exceeds 50 MB")
         let videoTypes = ["mp4": "video/mp4", "mov": "video/quicktime", "webm": "video/webm", "3gp": "video/3gpp", "mkv": "video/x-matroska", "m4v": "video/x-m4v"]
         if let mime = mimeTypeHint.flatMap({ $0.hasPrefix("video/") ? $0 : nil }) ?? videoTypes[(fileName as NSString).pathExtension.lowercased()] {
@@ -213,10 +239,9 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
             guard let track = asset.tracks(withMediaType: .video).first else { throw PeerPhotosError("This device could not read the video") }
             let size = track.naturalSize.applying(track.preferredTransform)
             try check(size.width.isFinite && size.height.isFinite && (1...100000).contains(abs(size.width)) && (1...100000).contains(abs(size.height)), "Invalid video dimensions")
-            let captured = (asset.creationDate?.dateValue ?? Date()).timeIntervalSince1970 * 1000
-            let takenAt = captured.isFinite && (0...8_640_000_000_000_000).contains(captured) ? Int64(captured) : nowMillis()
+            let takenAt = galleryTime ?? timestamp(asset.creationDate?.dateValue) ?? nowMillis()
             let info = PhotoInfo(id: PeerPhotosCrypto.hash(bytes), fileName: fileName.limited(240), mimeType: mime, width: Int(abs(size.width)), height: Int(abs(size.height)), size: bytes.count, takenAt: takenAt, caption: "")
-            try storePhoto(info, bytes: bytes, peer: snapshot.device, albumID: albumID); try changePhoto(info.id) { $0.trashedAt = nil; $0.deviceAssetID = deviceAssetID ?? $0.deviceAssetID }
+            try storePhoto(info, bytes: bytes, peer: snapshot.device, albumID: albumID); try changePhoto(info.id) { $0.trashedAt = nil; $0.deviceAssetID = deviceAssetID ?? $0.deviceAssetID; if let galleryTime { $0.info.takenAt = galleryTime } }
             if let albumID { try changeMembership(albumID, ids: [info.id], present: true) }
             return
         }
@@ -224,13 +249,13 @@ final class Library: ObservableObject, SyncRepository, @unchecked Sendable {
         let width = properties[kCGImagePropertyPixelWidth] as? Int ?? 0; let height = properties[kCGImagePropertyPixelHeight] as? Int ?? 0
         let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
         let formatter = DateFormatter(); formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"; formatter.locale = Locale(identifier: "en_US_POSIX")
-        let date = (exif?[kCGImagePropertyExifDateTimeOriginal] as? String).flatMap { formatter.date(from: $0) } ?? Date()
+        let date = [kCGImagePropertyExifDateTimeOriginal, kCGImagePropertyExifDateTimeDigitized]
+            .compactMap { (exif?[$0] as? String).flatMap { formatter.date(from: $0) } }.first
         let mime = UTType(type)?.preferredMIMEType ?? "image/jpeg"
-        let captured = date.timeIntervalSince1970 * 1000
-        let takenAt = captured.isFinite && (0...8_640_000_000_000_000).contains(captured) ? Int64(captured) : nowMillis()
+        let takenAt = galleryTime ?? timestamp(date) ?? nowMillis()
         let info = PhotoInfo(id: PeerPhotosCrypto.hash(bytes), fileName: fileName.limited(240), mimeType: mime, width: width, height: height, size: bytes.count, takenAt: takenAt, caption: "")
         try storePhoto(info, bytes: bytes, peer: snapshot.device, albumID: albumID)
-        try changePhoto(info.id) { $0.trashedAt = nil; $0.deviceAssetID = deviceAssetID ?? $0.deviceAssetID }
+        try changePhoto(info.id) { $0.trashedAt = nil; $0.deviceAssetID = deviceAssetID ?? $0.deviceAssetID; if let galleryTime { $0.info.takenAt = galleryTime } }
         if let albumID { try changeMembership(albumID, ids: [info.id], present: true) }
     }
     private func makeThumbnail(_ id: String, bytes: Data, video: Bool) {

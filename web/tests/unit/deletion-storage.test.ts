@@ -13,6 +13,24 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+test('repairs the import-day fallback from an MP4 movie header and preserves a manual correction', async () => {
+  const captured = 1_600_000_000_000, imported = captured + 7 * 86_400_000;
+  const bytes = new Uint8Array(24), view = new DataView(bytes.buffer);
+  view.setUint32(0, 24); bytes.set(new TextEncoder().encode('moov'), 4);
+  view.setUint32(8, 16); bytes.set(new TextEncoder().encode('mvhd'), 12);
+  view.setUint32(20, captured / 1000 + 2_082_844_800);
+  const id = await hash(bytes);
+  const db = await openDB('peerphotos-browser-v1', 4, { upgrade(db) { db.createObjectStore('state'); db.createObjectStore('originals'); db.createObjectStore('thumbnails'); } });
+  const info = { id, fileName: 'trip.mp4', mimeType: 'video/mp4', width: 16, height: 16, size: bytes.length, takenAt: imported, caption: 'Trip' };
+  await db.put('state', { version: 4, device: { id: 'device-older-0001', name: 'Library' }, albums: {}, photos: { [id]: { info, importedAt: imported, favorite: true, archived: false, trashedAt: null, copies: {}, sharedWith: [], retained: true } } }, 'catalog');
+  await db.put('originals', new Blob([bytes]), id);
+  const library = await BrowserLibrary.open();
+  expect(library.catalog.photos[id]).toMatchObject({ favorite: true, importedAt: imported, info: { caption: 'Trip', takenAt: captured } });
+  await library.correctDate(id, captured - 86_400_000);
+  expect((await BrowserLibrary.open()).catalog.photos[id]?.info.takenAt).toBe(captured - 86_400_000);
+  db.close();
+});
+
 test('migration waits for old tabs and preserves originals while gating old writers', async () => {
   const old = await openDB('peerphotos-browser-v1', 1, { upgrade(db) { db.createObjectStore('state'); db.createObjectStore('originals'); db.createObjectStore('thumbnails'); } });
   const bytes = new Uint8Array([2, 3, 5]); const id = await hash(bytes);

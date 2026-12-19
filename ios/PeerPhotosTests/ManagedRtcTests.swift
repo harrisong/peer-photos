@@ -53,8 +53,10 @@ final class ManagedRtcTests: XCTestCase {
         let bytes = try XCTUnwrap(Data(base64Encoded: String(contentsOf: fixture).trimmingCharacters(in: .whitespacesAndNewlines)))
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(newID()); defer { try? FileManager.default.removeItem(at: directory) }
         let library = try Library(storageDirectory: directory); let id = try library.createAlbum("Video album")
-        try library.importPhoto(bytes: bytes, fileName: "Clip.mp4", albumID: id, deviceAssetID: "fixture-video")
+        let tripDate = Date(timeIntervalSince1970: 1_600_000_000)
+        try library.importPhoto(bytes: bytes, fileName: "Clip.mp4", albumID: id, deviceAssetID: "fixture-video", galleryDate: tripDate)
         let hash = PeerPhotosCrypto.hash(bytes)
+        XCTAssertEqual(library.snapshot.photos[hash]?.info.takenAt, 1_600_000_000_000)
         XCTAssertEqual(library.snapshot.photos[hash]?.deviceAssetID, "fixture-video")
         XCTAssertEqual(library.snapshot.photos[hash]?.info.mimeType, "video/mp4")
         XCTAssertEqual(library.snapshot.photos[hash]?.info.width, 32)

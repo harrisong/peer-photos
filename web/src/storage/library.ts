@@ -6,6 +6,7 @@ import type { Repository } from '../core/session';
 import type { ManagedConfigInput } from '../core/models';
 import { purgedIds, SHARED_DELETE_CAPABILITY, trysteroSchema, type TrysteroConfig, type MediaInsights } from '../core/models';
 import * as People from '../core/people';
+import { embeddedDate, imageDate } from './capture-date';
 
 interface VaultDB extends DBSchema {
   state: { key: string; value: Catalog | number };
@@ -66,7 +67,9 @@ export class BrowserLibrary implements Repository {
     }
     if (migrated) { revision++; await tx.store.put(catalog, 'catalog'); await tx.store.put(revision, 'revision'); }
     await tx.done;
-    return new BrowserLibrary(db, catalog, revision);
+    const library = new BrowserLibrary(db, catalog, revision);
+    await library.repairImportedDates();
+    return library;
   }
   get device(): Device { return this.state.catalog.device; }
   get catalog(): Catalog { return this.state.catalog; }
@@ -239,6 +242,33 @@ export class BrowserLibrary implements Repository {
     }
     return this.urls.get(key);
   }
+  private async repairImportedDates(): Promise<void> {
+    if (await this.db.get('state', 'capture-date-repair-v1')) return;
+    const corrections = new Map<string, { previous: number; captured: number }>();
+    for (const photo of Object.values(this.catalog.photos)) {
+      if (photo.dateSource || Math.abs(photo.info.takenAt - photo.importedAt) > 300_000) continue;
+      const blob = await this.db.get('originals', photo.info.id);
+      if (!blob) continue;
+      const captured = await embeddedDate(blob, photo.info.mimeType);
+      if (captured !== undefined && captured !== photo.info.takenAt) corrections.set(photo.info.id, { previous: photo.info.takenAt, captured });
+    }
+    if (corrections.size) await this.mutate(draft => {
+      for (const [id, correction] of corrections) {
+        const photo = draft.photos[id];
+        if (photo && !photo.dateSource && photo.info.takenAt === correction.previous) {
+          photo.info.takenAt = correction.captured; photo.dateSource = 'capture';
+        }
+      }
+    });
+    await this.db.put('state', 1, 'capture-date-repair-v1');
+  }
+  async correctDate(id: string, takenAt: number): Promise<void> {
+    photoInfoSchema.shape.takenAt.parse(takenAt);
+    await this.mutate(draft => {
+      const photo = draft.photos[id];
+      if (photo) { photo.info.takenAt = takenAt; photo.dateSource = 'manual'; }
+    });
+  }
   async importFiles(files: File[], albumId: string | undefined, progress: (message: string) => void): Promise<{ count: number; failed: string[] }> {
     let count = 0; const failed: string[] = [];
     for (const [index, file] of files.entries()) {
@@ -248,16 +278,21 @@ export class BrowserLibrary implements Repository {
         const bytes = new Uint8Array(await file.arrayBuffer()); const id = await hash(bytes);
         const mimeType = mimeFor(file);
         const video = mimeType.startsWith('video/') ? await readVideo(new Blob([file], { type: mimeType })) : undefined;
-        const metadata = video ? null : await exifr.parse(file, { pick: ['DateTimeOriginal', 'ExifImageWidth', 'ExifImageHeight', 'ImageWidth', 'ImageHeight'] }).catch(() => null) as Record<string, unknown> | null;
+        const metadata = video ? null : await exifr.parse(file, { pick: ['DateTimeOriginal', 'CreateDate', 'ExifImageWidth', 'ExifImageHeight', 'ImageWidth', 'ImageHeight'] }).catch(() => null) as Record<string, unknown> | null;
         let width = video?.width ?? Number(metadata?.ExifImageWidth ?? metadata?.ImageWidth ?? 0); let height = video?.height ?? Number(metadata?.ExifImageHeight ?? metadata?.ImageHeight ?? 0);
         if (!video) try { const image = await createImageBitmap(file); width = image.width; height = image.height; image.close(); } catch { /* Some formats expose dimensions through EXIF only. */ }
         if (!width || !height) throw new Error('This browser could not read the media dimensions');
-        const captured = metadata?.DateTimeOriginal instanceof Date ? metadata.DateTimeOriginal.getTime() : file.lastModified;
+        const originalDate = video ? await embeddedDate(file, mimeType) : imageDate(metadata);
+        const captured = originalDate ?? file.lastModified;
         const info = photoInfoSchema.parse({ id, fileName: limited(file.name, 240), mimeType, width, height, size: bytes.length, takenAt: Number.isFinite(captured) && captured >= 0 ? captured : Date.now(), caption: '' });
         const blob = new Blob([Uint8Array.from(bytes)], { type: mimeType }); const thumb = video?.thumbnail ?? await makeThumbnail(blob, width, height);
         await this.mutate(draft => {
           if (albumId && (!draft.albums[albumId] || draft.albums[albumId].state.entries[id]?.purged)) throw new Error('This original was deleted for everyone and cannot be re-added to this album');
-          const previous = draft.photos[id] ?? freshPhoto(info);
+          const previous = draft.photos[id] ?? { ...freshPhoto(info), dateSource: originalDate === undefined ? 'file' as const : 'capture' as const };
+          if (previous.dateSource === 'file' || (!previous.dateSource && Math.abs(previous.importedAt - previous.info.takenAt) <= 300_000)) {
+            if (originalDate !== undefined) { previous.info.takenAt = originalDate; previous.dateSource = 'capture'; }
+            else if (file.lastModified > 0 && file.lastModified < previous.info.takenAt) { previous.info.takenAt = file.lastModified; previous.dateSource = 'file'; }
+          }
           draft.photos[id] = { ...previous, trashedAt: null, retained: previous.retained || !albumId };
           if (albumId) setMembership(draft, albumId, [id], true);
         }, async tx => { await tx.objectStore('originals').put(blob, id); if (thumb) await tx.objectStore('thumbnails').put(thumb, id); });

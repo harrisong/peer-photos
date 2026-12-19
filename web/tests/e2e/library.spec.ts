@@ -36,6 +36,9 @@ test('local import, album persistence, favorites, search, and original download'
   const original = png(22); await importPhoto(page, 'Laptop-memory.png', original);
   await page.getByRole('button', { name: 'View Laptop-memory.png' }).click();
   await page.getByRole('button', { name: 'Favorite photo', exact: true }).click();
+  await page.getByRole('button', { name: 'Photo details', exact: true }).click();
+  await page.getByLabel('Capture date', { exact: true }).fill('2021-07-04');
+  await expect(page.getByLabel('Capture date', { exact: true })).toHaveValue('2021-07-04');
   const download = page.waitForEvent('download'); await page.getByRole('button', { name: 'Download original', exact: true }).click();
   const downloaded = await download; expect(hash(readFileSync((await downloaded.path())!))).toBe(hash(original));
   await page.getByRole('button', { name: 'Close dialog' }).click();
@@ -56,6 +59,10 @@ test('local import, album persistence, favorites, search, and original download'
   await expect(page.getByRole('button', { name: 'View Laptop-memory.png' })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: 'View Laptop-memory.png' })).toBeVisible();
+  await page.getByRole('button', { name: 'View Laptop-memory.png' }).click();
+  await page.getByRole('button', { name: 'Photo details', exact: true }).click();
+  await expect(page.getByLabel('Capture date', { exact: true })).toHaveValue('2021-07-04');
+  await page.getByRole('button', { name: 'Close dialog' }).click();
   await page.getByRole('button', { name: /^Favorites/ }).click();
   await expect(page.getByRole('button', { name: 'View Laptop-memory.png' })).toBeVisible();
   await page.getByRole('textbox', { name: 'Search photos' }).fill('Laptop memories');

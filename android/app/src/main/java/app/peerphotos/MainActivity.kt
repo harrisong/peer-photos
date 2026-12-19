@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -223,14 +224,22 @@ private val appTypography = Typography().let { defaults ->
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(title = { Text(album?.state?.title ?: if (tab == 0) collection else listOf("Photos", "Albums", "Your library").getOrElse(tab) { "Your library" }, fontWeight = FontWeight.Bold) },
+            TopAppBar(title = { Text(album?.state?.title ?: if (tab == 0) collection else listOf("Photos", "Albums", "Your library").getOrElse(tab) { "Your library" }, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { if (album != null) IconButton(onClick = { albumId = null }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to albums") } },
                 actions = {
                     if (album == null && tab == 0 && collection == "All photos") IconButton(onClick = { importInto(null) }) { Icon(Icons.Outlined.AddPhotoAlternate, "Choose more photos") }
                     if (album != null) {
-                        IconButton(onClick = { rename = true }) { Icon(Icons.Outlined.Edit, "Rename album") }
                         IconButton(onClick = { people = true }) { Icon(Icons.Outlined.PersonAdd, "Add people") }
-                        IconButton(onClick = { deletingAlbum = true }) { Icon(Icons.Outlined.DeleteOutline, "Delete album") }
+                        IconButton(onClick = { connectionAlbum = album.state.id; connectionSettings = true }) { Icon(Icons.Outlined.Settings, "Connection settings") }
+                        Box {
+                            var menu by remember(album.state.id) { mutableStateOf(false) }
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More album actions") }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text("Rename album") }, onClick = { menu = false; rename = true })
+                                DropdownMenuItem(text = { Text("Delete album") }, onClick = { menu = false; deletingAlbum = true })
+                                if (busy && nearby.automatic.activeAlbum == album.state.id) DropdownMenuItem(text = { Text("Cancel sync") }, onClick = { menu = false; nearby.cancelSync() })
+                            }
+                        }
                     } else IconButton(onClick = { joinDialog = true; linkText = "" }) { Icon(Icons.Outlined.Link, "Join an album") }
                 })
         },
@@ -253,15 +262,9 @@ private val appTypography = Typography().let { defaults ->
                 album == null && tab == 0 && collection == "Places" -> PlaceGroups(photos, library, open = { id, ids -> viewer = id; viewerIds = ids }, create = { placeIds = it; newAlbum = true })
                 album != null || tab == 0 -> {
                     if (album != null) {
-                        Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("${photos.size} on this device · ${album.state.activeIds().size} in album", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(albumStates[album.state.id] ?: "Waiting for another device", style = MaterialTheme.typography.bodySmall)
-                            if (busy && nearby.automatic.activeAlbum == album.state.id) TextButton(onClick = nearby::cancelSync) { Text("Cancel sync") }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilledTonalButton(onClick = { people = true }) { Icon(Icons.Outlined.PersonAdd, null, Modifier.size(18.dp)); Text("Add people") }
-                                TextButton(onClick = { connectionAlbum = album.state.id; connectionSettings = true }) { Text("Connection settings") }
-                            }
-                        }
+                        Text("${photos.size} here · ${album.state.activeIds().size} in album · ${albumSyncLabel(albumStates[album.state.id])}",
+                            Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall)
                     }
                     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), placeholder = { Text("Search photos, captions, dates, albums") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = RoundedCornerShape(28.dp))
                     if (album == null && collection == "All photos") PhoneTimeline(catalog, photos, library, query, share = { photo -> work { sharePhoto(photo) } }, work = ::work, choosePhotos = { importInto(null) }, add = { uri, target -> importUris(listOf(uri), target) },
@@ -287,7 +290,7 @@ private val appTypography = Typography().let { defaults ->
                                     else Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Collections, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer) }
                                 }
                                 Text(item.state.title, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleMedium)
-                                Text(albumStates[item.state.id] ?: "Waiting for another device", style = MaterialTheme.typography.bodySmall)
+                                Text(albumSyncLabel(albumStates[item.state.id]), style = MaterialTheme.typography.bodySmall)
                                 Text("${item.state.activeIds().size} photos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -356,6 +359,12 @@ private val appTypography = Typography().let { defaults ->
         Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
     }
+}
+
+private fun albumSyncLabel(status: String?): String {
+    val counts = status?.substringAfterLast(" · ")?.takeIf { it.endsWith(" received") }
+    if (counts != null) return if (status.contains("Up to date")) "Up to date · $counts" else "Syncing · $counts"
+    return if (status == null || status == "Waiting for another device") "Waiting for peer" else status
 }
 
 @Composable private fun InternetSettingsDialog(album: Album?, library: Library, nearby: NearbySync, dismiss: () -> Unit) {

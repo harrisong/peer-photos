@@ -36,6 +36,10 @@
 .page-heading h1, .empty h2 { font-weight: 620; line-height: 1.1; }
 .page-heading h1 { font-size: clamp(30px, 3vw, 44px); letter-spacing: -.035em; overflow-wrap: anywhere; }
 .page-heading p { color: var(--muted); }
+.album-heading { padding-bottom: 12px; margin-bottom: 16px; gap: 12px; }
+.album-heading .section-kicker { display: none; }
+.album-heading h1 { font-size: clamp(25px, 3vw, 34px); }
+.album-heading .heading-actions { max-width: none; gap: 4px; }
 .primary:hover:not(:disabled) { background: #393ca8; }
 .button { border-radius: 24px; }
 .photo-grid { gap: clamp(5px, .75vw, 12px); }

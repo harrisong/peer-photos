@@ -90,6 +90,11 @@ struct PhoneTimeline<SavedTile: View>: View {
             }
             if phone.more { Button("Show more photos") { limit += 200 }.disabled(phone.loading) }
         }
+        .task(id: phone.access) {
+            guard phone.access == .authorized || phone.access == .limited else { return }
+            let repository = library
+            await Task.detached(priority: .utility) { try? repository.repairGalleryDates() }.value
+        }
         .task(id: "\(phase)-\(limit)-\(phone.revision)-\(query.isEmpty)") { if phase == .active { await phone.refresh(limit: limit, includeFilenames: !query.isEmpty) } }
         .fullScreenCover(item: $viewing) { selection in
             let available = Dictionary(uniqueKeysWithValues: phone.assets.map { ($0.localIdentifier, $0) })
@@ -191,7 +196,7 @@ private struct AssetViewer: View {
                     try await PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options)
                     let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                     try check(size <= maxPhotoBytes, "This file exceeds 50 MB")
-                    try repository.importPhoto(bytes: Data(contentsOf: url), fileName: resource.originalFilename, albumID: albumID, mimeTypeHint: UTType(resource.uniformTypeIdentifier)?.preferredMIMEType, deviceAssetID: asset.localIdentifier)
+                    try repository.importPhoto(bytes: Data(contentsOf: url), fileName: resource.originalFilename, albumID: albumID, mimeTypeHint: UTType(resource.uniformTypeIdentifier)?.preferredMIMEType, deviceAssetID: asset.localIdentifier, galleryDate: asset.creationDate)
                 }.value
                 dismiss()
             } catch { self.error = error.localizedDescription }

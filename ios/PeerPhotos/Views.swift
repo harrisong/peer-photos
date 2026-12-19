@@ -70,15 +70,11 @@ struct GalleryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let album {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("\(photos.count) on this device · \(album.state.activeIDs.count) in album").foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        Text("\(photos.count) here · \(album.state.activeIDs.count) in album")
+                        Text("·")
                         AlbumSyncStatus(automatic: nearby.automatic, albumID: album.id)
-                        HStack {
-                            ImportPhotosButton(albumID: album.id).buttonStyle(.bordered)
-                            Button("Connection settings") { configuring = true }
-                            if nearby.busy && nearby.automatic.activeAlbum == album.id { Button("Cancel sync") { nearby.cancelSync() } }
-                        }
-                    }.padding(.horizontal)
+                    }.font(.custom("Manrope-Regular", size: 12, relativeTo: .caption)).foregroundStyle(.secondary).padding(.horizontal)
                 }
                 if albumID == nil && collection == .all {
                     PhoneTimeline(saved: photos, query: query) { savedTile($0) }
@@ -103,11 +99,16 @@ struct GalleryView: View {
         .searchable(text: $query, prompt: "Photos, captions, dates, albums")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if album == nil { ImportPhotosButton(albumID: nil) } else if !library.catalog.photos.isEmpty { Menu { Button("Choose saved photos") { choosing = true } } label: { Label("More", systemImage: "ellipsis.circle") } }
+                ImportPhotosButton(albumID: album?.id)
                 if let album {
                     Button { people = true } label: { Label("Add people", systemImage: "person.badge.plus") }
-                    Button { albumName = album.state.title; rename = true } label: { Label("Rename", systemImage: "pencil") }
-                    Button(role: .destructive) { deletingAlbum = true } label: { Label("Delete album", systemImage: "trash") }
+                    Button { configuring = true } label: { Label("Connection settings", systemImage: "gearshape") }
+                    Menu {
+                        if !library.catalog.photos.isEmpty { Button("Choose saved photos") { choosing = true } }
+                        if nearby.busy && nearby.automatic.activeAlbum == album.id { Button("Cancel sync") { nearby.cancelSync() } }
+                        Button("Rename album") { albumName = album.state.title; rename = true }
+                        Button("Delete album", role: .destructive) { deletingAlbum = true }
+                    } label: { Label("More album actions", systemImage: "ellipsis.circle") }
                 }
             }
         }
@@ -292,7 +293,14 @@ struct JoinAlbumView: View {
 private struct AlbumSyncStatus: View {
     @ObservedObject var automatic: AutomaticSync
     let albumID: String
-    var body: some View { Text(automatic.states[albumID] ?? "Waiting for another device").foregroundStyle(.secondary) }
+    private var label: String {
+        guard let status = automatic.states[albumID], status != "Waiting for another device" else { return "Waiting for peer" }
+        if let counts = status.components(separatedBy: " · ").last, counts.hasSuffix(" received") {
+            return (status.hasPrefix("Up to date") ? "Up to date · " : "Syncing · ") + counts
+        }
+        return status
+    }
+    var body: some View { Text(label).font(.custom("Manrope-Regular", size: 12, relativeTo: .caption)).foregroundStyle(.secondary) }
 }
 
 struct LibraryView: View {
