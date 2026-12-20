@@ -68,15 +68,20 @@ def review():
     findings = json.loads(answer)['findings']
     if not isinstance(findings, list) or len(findings) > 3:
         raise ValueError('Invalid finding list')
-    for finding in findings:
-        for key in ('title', 'behavior', 'before', 'after'):
-            if not isinstance(finding[key], str) or not finding[key].strip():
-                raise ValueError(f'Invalid {key}')
+    accepted = []
+    for index, finding in enumerate(findings, start=1):
+        if not isinstance(finding, dict) or not all(
+                isinstance(finding.get(key), str) and finding[key].strip()
+                for key in ('title', 'behavior', 'before', 'after')):
+            print(f'::warning::Skipping finding {index}: missing or empty text field.')
+            continue
         if (finding['before'] not in source or path.read_text().count(finding['before']) != 1
                 or finding['before'] == finding['after'] or '\n' in finding['title']):
-            raise ValueError('Ambiguous or ineffective edit')
-    OUTPUT.write_text(json.dumps({'path': str(path), 'findings': findings}))
-    print(f'{len(findings)} finding(s)')
+            print(f'::warning::Skipping finding {index}: edit is ambiguous, ineffective or has an invalid title.')
+            continue
+        accepted.append(finding)
+    OUTPUT.write_text(json.dumps({'path': str(path), 'findings': accepted}))
+    print(f'{len(accepted)} publishable finding(s) out of {len(findings)} proposed')
 
 
 def publish_finding(path, finding, base):
