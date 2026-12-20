@@ -127,7 +127,7 @@ class AppUpdater(private val context: Context) {
                         if (automatic && (!mutable.value.automatic || !unmetered())) throw IOException("Automatic download paused; reconnect to Wi-Fi or tap Download")
                         val count = input.read(buffer); if (count < 0) break
                         copied += count; require(copied <= update.artifact.size) { "APK exceeds its declared size" }; output.write(buffer, 0, count)
-                        if (System.currentTimeMillis() - lastReport > 250) { lastReport = System.currentTimeMillis(); publish("downloading", "Downloading update…", update, copied.toFloat() / update.artifact.size) }
+                        if (System.currentTimeMillis() - lastReport > 250) { lastReport = System.currentTimeMillis(); publish("downloading", "Downloading update…", update, copied * 100f / update.artifact.size) }
                     }
                     output.fd.sync(); require(copied == update.artifact.size) { "APK download was interrupted" }
                 } }
