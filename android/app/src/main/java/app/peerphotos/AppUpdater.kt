@@ -161,7 +161,7 @@ class AppUpdater(private val context: Context) {
         @Suppress("DEPRECATION") fun packageFlags() = (if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES) or PackageManager.GET_META_DATA
         fun installedIdentity(context: Context): AppIdentity = identity(context.packageManager.getPackageInfo(context.packageName, packageFlags()))
         @Suppress("DEPRECATION") fun identity(info: PackageInfo): AppIdentity {
-            val signatures = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures
+            val signatures = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners ?: info.signatures else info.signatures
             return AppIdentity(requireNotNull(info.packageName), if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong(), info.applicationInfo?.metaData?.getInt(BUILD_METADATA, 0)?.toLong() ?: 0,
                 signatures.orEmpty().map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).hex() }.toSet(), info.applicationInfo?.minSdkVersion ?: 26)
         }
