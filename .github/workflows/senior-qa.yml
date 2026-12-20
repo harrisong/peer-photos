@@ -1,0 +1,33 @@
+name: Senior QA
+on:
+  schedule:
+    - cron: '13 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: hourly-senior-qa
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  models: read
+
+jobs:
+  qa:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Review application behavior
+        env:
+          MODELS_TOKEN: ${{ github.token }}
+        run: python3 tools/senior-qa.py review
+      - name: Publish findings and reconcile builds
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ secrets.SENIOR_QA_TOKEN }}
+        run: python3 tools/senior-qa.py publish
