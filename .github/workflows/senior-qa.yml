@@ -10,7 +10,6 @@ concurrency:
 
 permissions:
   contents: read
-  models: read
 
 jobs:
   qa:
@@ -24,7 +23,7 @@ jobs:
           persist-credentials: false
       - name: Review application behavior
         env:
-          MODELS_TOKEN: ${{ github.token }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         run: python3 tools/senior-qa.py review
       - name: Publish findings and reconcile builds
         if: ${{ !cancelled() }}

@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -27,6 +28,9 @@ def api(path, *args):
 
 
 def review():
+    key = os.environ.get('GROQ_API_KEY')
+    if not key:
+        sys.exit('Configure the GROQ_API_KEY Actions secret using a Groq Free Plan account.')
     paths = [Path(p) for p in run('git', 'ls-files').splitlines()
              if p.startswith(ROOTS) and Path(p).suffix in EXTENSIONS
              and not Path(p).is_symlink()]
@@ -42,16 +46,24 @@ def review():
               'Return JSON {"findings": []} or up to three independent findings, each with string '
               'fields title, behavior (trigger, actual and expected result), before (unique exact '
               'source substring), after (minimal replacement). Never alter build or test controls.')
-    payload = {'model': 'openai/gpt-4.1', 'messages': [
+    payload = {'model': 'openai/gpt-oss-120b', 'messages': [
         {'role': 'system', 'content': prompt},
         {'role': 'user', 'content': json.dumps({'path': str(path), 'source': source})}],
-        'response_format': {'type': 'json_object'}, 'temperature': 0, 'max_tokens': 3000}
-    request = urllib.request.Request('https://models.github.ai/inference/chat/completions',
+        'response_format': {'type': 'json_object'}, 'temperature': 0, 'max_completion_tokens': 3000}
+    request = urllib.request.Request('https://api.groq.com/openai/v1/chat/completions',
                                      data=json.dumps(payload).encode(), headers={
-                                         'Authorization': 'Bearer ' + os.environ['MODELS_TOKEN'],
+                                         'Authorization': 'Bearer ' + key,
                                          'Content-Type': 'application/json'})
-    with urllib.request.urlopen(request, timeout=120) as response:
-        answer = json.load(response)['choices'][0]['message']['content']
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            answer = json.load(response)['choices'][0]['message']['content']
+    except urllib.error.HTTPError as error:
+        if error.code == 429:
+            print('::warning::Groq rate limit reached; skipping this review until the next scheduled run.')
+            return
+        if error.code in (401, 403):
+            sys.exit(f'Groq denied access (HTTP {error.code}); check GROQ_API_KEY and model access.')
+        raise
     findings = json.loads(answer)['findings']
     if not isinstance(findings, list) or len(findings) > 3:
         raise ValueError('Invalid finding list')
