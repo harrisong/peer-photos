@@ -153,7 +153,7 @@ class AppUpdater(private val context: Context) {
     suspend fun installationIntent(): Intent = withContext(Dispatchers.IO) {
         mutex.withLock {
             check(supported); val update = requireNotNull(mutable.value.update) { "Download an update first" }; val file = verifyFile(update)
-            Intent(Intent.ACTION_VIEW).setDataAndType(FileProvider.getUriForFile(context, "${context.packageName}.files", file), "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            Intent(Intent.ACTION_VIEW).setDataAndType(FileProvider.getUriForFile(context, "${context.packageName}.files", file), "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
     }
     companion object {
