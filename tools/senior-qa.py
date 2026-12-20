@@ -53,6 +53,7 @@ def review():
     request = urllib.request.Request('https://api.groq.com/openai/v1/chat/completions',
                                      data=json.dumps(payload).encode(), headers={
                                          'Authorization': 'Bearer ' + key,
+                                         'User-Agent': 'peer-photos-senior-qa/1.0',
                                          'Content-Type': 'application/json'})
     try:
         with urllib.request.urlopen(request, timeout=120) as response:
