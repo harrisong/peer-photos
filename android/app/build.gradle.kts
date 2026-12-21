@@ -89,6 +89,7 @@ dependencies {
     implementation("io.github.webrtc-sdk:android:150.7871.10")
     implementation("org.maplibre.gl:android-sdk:12.3.1")
     implementation("com.google.zxing:core:3.5.3")
+    testImplementation("junit:junit:4.13.2")
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
