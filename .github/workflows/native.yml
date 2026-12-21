@@ -23,6 +23,8 @@ jobs:
           cache-dependency-path: relay/package-lock.json
       - run: npm --prefix relay ci
       - run: npm --prefix relay test
+      - name: Verify Senior QA publication rules
+        run: python3 -m unittest discover -s tools -p 'test_senior_qa.py'
   android:
     runs-on: ubuntu-latest
     steps:
@@ -54,7 +56,7 @@ jobs:
             exit 1
           fi
       - name: Build and check both Android APKs
-        run: ./gradlew :core:test :android:app:assembleDebug :android:app:lintDebug :android:app:assembleSyncTest :android:app:lintSyncTest :android:app:assembleRelease :android:app:lintRelease
+        run: ./gradlew :core:test :android:app:testDebugUnitTest :android:app:assembleDebug :android:app:lintDebug :android:app:assembleSyncTest :android:app:lintSyncTest :android:app:assembleRelease :android:app:lintRelease
       - name: Retain unsigned source-build output for F-Droid verification
         if: github.event_name != 'schedule'
         uses: actions/upload-artifact@v4
