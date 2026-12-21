@@ -23,9 +23,9 @@ class InsightsAndTrysteroTest {
         try {
             instrumentation.context.assets.open("face-gps.jpg").use { input -> file.outputStream().use(input::copyTo) }
             SemanticTagger(context).use { tagger ->
-                val tags = tagger.analyze(file, analyzeImage(file).location)
-                assertTrue(tags.objects.contains("person")); assertTrue(tags.nearbyCity.orEmpty().startsWith("San Francisco,"))
-                assertNull(tagger.analyze(file, GeoPoint(0.0, 0.0)).nearbyCity)
+                assertTrue(tagger.nearbyCity(requireNotNull(analyzeImage(file).location)).orEmpty().startsWith("San Francisco,"))
+                assertNull(tagger.nearbyCity(GeoPoint(0.0, 0.0)))
+                assertTrue(tagger.analyze(file).objects.contains("person"))
             }
         } finally { file.delete() }
     }

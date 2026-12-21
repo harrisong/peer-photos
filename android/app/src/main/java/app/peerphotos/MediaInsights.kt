@@ -11,6 +11,9 @@ import app.peerphotos.core.*
 import java.io.File
 import kotlinx.coroutines.*
 
+// Version 2 records the offline city lookup, including when no city was in range.
+private const val CITY_LOOKUP_VERSION = 2
+
 /** One bounded on-device analysis at a time; originals and shared metadata are untouched. */
 class InsightIndexer(private val context: Context, private val library: Library, private val recognizer: FaceRecognizer) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -27,9 +30,12 @@ class InsightIndexer(private val context: Context, private val library: Library,
                         ensureActive()
                         if (photo.info.isVideo || photo.trashedAt != null || !library.hasPhoto(photo.info.id)) continue
                         try {
-                            if (photo.insights == null) {
-                                val insights = analyzeImage(library.original(photo.info.id))
-                                library.changePhoto(photo.info.id) { current -> if (current.insights == null) current.copy(insights = insights) else current }
+                            val previous = photo.insights
+                            if (previous == null || (previous.version < CITY_LOOKUP_VERSION && previous.location != null)) {
+                                val insights = previous ?: analyzeImage(library.original(photo.info.id))
+                                val city = insights.location?.takeIf { it.valid() }?.let { photo.semanticTags?.nearbyCity ?: tagger.nearbyCity(it) }
+                                val indexed = insights.copy(version = CITY_LOOKUP_VERSION, nearbyCity = city)
+                                library.changePhoto(photo.info.id) { current -> if (current.insights == previous) current.copy(insights = indexed) else current }
                             }
                             val current = library.state.value.photos[photo.info.id] ?: continue
                             if (current.insights?.faces?.isNotEmpty() == true && current.faceIndex == null) library.prepareFaces(photo.info.id)
@@ -46,7 +52,7 @@ class InsightIndexer(private val context: Context, private val library: Library,
                             }
                             if (current.semanticTags == null && photo.info.id !in failedTags) {
                                 try {
-                                    val tags = tagger.analyze(library.thumbnail(photo.info.id), current.insights?.location)
+                                    val tags = tagger.analyze(library.thumbnail(photo.info.id))
                                     ensureActive(); library.changePhoto(photo.info.id) { if (it.semanticTags == null && it.trashedAt == null) it.copy(semanticTags = tags) else it }
                                 } catch (e: Exception) { ensureActive(); failedTags.add(photo.info.id) }
                             }

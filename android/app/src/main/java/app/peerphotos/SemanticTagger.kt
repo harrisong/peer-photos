@@ -22,7 +22,7 @@ internal class SemanticTagger(private val context: Context) : Closeable {
             City(parts[0].toDouble(), parts[1].toDouble(), parts[2], parts[3])
         }.groupBy { floor(it.lat).toInt() } }
     }
-    private fun nearbyCity(point: GeoPoint): String? {
+    fun nearbyCity(point: GeoPoint): String? {
         val band = floor(point.latitude).toInt(); val result = FloatArray(1)
         var nearest = 25000f; var match: City? = null
         for (key in band - 1..band + 1) for (city in cities[key].orEmpty()) {
@@ -31,7 +31,7 @@ internal class SemanticTagger(private val context: Context) : Closeable {
         }
         return match?.let { "${it.name}, ${Locale.Builder().setRegion(it.country).build().displayCountry}" }
     }
-    fun analyze(file: File, point: GeoPoint?): SemanticTags {
+    fun analyze(file: File): SemanticTags {
         val model = detector ?: ObjectDetector.createFromOptions(context, ObjectDetector.ObjectDetectorOptions.builder()
             .setBaseOptions(BaseOptions.builder().setModelAssetPath("objects.tflite").build())
             .setScoreThreshold(0.45f).setMaxResults(12).build()).also { detector = it }
@@ -42,7 +42,7 @@ internal class SemanticTagger(private val context: Context) : Closeable {
             val image = BitmapImageBuilder(bitmap).build()
             try {
                 val labels = model.detect(image).detections().flatMap { it.categories() }.map { it.categoryName() }.filter { it.isNotBlank() && it != "???" }.distinct()
-                return SemanticTags(labels, point?.let(::nearbyCity))
+                return SemanticTags(labels)
             } finally { image.close() }
         } finally { if (!bitmap.isRecycled) bitmap.recycle() }
     }

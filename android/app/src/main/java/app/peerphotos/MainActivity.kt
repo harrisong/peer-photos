@@ -239,7 +239,7 @@ private val appTypography = Typography().let { defaults ->
                 val place = photo.insights?.location?.takeIf { catalog.placeNames.isNotEmpty() }?.let { catalog.placeNames[placeKey(it, catalog.placeNames)] }
                 val people = photo.faceIndex?.faces.orEmpty().mapNotNull { catalog.people[it.personId]?.name }
                 searchText(listOfNotNull(photo.info.fileName, photo.info.caption, dates.format(Date(photo.info.takenAt)), searchDay(photo.info.takenAt),
-                    if (photo.info.isVideo) "video" else "photo image", place, photo.semanticTags?.nearbyCity, photo.semanticTags?.objects?.joinToString(" "), albumsByPhoto[id]?.joinToString(" "), people.joinToString(" ")).joinToString(" "))
+                    if (photo.info.isVideo) "video" else "photo image", place, photo.nearbyCity, photo.semanticTags?.objects?.joinToString(" "), albumsByPhoto[id]?.joinToString(" "), people.joinToString(" ")).joinToString(" "))
             }
         }
     }
@@ -636,7 +636,7 @@ private fun albumSyncLabel(status: String?): String {
                 Text(if (photo.copies.isEmpty()) "Only on this device" else "${photo.copies.size + 1} copies seen at last sync", Modifier.align(Alignment.CenterHorizontally).padding(8.dp), style = MaterialTheme.typography.labelMedium)
                 FacePeopleStrip(photo, catalog, library)
                 if (!photo.info.isVideo) Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                    if (photo.insights?.location != null) TextButton(onClick = { mapping = true }) { Text("View location") }
+                    if (photo.insights?.location != null) TextButton(onClick = { mapping = true }) { Text(photo.placeName(catalog.placeNames) ?: "View location") }
                 }
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                     IconButton(onClick = { share(photo) }) { Icon(Icons.Outlined.Share, "Share or save photo") }
@@ -668,8 +668,8 @@ private fun albumSyncLabel(status: String?): String {
             Text(photo.info.fileName); Text("${photo.info.width} × ${photo.info.height} · ${formatBytes(photo.info.size.toLong())}")
             photo.semanticTags?.let { tags ->
                 if (tags.objects.isNotEmpty()) Text("Objects: ${tags.objects.joinToString()}")
-                tags.nearbyCity?.let { Text("Near $it") }
             }
+            photo.placeName(catalog.placeNames)?.let { Text("Location: $it") }
             Text("Original stored locally. ${photo.copies.size} other copies last seen.")
             Text(photo.insights?.location?.let { "GPS: %.6f, %.6f".format(it.latitude, it.longitude) } ?: "No GPS metadata")
             if (photo.insights?.error != null) TextButton(onClick = { work { library.changePhoto(photo.info.id) { it.copy(insights = null) } }; info = false }) { Text("Retry face analysis") }

@@ -49,6 +49,13 @@ internal fun placeKey(point: GeoPoint, names: Map<String, String>): String {
     return key
 }
 
+internal val Photo.nearbyCity: String? get() = insights?.nearbyCity ?: semanticTags?.nearbyCity
+
+internal fun Photo.placeName(names: Map<String, String>): String? {
+    val custom = insights?.location?.takeIf { names.isNotEmpty() }?.let { names[placeKey(it, names)] }
+    return custom ?: nearbyCity
+}
+
 @Composable fun PlaceGroups(photos: List<Photo>, library: Library, open: (String, List<String>) -> Unit, create: (Set<String>) -> Unit) {
     val catalog by library.state.collectAsState()
     val names = catalog.placeNames
@@ -79,7 +86,7 @@ internal fun placeKey(point: GeoPoint, names: Map<String, String>): String {
         var draft by remember(selected) { mutableStateOf("") }
         var failure by remember(selected) { mutableStateOf<String?>(null) }
         Row {
-            Text(name ?: group.first().semanticTags?.nearbyCity ?: key.replace(",", ", "), Modifier.weight(1f).padding(12.dp), style = MaterialTheme.typography.titleMedium)
+            Text(name ?: group.first().nearbyCity ?: key.replace(",", ", "), Modifier.weight(1f).padding(12.dp), style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = { draft = name.orEmpty(); failure = null; editing = true }) { Text(if (name == null) "Name place" else "Rename place") }
         }
         if (editing) AlertDialog(onDismissRequest = { editing = false }, title = { Text("Name place") }, text = {
@@ -105,7 +112,7 @@ internal fun placeKey(point: GeoPoint, names: Map<String, String>): String {
         val cover = place.first(); val point = cover.insights!!.location!!
         ListItem(modifier = Modifier.clickable { selected = cover.info.id },
             leadingContent = { AsyncImage(library.thumbnail(cover.info.id), null, Modifier.size(64.dp), contentScale = ContentScale.Crop) },
-            headlineContent = { Text(names[placeKey(point, names)] ?: cover.semanticTags?.nearbyCity ?: "%.3f, %.3f".format(point.latitude, point.longitude)) },
+            headlineContent = { Text(cover.placeName(names) ?: "%.3f, %.3f".format(point.latitude, point.longitude)) },
             supportingContent = { Text("${DateFormat.getDateInstance().format(Date(cover.info.takenAt))} · ${place.size} photos") })
     } }
 }
@@ -130,13 +137,13 @@ internal fun placeKey(point: GeoPoint, names: Map<String, String>): String {
         owner.lifecycle.addObserver(observer)
         onDispose { active = false; owner.lifecycle.removeObserver(observer); view.onPause(); view.onStop(); view.onDestroy() }
     }
-    val signature = located.joinToString { "${it.info.id}:${it.insights?.location}" }
+    val signature = located.joinToString { "${it.info.id}:${it.insights?.location}:${it.nearbyCity}" }
     LaunchedEffect(map, ready, signature, names) {
         val value = map ?: return@LaunchedEffect; if (!ready) return@LaunchedEffect
         value.clear(); markerPhotos.clear()
         val points = located.map { photo ->
             val location = photo.insights!!.location!!; val point = LatLng(location.latitude, location.longitude)
-            val marker = value.addMarker(MarkerOptions().position(point).title(names[placeKey(location, names)] ?: photo.semanticTags?.nearbyCity ?: photo.info.fileName).snippet("%.6f, %.6f".format(location.latitude, location.longitude)))
+            val marker = value.addMarker(MarkerOptions().position(point).title(photo.placeName(names) ?: photo.info.fileName).snippet("%.6f, %.6f".format(location.latitude, location.longitude)))
             markerPhotos[marker.id] = photo.info.id; point
         }
         if (points.size == 1) value.moveCamera(CameraUpdateFactory.newLatLngZoom(points.first(), 13.0))
@@ -147,7 +154,12 @@ internal fun placeKey(point: GeoPoint, names: Map<String, String>): String {
         AndroidView(factory = { view }, modifier = Modifier.fillMaxWidth().weight(1f))
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 200.dp)) { items(located, key = { it.info.id }) { photo ->
             val location = photo.insights!!.location!!
-            ListItem(modifier = Modifier.clickable { open(photo.info.id) }, headlineContent = { Text(photo.info.fileName) }, supportingContent = { Text("%.6f, %.6f".format(location.latitude, location.longitude) + (location.altitude?.let { " · %.0f m".format(it) } ?: "")) })
+            ListItem(modifier = Modifier.clickable { open(photo.info.id) }, headlineContent = { Text(photo.info.fileName) }, supportingContent = {
+                Column {
+                    photo.placeName(names)?.let { Text(it) }
+                    Text("%.6f, %.6f".format(location.latitude, location.longitude) + (location.altitude?.let { " · %.0f m".format(it) } ?: ""))
+                }
+            })
         } }
     }
 }
