@@ -49,7 +49,11 @@ class SeniorQaTests(unittest.TestCase):
         run = qa.run
         def hosted_run(*args):
             if args[:3] == ('gh', 'pr', 'create'):
-                self.assertIn(str(self.test_path), args[args.index('--body') + 1])
+                self.assertIn('--draft', args)
+                body = args[args.index('--body') + 1]
+                self.assertIn(str(self.test_path), body)
+                self.assertIn(f'git restore --source={base} -- {self.source}', body)
+                self.assertIn(f'git restore -- {self.source}', body)
                 return 'fixture PR'
             return run(*args)
         with patch.object(qa, 'api', return_value=[]), patch.object(qa, 'run', side_effect=hosted_run):
@@ -80,6 +84,27 @@ class SeniorQaTests(unittest.TestCase):
                       [fix, test, dict(fix, filename='.github/workflows/native.yml')]):
             with self.subTest(files=files):
                 self.assertIsNone(qa.source_with_test(files))
+
+    def test_green_builds_alone_do_not_authorize_merge(self):
+        sha, base = 'a' * 40, 'b' * 40
+        branch = qa.PREFIX + 'example'
+        pr = {'number': 3, 'draft': False, 'head': {'ref': branch, 'sha': sha, 'repo': {'full_name': qa.REPO}},
+              'base': {'ref': 'main'}, 'user': {'login': 'bot'}, 'body': f'<!-- senior-qa-head: {sha} -->'}
+        green = {'head_branch': branch, 'conclusion': 'success', 'id': 4,
+                 'pull_requests': [{'number': 3, 'base': {'sha': base}}]}
+        responses = {'pulls/3/files': [{'filename': 'ios/PeerPhotos/Library.swift', 'status': 'modified'},
+                                       {'filename': 'ios/PeerPhotosTests/LibraryTests.swift', 'status': 'added'}],
+                     'git/ref/heads/main': {'object': {'sha': base}}, f'compare/{base}...{sha}': {'behind_by': 0},
+                     f'actions/workflows/native.yml/runs?event=pull_request&head_sha={sha}': {'workflow_runs': [green]},
+                     'actions/runs/4/jobs': {'jobs': [{'name': j, 'conclusion': 'success'} for j in
+                                                      ('android', 'ios', 'relay', 'Android WebRTC integration')]}}
+        for decision in ('', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED', 'APPROVED'):
+            state = json.dumps({'mergeStateStatus': 'CLEAN', 'reviewDecision': decision})
+            with self.subTest(decision=decision), patch.object(qa, 'api', side_effect=responses.__getitem__), \
+                 patch.object(qa, 'run', return_value=state) as run:
+                qa.reconcile(pr, 'bot')
+                merged = any(call.args[:3] == ('gh', 'pr', 'merge') for call in run.call_args_list)
+                self.assertEqual(merged, decision == 'APPROVED')
 
     def test_known_runner_formats_are_accepted_for_each_reviewed_component(self):
         root = Path(qa.__file__).resolve().parents[1]

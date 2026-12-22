@@ -106,7 +106,9 @@ def review():
               'following its naming and framework conventions. Exercise the production behavior, assert the '
               'expected result, and make the test fail before the fix and pass after it. Do not duplicate '
               'the implementation in the test, skip tests, change existing tests or alter build controls. '
-              'Omit findings you cannot cover with such a test.')
+              'Do not infer a compile error from unfamiliar API syntax. If old and new code could '
+              'produce the same observable result, omit the finding. Omit findings you cannot cover '
+              'with such a test.')
     context = {'path': str(path), 'source': source, 'test_examples': examples,
                'allowed_new_test_files': [f'{s.directory}/<name>{s.suffix}' for s in SUITES[path.parts[0]]]}
     payload = {'model': 'openai/gpt-oss-120b', 'messages': [
@@ -184,9 +186,17 @@ def publish_finding(path, finding, base):
         head = run('git', 'rev-parse', 'FETCH_HEAD')
     else:
         run('git', 'push', 'origin', f'HEAD:refs/heads/{branch}')
-    body = f"{finding['behavior']}\n\nSource: `{path}`. Regression test: `{test_path}`. PR tests pending.\n\n<!-- senior-qa-head: {head} -->"
+    body = (f"**Proposed behavior change (unverified)**\n\n{finding['behavior']}\n\n"
+            f"**Regression test:** `{test_path}`\n\n"
+            "Before marking this draft ready, check in a disposable checkout:\n\n"
+            f"1. Check out `{head}`. Run the new test and confirm it is discovered and passes.\n"
+            f"2. Run `git restore --source={base} -- {path}`. Rerun the same test; confirm it fails "
+            "on the claimed behavior, not a setup error.\n"
+            f"3. Run `git restore -- {path}` to restore the fix. Record the command and both results. "
+            "If both versions pass, the test does not demonstrate this fix is needed.\n\n"
+            f"<!-- senior-qa-head: {head} -->")
     print(run('gh', 'pr', 'create', '--repo', REPO, '--base', 'main', '--head', branch,
-              '--title', title, '--body', body))
+              '--draft', '--title', title, '--body', body))
 
 
 def source_with_test(files):
@@ -239,7 +249,7 @@ def reconcile(pr, login):
             return
     state = json.loads(run('gh', 'pr', 'view', str(number), '--repo', REPO,
                            '--json', 'mergeStateStatus,reviewDecision'))
-    if state['mergeStateStatus'] != 'CLEAN' or state['reviewDecision'] in ('CHANGES_REQUESTED', 'REVIEW_REQUIRED'):
+    if state['mergeStateStatus'] != 'CLEAN' or state['reviewDecision'] != 'APPROVED':
         return
     if api('git/ref/heads/main')['object']['sha'] == main:
         run('gh', 'pr', 'merge', str(number), '--repo', REPO, '--squash', '--match-head-commit', sha)
