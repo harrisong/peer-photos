@@ -24,7 +24,16 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-data class UpdateState(val phase: String = "idle", val message: String = "Updates are checked automatically.", val update: AppUpdate? = null, val progress: Float = 0f, val automatic: Boolean = true)
+data class UpdateState(
+    val phase: String = "idle",
+    val message: String = "Updates are checked automatically.",
+    val update: AppUpdate? = null,
+    val downloadedBytes: Long = 0,
+    val automatic: Boolean = true,
+) {
+    // Compose's determinate progress indicator uses 1.0 for a complete download.
+    val progress: Float get() = update?.let { downloadedBytes.toFloat() / it.artifact.size } ?: 0f
+}
 
 class AppUpdater(private val context: Context) {
     val supported = BuildConfig.GITHUB_UPDATES
@@ -47,7 +56,9 @@ class AppUpdater(private val context: Context) {
     fun onForeground() { if (supported) scope.launch { checkForUpdates(false) } }
     fun checkNow() { if (supported) scope.launch { checkForUpdates(true) } }
     fun downloadNow() { if (supported) scope.launch { mutex.withLock { mutable.value.update?.let { download(it, false) } } } }
-    private fun publish(phase: String, message: String, update: AppUpdate? = mutable.value.update, progress: Float = 0f) { mutable.value = UpdateState(phase, message, update, progress, preferences.getBoolean("automatic", true)) }
+    private fun publish(phase: String, message: String, update: AppUpdate? = mutable.value.update, downloadedBytes: Long = 0) {
+        mutable.value = UpdateState(phase, message, update, downloadedBytes, preferences.getBoolean("automatic", true))
+    }
     private fun internet(): Boolean {
         val manager = context.getSystemService(ConnectivityManager::class.java)
         val capabilities = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
@@ -127,7 +138,7 @@ class AppUpdater(private val context: Context) {
                         if (automatic && (!mutable.value.automatic || !unmetered())) throw IOException("Automatic download paused; reconnect to Wi-Fi or tap Download")
                         val count = input.read(buffer); if (count < 0) break
                         copied += count; require(copied <= update.artifact.size) { "APK exceeds its declared size" }; output.write(buffer, 0, count)
-                        if (System.currentTimeMillis() - lastReport > 250) { lastReport = System.currentTimeMillis(); publish("downloading", "Downloading update…", update, copied * 100f / update.artifact.size) }
+                        if (System.currentTimeMillis() - lastReport > 250) { lastReport = System.currentTimeMillis(); publish("downloading", "Downloading update…", update, downloadedBytes = copied) }
                     }
                     output.fd.sync(); require(copied == update.artifact.size) { "APK download was interrupted" }
                 } }

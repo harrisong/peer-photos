@@ -4,6 +4,10 @@ GitHub Actions runs the native and web suites on the default branch at **02:17 U
 
 At **05:17 UTC** the project's `PeerPhotos nightly bug agent` OpenCode automation reviews the results and investigates one potential regression. GitHub runs the tests independently; the repair step needs the OpenCode service and its authenticated GitHub CLI on the automation host. Pause the named automation to stop repair attempts; remove the two workflow `schedule` entries to stop nightly testing.
 
+## Reviewing hourly Senior QA drafts
+
+The hourly `senior-qa.yml` workflow is separate from the nightly repair agent. Its findings are hypotheses. A green PR build alone does not show the original code was wrong. Each draft includes the new test path and commands to swap just the product file back to the exact base revision, leaving the test in place. Use a disposable checkout. Record the test name, command, expected assertion failure on the base, and passing result with the fix. If both pass, ask for a distinguishing test or close the draft. Mark ready only after checking the evidence; the hourly reconciler also requires GitHub to report an approved review before it can merge.
+
 ## Repair agent runbook
 
 1. Fetch `origin/main` in the `harrisong/peer-photos` repository. Work only in a new temporary git worktree based on that SHA; leave the developer's checkout alone. Check open PRs and recent closed `bugbot/` PRs first. Don't duplicate an existing fix or resubmit a rejected one without new evidence.
