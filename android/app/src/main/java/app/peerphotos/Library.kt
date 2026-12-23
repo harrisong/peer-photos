@@ -58,7 +58,7 @@ class Library(private val context: Context, storageDirectory: File = File(contex
     fun original(id: String): File { requireHash(id); return File(directory, "$id.original") }
     fun thumbnail(id: String): File { requireHash(id); return File(directory, "$id.jpg").takeIf { it.exists() } ?: original(id) }
     override fun album(id: String) = state.value.albums[id]
-    override fun hasPhoto(id: String) = state.value.photos.containsKey(id) && original(id).exists()
+    override fun hasPhoto(id: String) = state.value.photos.containsKey(id) && (original(id).exists() || File(directory, "$id.jpg").exists())
     override fun hasSharedPhoto(albumId: String, id: String) = albumId in state.value.photos[id]?.sharedWith.orEmpty() && hasPhoto(id)
     override fun readPhoto(id: String): ByteArray = original(id).readBytes()
     override fun inventory(albumId: String): Inventory {
