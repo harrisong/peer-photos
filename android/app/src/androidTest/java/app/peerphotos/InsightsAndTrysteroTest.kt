@@ -12,6 +12,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
@@ -41,6 +42,21 @@ class InsightsAndTrysteroTest {
                 else { assertEquals(37.7749, point.latitude, 0.000001); assertEquals(-122.4194, point.longitude, 0.000001); assertTrue("$name should contain a detected face", result.faces.isNotEmpty()); assertTrue(result.faces.all { it.valid() }) }
             }
         } finally { directory.deleteRecursively() }
+    }
+    @Test fun trysteroRuntimeKeepsListenersAttachedAfterRapidCloseAndResume() {
+        val runtime = TrysteroRuntime(context)
+        val events = LinkedBlockingQueue<JsonObject>()
+        try {
+            runtime.attach("old-listener", {})
+            runtime.close()
+            runtime.resume()
+            runtime.attach("bad id", { events.add(it) })
+            runtime.command(buildJsonObject { put("type", "open"); put("id", "bad id") })
+            val event = events.poll(30, TimeUnit.SECONDS)
+            assertNotNull("New listener was dropped by stale runtime cleanup", event)
+            assertEquals("error", event!!["type"]?.jsonPrimitive?.content)
+            assertEquals("bad id", event["id"]?.jsonPrimitive?.content)
+        } finally { runtime.close() }
     }
     @Test fun bundledTrysteroRuntimesTransferOriginalsThroughTheNativePeerProtocol() {
         val server = MockWebServer(); val clients = mutableMapOf<WebSocket, MutableSet<String>>(); val lock = Any()

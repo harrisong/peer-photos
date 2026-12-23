@@ -19,6 +19,11 @@ export class TrysteroTransport {
   private peer?: string; private session?: string; private self = '';
   private offered = false; private closed = false; private connected = false;
   private failure?: Error;
+  private selfReadyResolve!: () => void;
+  private selfReady = new Promise<void>(resolve => { this.selfReadyResolve = resolve; });
+  private stoppedResolve!: () => void;
+  private stopped = new Promise<void>(resolve => { this.stoppedResolve = resolve; });
+  private departed = new Set<string>();
   private readyResolve!: (caller: boolean) => void; private readyReject!: (error: Error) => void;
   private ready = new Promise<boolean>((resolve, reject) => { this.readyResolve = resolve; this.readyReject = reject; });
   private queue: Uint8Array[] = []; private queued = 0; private offset = 0;
@@ -49,14 +54,14 @@ export class TrysteroTransport {
     this.controls.onMessage((message, { peerId }) => { void this.control(peerId, message).catch(error => this.fail(error)); });
     this.data.onReceive(({ byteLength, peerId, metadata }) => byteLength > 0 && byteLength <= maximumChunk && peerId === this.peer && metadata === this.session && this.connected && !this.closed && !this.failure);
     this.data.onMessage((bytes, { peerId, metadata }) => {
-      if (peerId !== this.peer || metadata !== this.session || !this.connected || this.closed) return;
+      if (peerId !== this.peer || metadata !== this.session || !this.connected || this.closed || this.failure) return;
       if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > maximumChunk) return this.fail(new Error('Invalid Trystero data'));
       if (this.incoming) { this.incoming(bytes); return; }
       if (this.queued + bytes.length > maximumQueue) return this.fail(new Error('Peer exceeded the receive buffer limit'));
       this.queue.push(bytes); this.queued += bytes.length; this.wake?.();
     });
-    room.onPeerJoin(({ peerId }) => { this.progress('Trystero peer connected; preparing album sync'); void this.offer(peerId).catch(error => this.fail(error)); });
-    room.onPeerLeave(({ peerId }) => { if (peerId === this.peer) this.fail(new Error('The other device disconnected')); });
+    room.onPeerJoin(({ peerId }) => { this.departed.delete(peerId); this.progress('Trystero peer connected; preparing album sync'); void this.offer(peerId).catch(error => this.fail(error)); });
+    room.onPeerLeave(({ peerId }) => { this.departed.add(peerId); if (peerId === this.peer) this.fail(new Error('The other device disconnected')); });
     room.onError(error => {
       if (error.code === 'identity-failed' || (error.code === 'relay-failed' && !this.connected)) this.fail(new Error(error.message));
       else if (!this.connected && ['peer-connect-failed', 'handshake-failed'].includes(error.code)) {
@@ -65,7 +70,13 @@ export class TrysteroTransport {
       }
     });
     this.after(330000, () => { if (!this.connected) this.fail(new Error('No album member is available yet. Keep the other app open.')); });
-    this.self = (await room.getSelf()).peerId;
+    const selfId = await Promise.race([
+      room.getSelf().then(value => value.peerId),
+      this.stopped.then(() => undefined),
+    ]);
+    if (selfId === undefined || this.closed || this.failure) throw this.failure ?? new Error('Sync cancelled');
+    this.self = selfId;
+    this.selfReadyResolve();
     this.progress(config.localOnly ? 'Waiting for an album member on local Wi-Fi' : 'Waiting for an album member through Trystero');
     for (const peerId of Object.keys(room.getPeers())) void this.offer(peerId).catch(error => this.fail(error));
     return this.ready;
@@ -74,22 +85,34 @@ export class TrysteroTransport {
     const timer = setTimeout(() => { this.timers.delete(timer); if (!this.closed) action(); }, ms); this.timers.add(timer); return timer;
   }
   private async offer(peer: string): Promise<void> {
-    if (this.closed || !this.self || this.self >= peer || this.offered) return;
+    if (this.closed || this.failure || !this.self || this.self >= peer || this.offered) return;
     this.offered = true;
     if (!await this.reserve()) throw new Error('Another album is syncing; queued for retry');
-    if (this.closed) return;
+    if (this.closed || this.failure) return;
+    if (this.departed.has(peer)) throw new Error('The other device disconnected');
     this.peer = peer; this.session = crypto.randomUUID();
     await this.sendControl('offer');
     this.after(15000, () => { if (!this.connected) this.fail(new Error('The other device did not accept this sync')); });
   }
+  private async sendBusy(peer: string, session: string): Promise<void> {
+    if (this.closed || this.failure || !this.controls) return;
+    await this.controls.send({ type: 'busy', session, deviceId: this.options.deviceId }, { target: peer });
+  }
   private async control(peer: string, message: Control): Promise<void> {
-    if (this.closed || !message || !['offer', 'accept', 'busy', 'finish', 'finished'].includes(message.type) ||
+    if (this.closed || this.failure || !message || !['offer', 'accept', 'busy', 'finish', 'finished'].includes(message.type) ||
       !/^[a-f0-9-]{36}$/.test(message.session) || !/^[a-zA-Z0-9_-]{8,80}$/.test(message.deviceId) || message.deviceId === this.options.deviceId) return;
     if (message.type === 'offer') {
-      if (this.offered || !this.self || peer >= this.self) { await this.controls!.send({ ...message, type: 'busy', deviceId: this.options.deviceId }, { target: peer }); return; }
+      if (!this.self) await this.selfReady;
+      if (this.closed || this.failure) return;
+      if (this.departed.has(peer)) return;
+      if (this.offered || !this.self || peer >= this.self) { await this.sendBusy(peer, message.session); return; }
       this.offered = true;
-      if (!await this.reserve()) { await this.controls!.send({ ...message, type: 'busy', deviceId: this.options.deviceId }, { target: peer }); throw new Error('Another album is syncing; queued for retry'); }
-      if (this.closed) return;
+      if (!await this.reserve()) {
+        if (!this.closed && !this.failure) await this.sendBusy(peer, message.session);
+        throw new Error('Another album is syncing; queued for retry');
+      }
+      if (this.closed || this.failure) return;
+      if (this.departed.has(peer)) throw new Error('The other device disconnected');
       this.peer = peer; this.session = message.session; this.connected = true;
       await this.sendControl('accept'); this.readyResolve(false); return;
     }
@@ -132,7 +155,9 @@ export class TrysteroTransport {
   }
   private fail(error: unknown): void {
     const first = !this.failure;
-    this.failure ??= error instanceof Error ? error : new Error(String(error)); this.readyReject(this.failure); this.wake?.(); this.finished?.();
+    this.failure ??= error instanceof Error ? error : new Error(String(error));
+    this.selfReadyResolve(); this.stoppedResolve();
+    this.readyReject(this.failure); this.wake?.(); this.finished?.();
     if (first) this.disconnected?.(this.failure);
   }
   close(): void {
