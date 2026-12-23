@@ -282,7 +282,7 @@ private val appTypography = Typography().let { defaults ->
         bottomBar = {
             NavigationBar {
                 listOf("Photos" to Icons.Outlined.PhotoLibrary, "Albums" to Icons.Outlined.Collections, "Library" to Icons.Outlined.FolderOpen).forEachIndexed { index, item ->
-                    NavigationBarItem(selected = tab == index, onClick = { tab = index; albumId = null; query = ""; collection = "All photos" }, icon = { Icon(item.second, item.first) }, label = { Text(item.first) })
+                    NavigationBarItem(selected = tab == index, onClick = { tab = index; albumId = null; query = "" }, icon = { Icon(item.second, item.first) }, label = { Text(item.first) })
                 }
             }
         },
