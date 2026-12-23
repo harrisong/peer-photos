@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); receiveIntent(intent) }
     @Suppress("DEPRECATION") private fun receiveIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) {
-            incomingPhotos = (if (intent.action == Intent.ACTION_SEND_MULTIPLE) intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty() else listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))).filter { it.scheme == "content" }.distinct()
+            incomingPhotos = (if (intent.action == Intent.ACTION_SEND_MULTIPLE) intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty() else listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))).filter { it.scheme == "content" || it.scheme == "file" }.distinct()
         } else incoming = intent?.dataString
     }
     override fun onStart() { super.onStart(); app.acquireSync(); app.insights.start(); app.updater.onForeground() }
