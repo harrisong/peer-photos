@@ -424,7 +424,7 @@ private val appTypography = Typography().let { defaults ->
 
 @Composable private fun EmptyState(icon: ImageVector, title: String, detail: String) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 36.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Surface(shape = RoundedCornerShape(32.dp), color = MaterialTheme.colorScheme.primaryContainer) { Icon(icon, null, Modifier.padding(28.dp).size(44.dp), tint = MaterialTheme.colorScheme.primary) }
+        Surface(shape = RoundedCornerShape(32.dp), color = MaterialTheme.colorScheme.primaryContainer) { Icon(icon, title, Modifier.padding(28.dp).size(44.dp), tint = MaterialTheme.colorScheme.primary) }
         Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
     }
