@@ -30,17 +30,8 @@ internal fun <T> timelineStops(days: Collection<List<T>>, takenAt: (T) -> Long):
     if (days.isEmpty()) return emptyList()
     val zone = ZoneId.systemDefault()
     fun date(item: T) = Instant.ofEpochMilli(takenAt(item)).atZone(zone)
-    // Compute span from the earliest and latest photos across ALL groups,
-    // rather than relying on first/last group order which may be inconsistent.
-    val allDates = mutableListOf<Instant>()
-    for (items in days) {
-        for (item in items) {
-            allDates.add(date(item))
-        }
-    }
-    val minDate = allDates.minBy { it.toLocalDate().toEpochDay() }?.toLocalDate() ?: return emptyList()
-    val maxDate = allDates.maxBy { it.toLocalDate().toEpochDay() }?.toLocalDate() ?: return emptyList()
-    val span = maxDate.toEpochDay() - minDate.toEpochDay()
+    val epochDays = days.map { items -> date(items.first()).toLocalDate().toEpochDay() }
+    val span = epochDays.max() - epochDays.min()
     val unit = when { days.size == 1 -> "photo"; span <= 31 -> "day"; else -> "month" }
     val pattern = when (unit) { "photo" -> "HH:mm"; "day" -> "MMM d, yyyy"; else -> "MMMM yyyy" }
     val format = DateTimeFormatter.ofPattern(pattern, Locale.getDefault())
